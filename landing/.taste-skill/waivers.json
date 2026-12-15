@@ -1,0 +1,12 @@
+[
+  {
+    "check": "copy-headings",
+    "target": "li.mo-pc__step:nth-of-type(3) > h3",
+    "reason": "Card and step titles name Flowingo parts in plain nouns (risk band, pipeline, audits, shortlist) as copy.md asks of card titles; FAQ entries are questions, which copy.md allows. The heuristic cannot know these are product parts."
+  },
+  {
+    "check": "scroll-reveal",
+    "target": "section#connect > div.wrap.grid > div.span-6.start-7 > div.dg",
+    "reason": "Kit behaviour, not page code: assets/diagrams/diagram.js colours the core pill when the card enters view even with data-dg-still; reported instead of editing the kit."
+  }
+]

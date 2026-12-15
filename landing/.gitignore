@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# tasteskill working files
+/shots/
+/.taste-skill/chrome-*/
+/.taste-skill/*.txt
+/.taste-skill/build.json
+/.taste-skill/gate/
+/.taste-skill/gate*.json
+/.taste-skill/build.done.json
