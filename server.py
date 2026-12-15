@@ -6,7 +6,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import account, engine, images, niche_ai, youtube
 
-WEB = Path(__file__).parent / 'web'
+ROOT = Path(__file__).parent
+# New app (studio/, Next.js static export) when built; the old web/ app otherwise.
+WEB = ROOT / 'studio' / 'out' if (ROOT / 'studio' / 'out' / 'index.html').exists() else ROOT / 'web'
 ROUTES = []
 
 
@@ -194,12 +196,22 @@ class H(SimpleHTTPRequestHandler):
                 res, code = res if isinstance(res, tuple) else (res, 200)
                 return self.send_body(json.dumps(res), 'application/json', code)
         if method == 'GET':
+            # Next.js prefetch files: /x/__next.x.__PAGE__.txt lives at /x/__next.x/__PAGE__.txt in the export
+            if u.path.endswith('.__PAGE__.txt') and not Path(self.translate_path(u.path)).exists():
+                self.path = re.sub(r'\.(__PAGE__\.txt)$', r'/\1', u.path) + ('?' + u.query if u.query else '')
+            elif not Path(self.translate_path(u.path)).exists() and (WEB / '404.html').exists():
+                return self.send_body((WEB / '404.html').read_bytes(), 'text/html; charset=utf-8', 404)
             return super().do_GET()
         self.send_body(json.dumps({'error': 'not found'}), 'application/json', 404)
 
     def do_GET(self): self.dispatch('GET')
     def do_POST(self): self.dispatch('POST')
     def do_DELETE(self): self.dispatch('DELETE')
+
+    def end_headers(self):
+        if self.path.startswith('/_next/static/'):
+            self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
+        super().end_headers()
 
     def log_message(self, *a):
         pass

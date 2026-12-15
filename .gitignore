@@ -11,3 +11,5 @@ node_modules/
 .claude/
 *.log
 !.env.example
+# secrets file saved without the dot
+env

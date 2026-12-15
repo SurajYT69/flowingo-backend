@@ -1,0 +1,118 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Flowingo design tokens: Graphite. Apple-style minimal. Source of truth for the app.
+   Violet #6B4EFF lives only inside the logo files; it is never used by the UI. */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif, "Noto Sans Devanagari";
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  /* Flowingo names */
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-faint: var(--faint);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
+  --radius-4xl: 28px;
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / .04);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / .04), 0 2px 8px rgb(0 0 0 / .04);
+  --shadow-md: 0 0 0 1px var(--line), 0 8px 24px -8px rgb(0 0 0 / .10);
+  --shadow-lg: 0 0 0 1px var(--line), 0 16px 40px -12px rgb(0 0 0 / .14);
+
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+}
+
+:root {
+  --ink: #14121F;          /* the logo's own ink */
+  --ink-2: #3F3F46;
+  --muted-ink: #6E6E73;    /* labels, axes: 4.9:1 on white */
+  --faint: #A1A1AA;        /* non-text only */
+  --surface: #FFFFFF;
+  --surface-2: #F4F4F5;
+  --line: rgb(0 0 0 / .07);
+  --line-strong: rgb(0 0 0 / .12);
+  --good: #1F7A4D;
+  --warn: #9A5B0A;
+  --bad: #B42318;
+
+  /* shadcn mapping */
+  --background: #FAFAFA;
+  --foreground: var(--ink);
+  --card: #FFFFFF;
+  --card-foreground: var(--ink);
+  --popover: #FFFFFF;
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: #FFFFFF;
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface-2);
+  --muted-foreground: var(--muted-ink);
+  --accent: var(--surface-2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--bad);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: rgb(20 18 31 / .35);
+  --radius: 12px;
+
+  /* subtle gradients */
+  --grad-card: linear-gradient(180deg, #FFFFFF 0%, #FCFCFC 100%);
+  --grad-glow: radial-gradient(60% 120% at 20% 0%, rgb(20 18 31 / .045) 0%, transparent 70%);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html { @apply font-sans; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  body { @apply bg-background text-foreground; font-size: 14px; line-height: 20px; letter-spacing: -0.006em; }
+  h1, h2, h3 { text-wrap: balance; letter-spacing: -0.02em; }
+  p { text-wrap: pretty; }
+  ::selection { background: rgb(20 18 31 / .12); }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
+
+@utility tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+@utility card-surface { background: var(--grad-card); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); border-radius: 12px; }
+@utility glow { background-image: var(--grad-glow); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+}

@@ -28,13 +28,14 @@ Flowingo never posts, replies, messages or edits profiles.
 - **Meta Graph API v25.0**, Business Discovery plus Instagram insights.
 - **Gemini Flash Lite** for niche tagging, falling back to keyword rules.
 - **Vercel** for the online MCP endpoint (`api/mcp.py`).
-- **Next.js** for the landing page (`landing/`).
+- **Next.js** for the app (`studio/`, static export served by `server.py`) and the landing page (`landing/`).
 
 ## Quick start
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env        # then fill in the values below
+(cd studio && npm install && npm run build)   # build the app once
 python server.py            # http://127.0.0.1:8787
 ```
 
@@ -87,7 +88,7 @@ See [`META_API.md`](META_API.md) for the full Graph API digest.
 ## Project layout
 
 ```
-server.py         web API + static frontend (web/)
+server.py         web API + serves the app (studio/out, falls back to web/)
 engine.py         fetch, cache, metrics, search, lists, campaigns, pipeline, DB layer
 features.py       tier, fake-follower risk, collabs, language, city tier, cost, EMV
 niche_ai.py       Gemini niche tagging (22 niches in config.json)
@@ -99,7 +100,8 @@ youtube.py        YouTube channel stats
 mcp_server.py     stdio MCP server (35 tools + prompts)
 api/mcp.py        same tools over Streamable HTTP (Vercel)
 config.json       niches, cost model, audit benchmarks (with sources)
-web/              current app UI, brand kit, client report
+studio/           the app (Next.js): Discover, profiles, lists, pipeline, campaigns, account, reports
+web/              old app UI (fallback), brand kit
 landing/          Next.js landing page (waitlist UI only)
 logo/final/       logo kit: SVG masters, favicons, PWA icons, guidelines
 ```
