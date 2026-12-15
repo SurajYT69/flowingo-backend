@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowingo</title>
+<link rel="icon" href="logos/logo-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-swatch" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="18" rx="2"/><path d="M11 7.5 16 5l3 6.5-8 4"/><path d="M11 16h9v5h-9"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16m0 4v-4h-4"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="m8.2 7 7.4.6M8 8l1.4 7.6M16.6 10.2l-4.8 6"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="#discover"><img src="logos/logo.svg" alt="Flowingo"></a>
+    <div>
+      <div class="nav-label">Find</div>
+      <nav class="nav">
+        <a href="#discover" data-view="discover"><svg class="icon"><use href="#i-compass"/></svg>Discover<span class="count" id="nav-count"></span></a>
+        <a href="#suggestions" data-view="suggestions"><svg class="icon"><use href="#i-spark"/></svg>Suggestions<span class="count" id="nav-sugg"></span></a>
+        <a href="#add" data-view="add"><svg class="icon"><use href="#i-plus"/></svg>Add creators</a>
+      </nav>
+    </div>
+    <div>
+      <div class="nav-label">Work</div>
+      <nav class="nav">
+        <a href="#lists" data-view="lists"><svg class="icon"><use href="#i-list"/></svg>Shortlists<span class="count" id="nav-lists"></span></a>
+        <a href="#pipeline" data-view="pipeline"><svg class="icon"><use href="#i-columns"/></svg>Pipeline<span class="count" id="nav-pipe"></span></a>
+        <a href="#campaigns" data-view="campaigns"><svg class="icon"><use href="#i-flag"/></svg>Campaigns<span class="count" id="nav-camps"></span></a>
+      </nav>
+    </div>
+    <div>
+      <div class="nav-label">Manage</div>
+      <nav class="nav"><a href="#account" data-view="account"><svg class="icon"><use href="#i-chat"/></svg>My account<span class="count" id="nav-inbox"></span></a></nav>
+    </div>
+    <div>
+      <div class="nav-label">Brand</div>
+      <nav class="nav"><a href="brand.html"><svg class="icon"><use href="#i-swatch"/></svg>Brand kit</a></nav>
+    </div>
+    <div class="side-foot">Instagram Business Discovery<br><b id="foot-sync">—</b></div>
+  </aside>
+
+  <main class="main">
+    <!-- Discover -->
+    <section id="view-discover" data-section>
+      <div class="page-head"><div><h1>Discover creators</h1><p class="sub">Search in plain words, English or Hinglish. Type @brand to see who worked with it</p></div>
+        <a class="btn btn-ghost" id="export-all" href="/api/export.csv"><svg class="icon"><use href="#i-file"/></svg>Export CSV</a></div>
+      <label class="searchbar">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <input id="q" type="search" autocomplete="off" placeholder="Food creators in Delhi, 50k se zyada followers, 2%+ engagement, low risk">
+        <span class="kbd">/</span>
+      </label>
+      <div class="filters" id="filters">
+        <select class="select" id="f-size" aria-label="Follower range"><option value="">Any size</option><option value="1000-10000">Nano · 1k–10k</option><option value="10000-100000">Micro · 10k–100k</option><option value="100000-1000000">Mid · 100k–1M</option><option value="1000000-">Mega · 1M+</option></select>
+        <select class="select" id="f-er" aria-label="Minimum engagement"><option value="">Any engagement</option><option value="1">1%+ engagement</option><option value="2">2%+ engagement</option><option value="3">3%+ engagement</option><option value="5">5%+ engagement</option></select>
+        <select class="select" id="f-risk" aria-label="Risk"><option value="">Any risk</option><option value="low">Low risk only</option><option value="medium">Low or medium</option></select>
+        <select class="select" id="f-lang" aria-label="Language"><option value="">Any language</option><option value="english">English</option><option value="hinglish">Hinglish</option><option value="hindi/marathi">Hindi / Marathi</option><option value="tamil">Tamil</option><option value="telugu">Telugu</option><option value="bengali">Bengali</option><option value="gujarati">Gujarati</option><option value="punjabi">Punjabi</option><option value="kannada">Kannada</option><option value="malayalam">Malayalam</option></select>
+        <select class="select" id="f-tier" aria-label="City tier"><option value="">Any city</option><option value="tier-1">Metro · tier 1</option><option value="tier-2/3">Tier 2 and 3 cities</option></select>
+        <span id="niche-chips" style="display:contents"></span>
+      </div>
+      <p class="parsed" id="parsed"></p>
+      <div class="stats" id="stats"></div>
+      <div class="table" id="table"></div>
+    </section>
+
+    <!-- Suggestions -->
+    <section id="view-suggestions" data-section hidden>
+      <div class="page-head"><div><h1>Suggestions</h1><p class="sub">Accounts your saved creators tag in their captions. Fetch them to check if they are creators or brands</p></div>
+        <button class="btn btn-primary" id="sugg-fetch"><svg class="icon"><use href="#i-plus"/></svg>Fetch selected</button></div>
+      <div class="table" id="sugg-table"></div>
+      <p class="muted" style="font-size:13px;margin-top:12px">Detected from caption credits, because Instagram's API removes the @ from captions. Some may be brands, friends or not public</p>
+    </section>
+
+    <!-- Add -->
+    <section id="view-add" data-section hidden>
+      <div class="page-head"><div><h1>Add creators</h1><p class="sub">Paste handles, profile links or a CSV, or link a Google Sheet. Each creator is fetched with its last 25 posts</p></div></div>
+      <div class="add">
+        <div class="panel">
+          <textarea id="handles" spellcheck="false" placeholder="@creator_one&#10;https://instagram.com/creator_two&#10;creator_three"></textarea>
+          <div class="field-row" style="margin-top:12px">
+            <input class="input" id="sheet-url" placeholder="Google Sheet link, shared as “Anyone with the link”">
+            <label class="btn btn-ghost" style="cursor:pointer"><svg class="icon"><use href="#i-file"/></svg>CSV file<input type="file" id="csvfile" accept=".csv,.txt" hidden></label>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px;align-items:center">
+            <button class="btn btn-primary" id="fetch-btn"><svg class="icon"><use href="#i-plus"/></svg>Fetch creators</button>
+            <span class="muted" id="fetch-state" style="font-size:13px"></span>
+          </div>
+          <div class="log" id="log" style="margin-top:16px"></div>
+        </div>
+        <div class="panel">
+          <p class="note"><b class="strong">Business and Creator accounts only.</b> Personal and private accounts return “Invalid user id”.</p>
+          <p class="note">One creator costs one API call. Keep batches to 30; the app allows about 200 calls an hour.</p>
+          <p class="note">Engagement uses the median of posts older than 48 hours, so one viral reel does not inflate it.</p>
+          <p class="note">Refresh everyone daily with <span class="kbd">python engine.py refresh</span> to build follower growth history.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lists -->
+    <section id="view-lists" data-section hidden>
+      <div class="page-head"><div><h1>Shortlists</h1><p class="sub">Group creators for a client, export them, or turn them into a client report</p></div></div>
+      <div class="split">
+        <div>
+          <form class="panel" id="list-form" style="padding:16px">
+            <input class="input" name="name" placeholder="List name, like Diwali skincare" required>
+            <input class="input" name="client" placeholder="Client (optional)" style="margin-top:8px">
+            <button class="btn btn-primary" style="margin-top:8px;width:100%;justify-content:center"><svg class="icon"><use href="#i-plus"/></svg>New list</button>
+          </form>
+          <div class="list-nav" id="list-nav"></div>
+        </div>
+        <div id="list-detail"></div>
+      </div>
+    </section>
+
+    <!-- Pipeline -->
+    <section id="view-pipeline" data-section hidden>
+      <div class="page-head"><div><h1>Pipeline</h1><p class="sub">Track outreach from shortlist to payment. Email and WhatsApp open with a ready message</p></div></div>
+      <div class="board" id="board"></div>
+    </section>
+
+    <!-- My account -->
+    <section id="view-account" data-section hidden>
+      <div class="page-head"><div><h1>My account</h1><p class="sub" id="acc-sub">Insights for your connected Instagram</p></div>
+        <span class="muted" style="font-size:13px">Updates every 15 minutes</span></div>
+      <div class="filters" id="acc-range" role="group" aria-label="Date range" style="margin:0 0 12px"></div>
+      <div class="stats six" id="acc-stats"></div>
+      <div class="split" style="grid-template-columns:2fr 1fr;margin-top:4px">
+        <div class="chart"><div class="section-h" style="margin:0 0 8px"><h3 id="reach-title">Daily reach</h3><span class="muted" style="font-size:13px" id="reach-note"></span></div><div id="acc-reach"></div></div>
+        <div class="panel"><div class="section-h" style="margin-top:0"><h3>Where views come from</h3></div><div id="acc-split"></div></div>
+      </div>
+      <div class="split" style="grid-template-columns:1fr 1fr 1fr;margin-top:12px">
+        <div class="panel"><div class="section-h" style="margin-top:0"><h3>Interactions</h3><span class="muted" style="font-size:13px" id="acc-inter-note">30 days</span></div><div id="acc-inter"></div></div>
+        <div class="panel"><div class="section-h" style="margin-top:0"><h3>Audience</h3><span class="muted" style="font-size:13px">Followers</span></div><div id="acc-aud"></div></div>
+        <div class="panel"><div class="section-h" style="margin-top:0"><h3>Best time to post</h3><span class="muted" style="font-size:13px">IST</span></div><div id="acc-best"></div></div>
+      </div>
+      <div class="section-h"><h3>Your posts</h3><span class="muted" style="font-size:13px" id="posts-note"></span></div>
+      <div id="acc-posts"></div>
+    </section>
+
+    <!-- Campaigns -->
+    <section id="view-campaigns" data-section hidden>
+      <div class="page-head"><div><h1>Campaigns</h1><p class="sub">Add live posts, track their numbers over time and send the client a report</p></div></div>
+      <div class="split">
+        <div>
+          <form class="panel" id="camp-form" style="padding:16px">
+            <input class="input" name="name" placeholder="Campaign name" required>
+            <input class="input" name="client" placeholder="Client" style="margin-top:8px">
+            <input class="input" name="brand" placeholder="Brand handle, like @brand" style="margin-top:8px">
+            <input class="input" name="budget" type="number" min="0" placeholder="Budget in ₹ (optional)" style="margin-top:8px">
+            <button class="btn btn-primary" style="margin-top:8px;width:100%;justify-content:center"><svg class="icon"><use href="#i-plus"/></svg>New campaign</button>
+          </form>
+          <div class="list-nav" id="camp-nav"></div>
+        </div>
+        <div id="camp-detail"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="sheet" id="sheet" aria-label="Creator profile"><div class="sheet-in" id="sheet-in"></div></aside>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

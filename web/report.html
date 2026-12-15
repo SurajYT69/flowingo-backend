@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creator report</title>
+<link rel="icon" href="logos/logo-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<style>
+  body { background: #e9e7e2; }
+  .bar { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; background: rgba(233,231,226,.92); backdrop-filter: blur(6px); z-index: 2; }
+  .doc { width: 210mm; max-width: calc(100vw - 32px); margin: 8px auto 48px; background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.06); padding: 18mm 16mm; }
+  .cover { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 20px; }
+  .cover img { height: 22px; }
+  .title { font-family: 'Instrument Serif', serif; font-size: 40px; line-height: 1.05; letter-spacing: -.02em; margin: 6px 0 4px; }
+  .meta { color: var(--text-2); font-size: 13px; }
+  .sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 20px; }
+  .sum .stat { padding: 12px 14px; }
+  .sum .stat-fig { font-size: 22px; margin-top: 8px; }
+  .cr { display: grid; grid-template-columns: 1fr 230px; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); break-inside: avoid; }
+  .cr-head { display: flex; gap: 12px; align-items: center; }
+  .cr-head .ava { width: 44px; height: 44px; }
+  .cr-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .cr-stats div { font-size: 12px; color: var(--muted); }
+  .cr-stats b { display: block; font: 500 15px var(--mono); color: var(--text); margin-top: 2px; }
+  .cr-posts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .cr-posts img, .cr-posts span { width: 100%; aspect-ratio: 4/5; object-fit: cover; border-radius: 3px; background: var(--sunk); display: block; }
+  .why { font-size: 12px; color: var(--text-2); margin-top: 8px; }
+  .ptable { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .ptable th { text-align: left; font-weight: 400; color: var(--muted); padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  .ptable td { padding: 8px 4px; border-bottom: 1px solid var(--line); font-family: var(--mono); }
+  .ptable td:first-child { font-family: var(--sans); }
+  .ptable .r, .ptable th.r { text-align: right; }
+  .foot { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+  @media print {
+    body { background: #fff; } .bar { display: none; }
+    .doc { box-shadow: none; margin: 0; width: auto; max-width: none; padding: 0; }
+    @page { size: A4; margin: 14mm; }
+  }
+  @media (max-width: 720px) { .doc { padding: 20px; } .cr { grid-template-columns: 1fr; } .sum { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="bar"><a class="btn btn-ghost btn-sm" href="index.html">Back to Flowingo</a><button class="btn btn-primary btn-sm" onclick="print()">Print or save as PDF</button></div>
+<article class="doc" id="doc"><p class="muted">Loading…</p></article>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const compact = n => n == null ? '–' : n < 10000 ? Math.round(n).toLocaleString('en-IN') : Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+const lakh = n => n >= 1e7 ? +(n / 1e7).toFixed(1) + 'Cr' : n >= 1e5 ? +(n / 1e5).toFixed(1) + 'L' : n >= 1e3 ? +(n / 1e3).toFixed(1) + 'K' : String(Math.round(n));
+const inr = n => n == null ? '–' : '₹' + lakh(n);
+const pct = x => x == null ? '–' : (x * 100).toFixed(Math.abs(x) >= 0.1 ? 1 : 2) + '%';
+const img = (src, cls = '') => src ? `<img class="${cls}" src="${esc('/img?u=' + encodeURIComponent(src))}" referrerpolicy="no-referrer" alt="" onerror="this.style.visibility='hidden'">` : `<span class="${cls}"></span>`;
+const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+const p = new URLSearchParams(location.search);
+const foot = `<div class="foot"><span>Prepared ${today}</span><span>Engagement is the median of posts older than 48 hours. Costs and media value are estimates. Public data via Instagram</span></div>`;
+
+async function listReport(id) {
+  const lists = await fetch('/api/lists').then(r => r.json());
+  const l = lists.find(x => x.id == id);
+  const rows = (await fetch('/api/creators?list=' + id).then(r => r.json())).results;
+  const full = await Promise.all(rows.map(r => fetch('/api/creators/' + r.username).then(x => x.json())));
+  document.title = `${l?.name || 'Shortlist'} · creator shortlist`;
+  const sum = (f) => rows.reduce((s, r) => s + (f(r) || 0), 0);
+  $('#doc').innerHTML = `
+    <div class="cover"><div><div class="muted num" style="font-size:12px">Creator shortlist${l?.client ? ' · for ' + esc(l.client) : ''}</div>
+      <h1 class="title">${esc(l?.name || 'Shortlist')}</h1><div class="meta">${rows.length} creators · ${today}</div></div><img src="logos/logo.svg" alt="Flowingo"></div>
+    <div class="sum">
+      <div class="stat"><div class="stat-label">Combined followers</div><div class="stat-fig">${compact(sum(r => r.followers))}</div></div>
+      <div class="stat"><div class="stat-label">Est. views, one post each</div><div class="stat-fig">${compact(sum(r => r.views_median))}</div></div>
+      <div class="stat"><div class="stat-label">Median engagement</div><div class="stat-fig">${pct((a => a.length ? (a.length % 2 ? a[a.length >> 1] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : null)(rows.map(r => r.er_median).filter(x => x != null).sort((a, b) => a - b)))}</div></div>
+      <div class="stat"><div class="stat-label">Est. budget</div><div class="stat-fig">${inr(sum(r => r.cost?.low))}–${lakh(sum(r => r.cost?.high))}</div></div>
+    </div>
+    ${full.map(c => { const m = c.metrics; const top = [...m.posts].filter(x => x.age_h >= 48).sort((a, b) => (b.er || 0) - (a.er || 0)).slice(0, 3);
+      return `<section class="cr"><div>
+        <div class="cr-head">${img(c.profile_picture_url, 'ava')}<div><div class="who-name">${esc(c.name || c.username)}</div><div class="who-handle">@${esc(c.username)} · ${(m.niches || []).join(', ') || '—'}${m.languages?.length ? ' · ' + m.languages.join(', ') : ''}</div></div></div>
+        <div class="cr-stats"><div>Followers<b>${compact(m.followers)}</b></div><div>Engagement<b>${pct(m.er_median)}</b></div><div>Median views<b>${compact(m.views_median)}</b></div><div>Est. cost<b>${m.cost?.small ? '<₹1K' : inr(m.cost?.low) + '–' + lakh(m.cost?.high)}</b></div></div>
+        <div class="why">${m.by_kind?.reel ? `Reels: ${pct(m.by_kind.reel.er)} engagement. ` : ''}${m.posts_per_week ? `Posts ${m.posts_per_week}× a week. ` : ''}Authenticity: ${m.risk?.band || 'unknown'}${m.risk?.band === 'low' ? ', no warning signs' : m.risk?.reasons?.[0] ? ' · ' + esc(m.risk.reasons[0]) : ''}.${m.collabs?.some(x => x.sponsored) ? ' Recent sponsored work: ' + m.collabs.filter(x => x.sponsored).slice(0, 3).map(x => '@' + esc(x.handle)).join(', ') + '.' : ''}</div>
+      </div><div class="cr-posts">${top.map(x => img(x.thumb)).join('')}</div></section>`; }).join('')}
+    ${foot}`;
+}
+
+async function campaignReport(id) {
+  const c = await fetch('/api/campaigns/' + id).then(r => r.json());
+  const t = c.totals;
+  document.title = `${c.name} · campaign report`;
+  $('#doc').innerHTML = `
+    <div class="cover"><div><div class="muted num" style="font-size:12px">Campaign report${c.client ? ' · for ' + esc(c.client) : ''}${c.brand ? ' · @' + esc(c.brand) : ''}</div>
+      <h1 class="title">${esc(c.name)}</h1><div class="meta">${c.posts.length} posts · ${new Set(c.posts.map(p => p.username)).size} creators · ${today}</div></div><img src="logos/logo.svg" alt="Flowingo"></div>
+    <div class="sum">
+      <div class="stat"><div class="stat-label">Views</div><div class="stat-fig">${compact(t.views)}</div></div>
+      <div class="stat"><div class="stat-label">Engagements</div><div class="stat-fig">${compact(t.engagements)}</div></div>
+      <div class="stat"><div class="stat-label">Est. media value</div><div class="stat-fig">${inr(t.emv)}</div></div>
+      <div class="stat"><div class="stat-label">${t.cost ? 'Cost per engagement' : 'Spend'}</div><div class="stat-fig">${t.cpe ? '₹' + t.cpe : t.cost ? inr(t.cost) : '–'}</div></div>
+    </div>
+    <table class="ptable"><thead><tr><th>Creator</th><th>Post</th><th class="r">Views</th><th class="r">Likes</th><th class="r">Comments</th><th class="r">Engagement</th><th class="r">Media value</th><th class="r">Cost</th></tr></thead>
+      <tbody>${c.posts.map(p => `<tr><td>@${esc(p.username)}</td><td><a href="${esc(p.url)}">${esc(p.kind || 'post')} ${esc(p.date || '')}</a></td><td class="r">${compact(p.views)}</td><td class="r">${compact(p.likes)}</td><td class="r">${compact(p.comments)}</td><td class="r">${pct(p.er)}</td><td class="r">${inr(p.emv)}</td><td class="r">${p.cost ? inr(p.cost) : '–'}</td></tr>`).join('')}</tbody></table>
+    ${foot}`;
+}
+
+(p.get('campaign') ? campaignReport(p.get('campaign')) : listReport(p.get('list'))).catch(e => $('#doc').innerHTML = '<p>Could not build the report: ' + esc(e.message) + '</p>');
+</script>
+</body>
+</html>

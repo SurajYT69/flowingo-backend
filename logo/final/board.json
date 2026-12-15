@@ -1,0 +1,31 @@
+{
+  "brand": "Flowingo",
+  "tagline": "Find creators your brand will actually love",
+  "brief": "Instagram creator discovery for India, used by brands, agencies and creators. It should feel playful, smart, friendly and fast, and stand apart from the blue, magnifier-heavy marketing-tool category.",
+  "adjectives": ["playful", "smart", "friendly", "fast"],
+  "criteria": "Success: distinct in its category, recognisable at 16 px, works in one colour, sits naturally next to Gelica and Sofia Pro Soft.",
+  "industry": "saas",
+  "nav": ["For brands", "For agencies", "For creators"],
+  "brand_color": "#6B4EFF",
+  "greyscale": false,
+  "designer": "Flowingo",
+  "round": 2,
+  "concepts": [
+    {
+      "name": "Flow f",
+      "symbol": "flowingo-symbol.svg",
+      "lockup": "flowingo-horizontal.svg",
+      "symbol_on_tile": "flowingo-symbol-on-tile.svg",
+      "lockup_on_dark": "flowingo-horizontal-on-dark.svg",
+      "tile_color": "#6B4EFF",
+      "idea": "A lowercase f whose crossbar is a wave rising to the right: the flow in Flowingo.",
+      "rationale": [
+        "One idea, readable at 16 px as a plain f",
+        "Rounded monoline matches Sofia Pro Soft",
+        "Violet is rare in the category (about 4% of marketing-tool logos)"
+      ]
+    }
+  ],
+  "recommendation": "Flow f in Pop Candy violet, with the ink wordmark for headers and the white f on violet for app icon and Instagram avatar.",
+  "next_steps": ["Use the web icon set in the Next.js app", "Run a trademark search before launch", "Animate the wave for the landing hero"]
+}

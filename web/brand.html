@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowingo brand kit</title>
+<link rel="icon" href="logos/logo-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<style>
+  .kit { max-width: 1120px; margin: 0 auto; padding: 32px 32px 96px; }
+  .kit-nav { display: flex; align-items: center; justify-content: space-between; height: 40px; margin-bottom: 64px; }
+  .kit-nav img { height: 26px; }
+  .kit-nav a.back { color: var(--text-2); font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+  .hero-k { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; margin-bottom: 96px; }
+  .display { font-family: 'Instrument Serif', serif; font-weight: 400; font-size: 64px; line-height: 1.04; letter-spacing: -.02em; }
+  .display em { font-style: normal; position: relative; white-space: nowrap; }
+  .display em svg { position: absolute; inset: -10% -6% -14% -6%; width: 112%; height: 128%; overflow: visible; }
+  .display em path { fill: none; stroke: var(--marker); stroke-width: 2.5; stroke-linecap: round; }
+  .lede { font-size: 18px; line-height: 28px; color: var(--text-2); margin-top: 20px; max-width: 34rem; }
+  .k-section { margin-top: 96px; }
+  .k-head { display: grid; grid-template-columns: 240px 1fr; gap: 32px; margin-bottom: 24px; }
+  .k-head .idx { font: 12px var(--mono); color: var(--muted); padding-top: 6px; }
+  .k-head h2 { font-size: 28px; line-height: 34px; font-weight: 500; letter-spacing: -.01em; }
+  .k-head p { color: var(--text-2); margin-top: 8px; max-width: 46rem; }
+  .k-body { margin-left: 272px; }
+  .tile { background: var(--card); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); padding: 32px; }
+  .logo-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+  .logo-stage { display: grid; place-items: center; min-height: 240px; }
+  .logo-stage.ink { background: #1c1a17; box-shadow: none; }
+  .sizes { display: flex; align-items: end; gap: 24px; justify-content: center; }
+  .sizes span { display: block; font: 11px var(--mono); color: var(--muted); text-align: center; margin-top: 8px; }
+  .alts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+  .alts .tile { padding: 20px; }
+  .alts img { width: 100%; height: 120px; object-fit: contain; }
+  .alts p { font-size: 13px; color: var(--text-2); margin-top: 12px; }
+  .alts b { font-weight: 500; color: var(--text); }
+  .pick { font: 11px/20px var(--mono); padding: 0 8px; border-radius: 4px; background: var(--marker-wash); color: var(--marker-ink); float: right; }
+  .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .sw { border-radius: 14px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); background: var(--card); }
+  .sw .chip-c { height: 120px; display: flex; align-items: end; padding: 12px; font: 12px var(--mono); }
+  .sw .meta { padding: 12px 14px 14px; font-size: 13px; }
+  .sw .meta b { display: block; font-weight: 500; }
+  .sw .meta code { font: 12px var(--mono); color: var(--muted); }
+  .sw.big { grid-column: span 2; }
+  .sw.big .chip-c { height: 168px; }
+  .ramp { display: grid; grid-template-columns: repeat(8, 1fr); border-radius: 14px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); margin-top: 12px; }
+  .ramp div { height: 72px; padding: 8px; font: 11px var(--mono); display: flex; align-items: end; }
+  .type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .spec-big { font-size: 56px; line-height: 1.05; letter-spacing: -.02em; margin: 12px 0 16px; }
+  .spec-row { display: grid; grid-template-columns: 120px 1fr; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); align-items: baseline; }
+  .spec-row span:first-child { font: 12px var(--mono); color: var(--muted); }
+  .spec-row span:last-child { line-height: 1.2; }
+  .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .rules ul { list-style: none; padding: 0; display: grid; gap: 10px; margin-top: 12px; }
+  .rules li { padding-left: 20px; position: relative; color: var(--text-2); }
+  .rules li::before { content: ''; position: absolute; left: 0; top: 7px; width: 8px; height: 8px; border-radius: 50%; }
+  .do li::before { background: var(--text); }
+  .dont li::before { border: 1.5px solid var(--marker); }
+  .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .sig-demo { position: relative; display: inline-block; font: 500 40px/1 var(--mono); }
+  .tokens { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tokens td { padding: 10px 0; border-top: 1px solid var(--line); }
+  .tokens td:first-child { color: var(--muted); font-family: var(--mono); width: 200px; }
+  @media (max-width: 960px) {
+    .kit { padding: 20px 16px 64px; } .hero-k, .logo-grid, .type-grid, .rules, .sig { grid-template-columns: 1fr; }
+    .display { font-size: 40px; } .k-head { grid-template-columns: 1fr; gap: 4px; } .k-body { margin-left: 0; }
+    .swatches { grid-template-columns: repeat(2, 1fr); } .alts { grid-template-columns: 1fr; } .ramp { grid-template-columns: repeat(4, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="kit">
+  <nav class="kit-nav">
+    <img src="logos/logo.svg" alt="Flowingo">
+    <a class="back" href="index.html">Back to the app<svg class="icon" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
+  </nav>
+
+  <header class="hero-k">
+    <div>
+      <p class="muted num" style="font-size:12px;margin-bottom:16px">Brand kit · v1 · December 2026</p>
+      <h1 class="display">Scout creators like a casting director marks a <em>contact sheet<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M50 4C80 2 99 24 98 52C97 80 72 98 46 97C18 96 2 74 3 47C4 22 26 5 58 7"/></svg></em></h1>
+      <p class="lede">Flowingo finds Instagram creators for Indian agencies and shows how their posts really perform. The brand lives on a casting desk: printed frames, one red marker, a careful eye.</p>
+    </div>
+    <div class="contact" aria-label="Brand moment: a contact sheet with one frame circled">
+      <div class="contact-strip"><span>FLOWINGO · SHEET 01</span><span>15 FRAMES</span></div>
+      <div class="frames" id="demo-frames"></div>
+      <div class="contact-foot"><span><i></i>The pick</span></div>
+    </div>
+  </header>
+
+  <section class="k-section">
+    <div class="k-head"><span class="idx">01 · Logo</span><div><h2>A loupe drawn with the marker</h2><p>The lens rim is one red marker loop that almost closes around a single frame. It reads as inspecting the chosen shot. Use the full lockup in navigation and documents, the mark alone for avatars and favicons.</p></div></div>
+    <div class="k-body">
+      <div class="logo-grid">
+        <div class="tile logo-stage"><img src="logos/logo.svg" alt="Flowingo logo" style="width:min(420px,90%)"></div>
+        <div class="tile logo-stage ink"><img src="logos/logo-dark.svg" alt="Flowingo logo on ink" style="width:80%"></div>
+      </div>
+      <div class="tile" style="margin-top:12px"><div class="sizes">
+        <div><img src="logos/logo-icon.svg" width="96" alt=""><span>96</span></div>
+        <div><img src="logos/logo-icon.svg" width="48" alt=""><span>48</span></div>
+        <div><img src="logos/logo-icon.svg" width="32" alt=""><span>32</span></div>
+        <div><img src="logos/logo-icon.svg" width="16" alt=""><span>16</span></div>
+      </div></div>
+      <div class="alts">
+        <div class="tile"><span class="pick">In use</span><img src="logos/concept-1.svg" alt="Concept 1"><p><b>1 · Loupe.</b> Clearest at every size, geometric wordmark.</p></div>
+        <div class="tile"><img src="logos/concept-2.svg" alt="Concept 2"><p><b>2 · Contact-sheet F.</b> A 3×3 grid with one frame picked. Most ownable idea, the F needs work.</p></div>
+        <div class="tile"><img src="logos/concept-3.svg" alt="Concept 3"><p><b>3 · Marker wordmark.</b> The last o becomes the marker ring. Spacing needs refining.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="k-section">
+    <div class="k-head"><span class="idx">02 · Colour</span><div><h2>Paper, ink and one flamingo marker</h2><p>Surfaces stay warm grey so creators’ photos carry the colour. Flamingo red is the marker: it circles the pick, marks the selection and the one figure that matters. It never fills a background.</p></div></div>
+    <div class="k-body">
+      <div class="swatches">
+        <div class="sw big"><div class="chip-c" style="background:#d93a52;color:#fff;font-size:20px">Aa · white on flamingo, large text only</div><div class="meta"><b>Flamingo marker</b><code>#D93A52 · rings, bars, selection · small text uses #B8263F (6.2:1)</code></div></div>
+        <div class="sw"><div class="chip-c" style="background:#1c1a17;color:#f6f5f2">Aa</div><div class="meta"><b>Casting ink</b><code>#1C1A17</code></div></div>
+        <div class="sw"><div class="chip-c" style="background:#24211d;color:#d8d2c6">Aa</div><div class="meta"><b>Darkroom</b><code>#24211D · contact sheets</code></div></div>
+        <div class="sw"><div class="chip-c" style="background:#f6f5f2;color:#1c1a17">Aa</div><div class="meta"><b>Proof paper</b><code>#F6F5F2 · page</code></div></div>
+        <div class="sw"><div class="chip-c" style="background:#ffffff;color:#1c1a17">Aa</div><div class="meta"><b>Print white</b><code>#FFFFFF · cards</code></div></div>
+        <div class="sw"><div class="chip-c" style="background:#fbe9ec;color:#b8263f">Aa</div><div class="meta"><b>Marker wash</b><code>#FBE9EC · selected row</code></div></div>
+        <div class="sw"><div class="chip-c" style="background:#16794a;color:#fff">+12%</div><div class="meta"><b>Good change</b><code>#16794A</code></div></div>
+      </div>
+      <div class="ramp">
+        <div style="background:#ffffff">FFFFFF</div><div style="background:#f6f5f2">F6F5F2</div><div style="background:#efede8">EFEDE8</div><div style="background:#ebe9e3">EBE9E3</div>
+        <div style="background:#b3ada3">B3ADA3</div><div style="background:#75706a;color:#fff">75706A</div><div style="background:#57534c;color:#fff">57534C</div><div style="background:#1c1a17;color:#fff">1C1A17</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="k-section">
+    <div class="k-head"><span class="idx">03 · Type</span><div><h2>Instrument for words, Geist Mono for numbers</h2><p>Instrument Sans is warm and plain, so the interface reads like a person wrote it. Geist Mono sets every figure in even columns, the way a contact sheet stamps frame numbers. Instrument Serif appears only in large marketing headlines.</p></div></div>
+    <div class="k-body type-grid">
+      <div class="tile">
+        <div class="muted num" style="font-size:12px">Interface · Instrument Sans 400 / 500</div>
+        <div class="spec-big" style="font-weight:500">Food creators in Delhi</div>
+        <div class="spec-row"><span>Title 28</span><span style="font-size:28px;font-weight:500">Discover creators</span></div>
+        <div class="spec-row"><span>Body 14</span><span>Engagement uses the median of posts older than 48 hours</span></div>
+        <div class="spec-row"><span>Label 12</span><span style="font-size:12px;color:var(--muted)">Median engagement</span></div>
+      </div>
+      <div class="tile">
+        <div class="muted num" style="font-size:12px">Figures · Geist Mono 400 / 500, tabular</div>
+        <div class="spec-big num" style="font-weight:500">3.36%</div>
+        <div class="spec-row"><span>Card 28</span><span class="num" style="font-size:28px;font-weight:500">2.1M</span></div>
+        <div class="spec-row"><span>Table 14</span><span class="num">4,403,936 · 2.03% · 5.1</span></div>
+        <div class="spec-row"><span>Display</span><span style="font-family:'Instrument Serif';font-size:32px">Instrument Serif, headlines only</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="k-section">
+    <div class="k-head"><span class="idx">04 · Signature</span><div><h2>The marker circle</h2><p>One hand-drawn loop that slips past its own start. It marks exactly one thing per view: the best post, the key figure, the pick. Never two on the same screen section, never as decoration.</p></div></div>
+    <div class="k-body sig">
+      <div class="tile" style="display:grid;place-items:center;min-height:200px"><span class="sig-demo">14.6%<svg class="ring" viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M52 3C80 2 98 22 97 51C96 79 74 98 47 97C20 96 3 76 4 48C5 22 25 5 57 6"/></svg></span></div>
+      <div class="tile">
+        <table class="tokens">
+          <tr><td>stroke</td><td>3px, flamingo #D93A52, round caps</td></tr>
+          <tr><td>shape</td><td>loop overshoots its start by ~8%</td></tr>
+          <tr><td>inset</td><td>10px outside the marked element</td></tr>
+          <tr><td>per view</td><td>one</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="k-section">
+    <div class="k-head"><span class="idx">05 · System</span><div><h2>Spacing, radius and motion</h2><p>Everything sits on a 4px grid. Corners nest: an inner radius is the outer one minus the padding between them.</p></div></div>
+    <div class="k-body tile">
+      <table class="tokens">
+        <tr><td>spacing</td><td>4 · 8 · 12 · 16 · 20 · 24 · 32 · 48 · 64 · 96</td></tr>
+        <tr><td>radius</td><td>tag 6 · control 8 · row 10 · card 14 · contact frame 4</td></tr>
+        <tr><td>icons</td><td>Lucide, 16px, stroke 1.5, secondary text colour</td></tr>
+        <tr><td>motion</td><td>cubic-bezier(.22, 1, .36, 1) · hover 150ms · sheet 400ms · no loops</td></tr>
+        <tr><td>depth</td><td>hairlines at 9% ink; shadows only on floating sheets</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section class="k-section">
+    <div class="k-head"><span class="idx">06 · Voice</span><div><h2>Say what the numbers say</h2><p>Write like a sharp colleague at the next desk: specific, calm, in English or Hinglish.</p></div></div>
+    <div class="k-body rules">
+      <div class="tile do"><b style="font-weight:500">Do</b><ul>
+        <li>“Reels get 4× the engagement of photos”</li>
+        <li>“3.36% median engagement, posts older than 48 hours”</li>
+        <li>“Too small to compare” for accounts under 1,000 followers</li>
+        <li>Sentence case, no full stop on labels</li>
+      </ul></div>
+      <div class="tile dont"><b style="font-weight:500">Don’t</b><ul>
+        <li>“Supercharge your influencer game 🚀”</li>
+        <li>Exclamation marks, emoji labels, ALL-CAPS headings</li>
+        <li>Gradients, glows or a second accent colour</li>
+        <li>Claims we can’t check, like “10x better reach”</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <p class="muted" style="font-size:12px;margin-top:96px">Design pass follows unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.</p>
+</div>
+<script>
+  // Brand moment: a contact sheet built in code from neutral frames, one picked
+  const tones = ['#4a453e','#5b554d','#3d3934','#6a6359','#514b44'];
+  document.getElementById('demo-frames').innerHTML = Array.from({ length: 15 }, (_, i) =>
+    `<div class="frame" style="background:${tones[(i * 7) % 5]}"><span class="kind">${String(i + 1).padStart(2, '0')}</span>${i === 8 ? '<svg class="ring" viewBox="0 0 100 100" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="M52 3C80 2 98 22 97 51C96 79 74 98 47 97C20 96 3 76 4 48C5 22 25 5 57 6"/></svg>' : ''}</div>`).join('');
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# Allow-list: upload only what the MCP function needs. .env, flowingo.db, cache/, docs never leave this PC.
+/*
+!/api
+!/public
+!/mcp_server.py
+!/engine.py
+!/audit.py
+!/planner.py
+!/account.py
+!/features.py
+!/images.py
+!/niche_ai.py
+!/youtube.py
+!/config.json
+!/requirements.txt
+!/vercel.json
+__pycache__

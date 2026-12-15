@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 148 942 226" role="img" aria-label="flowingo">
+  <g id="icon" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#d93a52" stroke-width="22" d="M190 300.5C177.5 309.5 162.5 315 147 315C105 315 70 281 70 239C70 196.5 105.5 164 147 164C188.5 164 225 196.5 225 239C225 253 225 268 218 280"/>
+    <path stroke="#1f1b16" stroke-width="28" d="M222 314L265 357"/>
+    <rect stroke="#1f1b16" stroke-width="15" x="116" y="208" width="62" height="62" rx="5"/>
+  </g>
+  <g id="wordmark" fill="none" stroke="#1f1b16" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M332 218H384M352 290V210A30 30 0 0 1 382 180H394"/>
+    <path d="M424 178V290"/>
+    <circle cx="490" cy="254" r="36"/>
+    <path d="M556 218L579 290L602 232L625 290L648 218"/>
+    <path d="M678 218V290"/>
+    <circle cx="678" cy="182" r="12" fill="#1f1b16" stroke="none"/>
+    <path d="M708 290V218M708 250A30 30 0 0 1 768 250V290"/>
+    <circle cx="834" cy="254" r="36"/>
+    <path d="M870 218V298A34 34 0 0 1 836 332H816"/>
+    <circle cx="936" cy="254" r="36"/>
+  </g>
+</svg>

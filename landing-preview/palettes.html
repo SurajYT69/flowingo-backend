@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowingo · palette preview</title>
+<link rel="stylesheet" href="https://use.typekit.net/icn5lzn.css">
+<style>
+  :root {
+    --display: "gelica", Georgia, serif;
+    --body: "sofia-pro-soft", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body { font-family: var(--body); background: #FBF8F3; color: #1B1534; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; cursor: pointer; }
+
+  /* ---------- switcher ---------- */
+  .bar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 20px;
+    padding: 12px clamp(16px, 4vw, 48px);
+    background: rgba(251, 248, 243, .92); backdrop-filter: blur(10px);
+    border-bottom: 1px solid #ECE5DA;
+  }
+  .bar strong { font-family: var(--display); font-weight: 700; font-size: 18px; white-space: nowrap; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+  .chips a {
+    display: inline-flex; align-items: center; gap: 8px; flex: none;
+    padding: 7px 14px 7px 8px; border-radius: 999px;
+    font-size: 14px; font-weight: 500; color: #1B1534; text-decoration: none;
+    background: #fff; border: 1px solid #E6DED2;
+    transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s;
+  }
+  .chips a:hover { transform: translateY(-2px); box-shadow: 0 6px 14px -6px rgba(27,21,52,.25); }
+  .chips a:focus-visible { outline: 2px solid #1B1534; outline-offset: 2px; }
+  .dots { display: inline-flex; }
+  .dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; margin-left: -5px; }
+  .dots i:first-child { margin-left: 0; }
+
+  /* ---------- palette section ---------- */
+  .pal {
+    --muted: color-mix(in oklab, var(--ink) 68%, var(--bg));
+    --line: color-mix(in oklab, var(--ink) 12%, var(--bg));
+    background: var(--bg); color: var(--ink);
+    padding: clamp(28px, 4vw, 48px) clamp(16px, 4vw, 48px) clamp(48px, 6vw, 80px);
+    position: relative; overflow: hidden;
+  }
+  .pal ::selection { background: var(--a1); color: var(--ink); }
+  .meta {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px;
+    max-width: 1200px; margin: 0 auto 28px;
+  }
+  .meta h2 { font-family: var(--display); font-weight: 900; font-size: clamp(22px, 2.4vw, 28px); letter-spacing: -.01em; }
+  .meta h2 span { font-weight: 300; font-style: italic; color: var(--muted); }
+  .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sw {
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 10px 4px 4px; border-radius: 999px;
+    background: color-mix(in oklab, var(--ink) 6%, var(--bg));
+    font-size: 12px; font-variant-numeric: tabular-nums;
+  }
+  .sw i { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
+  .sw b { font-weight: 500; }
+  .sw em { font-style: normal; color: var(--muted); }
+
+  /* mini site frame */
+  .site {
+    max-width: 1200px; margin: 0 auto;
+    border-radius: 24px; background: var(--bg);
+    box-shadow: 0 0 0 1px var(--line), 0 30px 60px -30px color-mix(in oklab, var(--ink) 35%, transparent);
+    overflow: hidden; position: relative;
+  }
+  .nav { display: flex; align-items: center; justify-content: space-between; padding: 20px clamp(20px, 3vw, 40px); }
+  .logo { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 900; font-size: 24px; letter-spacing: -.02em; }
+  .logo svg { width: 30px; height: 30px; }
+  .links { display: flex; gap: 28px; font-size: 15px; color: var(--muted); }
+  .links span:hover { color: var(--ink); }
+  .btn {
+    border: 0; border-radius: 999px; padding: 12px 22px; font-weight: 700; font-size: 15px;
+    background: var(--primary); color: var(--on-primary);
+    box-shadow: 0 8px 20px -10px var(--primary);
+    transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s;
+  }
+  .btn:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 14px 26px -12px var(--primary); }
+  .btn:active { transform: translateY(0) scale(.98); }
+  .btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 2px var(--line); }
+
+  .hero {
+    display: grid; grid-template-columns: 1.05fr 1fr; gap: clamp(24px, 4vw, 56px); align-items: center;
+    padding: clamp(24px, 4vw, 56px) clamp(20px, 3vw, 40px) clamp(40px, 5vw, 72px);
+  }
+  .hero h1 {
+    font-family: var(--display); font-weight: 900;
+    font-size: clamp(42px, 5.6vw, 78px); line-height: .98; letter-spacing: -.03em;
+    text-wrap: balance;
+  }
+  .hero h1 .mark { position: relative; white-space: nowrap; z-index: 0; }
+  .hero h1 .mark::before {
+    content: ""; position: absolute; z-index: -1; left: -.08em; right: -.08em; bottom: .06em; height: .38em;
+    background: var(--a1); border-radius: .2em; transform: rotate(-1.5deg);
+  }
+  .hero h1 em { font-style: italic; font-weight: 600; color: var(--primary-text); }
+  .hero p { margin-top: 22px; font-size: clamp(17px, 1.4vw, 19px); line-height: 1.55; color: var(--muted); max-width: 46ch; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+  .ctas .btn { padding: 15px 26px; font-size: 16px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 30px; }
+  .tag { padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+
+  /* demo side */
+  .demo { position: relative; min-height: 440px; padding-bottom: 20px; }
+  .blob { position: absolute; border-radius: 50%; z-index: 0; }
+  .search {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; gap: 12px;
+    padding: 16px 18px; border-radius: 18px; background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line), 0 18px 40px -20px color-mix(in oklab, var(--ink) 40%, transparent);
+    font-size: 17px;
+  }
+  .search svg { width: 22px; height: 22px; flex: none; color: var(--primary-text); }
+  .search .q { flex: 1; min-height: 1.3em; }
+  .search .q::after { content: ""; display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -.15em; background: var(--primary); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .search kbd { font-family: var(--body); font-size: 12px; padding: 4px 8px; border-radius: 8px; background: color-mix(in oklab, var(--ink) 7%, var(--surface)); color: var(--muted); }
+
+  .cards { position: relative; z-index: 2; display: grid; gap: 12px; margin-top: 16px; }
+  .card {
+    display: grid; grid-template-columns: 52px 1fr auto; gap: 14px; align-items: center;
+    padding: 14px 16px; border-radius: 16px; background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line), 0 14px 30px -18px color-mix(in oklab, var(--ink) 45%, transparent);
+    opacity: 0; transform: translateY(18px) scale(.96);
+  }
+  .pal.go .card { animation: pop .7s cubic-bezier(.2,1.4,.4,1) forwards; }
+  .pal.go .card:nth-child(1) { animation-delay: .1s; }
+  .pal.go .card:nth-child(2) { animation-delay: .22s; }
+  .pal.go .card:nth-child(3) { animation-delay: .34s; }
+  @keyframes pop { to { opacity: 1; transform: none; } }
+  .card:nth-child(2) { margin-left: 28px; }
+  .av { width: 52px; height: 52px; border-radius: 16px; position: relative; overflow: hidden; }
+  .av::after { content: ""; position: absolute; width: 60%; height: 60%; border-radius: 50%; right: -12%; bottom: -12%; background: rgba(255,255,255,.45); }
+  .who b { display: block; font-weight: 700; font-size: 16px; }
+  .who span { font-size: 13px; color: var(--muted); }
+  .stats { display: flex; gap: 16px; margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .stats div { white-space: nowrap; }
+  .stats div b { font-weight: 700; font-size: 14px; }
+  .price { text-align: right; font-variant-numeric: tabular-nums; }
+  .price b { display: block; font-family: var(--display); font-weight: 700; font-size: 20px; letter-spacing: -.01em; }
+  .price span { font-size: 12px; color: var(--muted); }
+  .risk { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .sticker {
+    position: absolute; z-index: 3; right: 18px; bottom: -34px;
+    padding: 10px 16px; border-radius: 14px; transform: rotate(4deg);
+    font-family: var(--display); font-weight: 700; font-style: italic; font-size: 17px;
+    box-shadow: 0 10px 24px -12px rgba(0,0,0,.35);
+  }
+  .sample { position: absolute; z-index: 3; left: 0; bottom: -28px; font-size: 12px; color: var(--muted); }
+
+  /* contrast report */
+  .checks { max-width: 1200px; margin: 18px auto 0; display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .ck { padding: 5px 10px; border-radius: 8px; background: color-mix(in oklab, var(--ink) 6%, var(--bg)); }
+  .ck b { font-weight: 700; }
+  .ck.fail b { color: #C2261B; }
+  .pal.dark .ck.fail b { color: #FF8A80; }
+
+  /* type specimen footer */
+  .spec { max-width: 1200px; margin: 0 auto; padding: 56px clamp(16px, 4vw, 48px) 80px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .spec h3 { font-family: var(--display); font-weight: 900; font-size: clamp(48px, 7vw, 88px); line-height: .9; letter-spacing: -.03em; }
+  .spec h3 i { font-weight: 300; }
+  .spec p { margin-top: 12px; color: #5B5470; line-height: 1.6; }
+  .spec .body-sample { font-size: 18px; line-height: 1.6; max-width: 52ch; }
+  .spec .w { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; font-size: 15px; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; }
+    .links { display: none; }
+    .demo { min-height: 0; padding-bottom: 30px; }
+    .card:nth-child(2) { margin-left: 0; }
+    .spec { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .card { grid-template-columns: 44px 1fr; }
+    .av { width: 44px; height: 44px; }
+    .price { grid-column: 2; text-align: left; }
+    .nav .btn { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card { opacity: 1; transform: none; }
+    .pal.go .card { animation: none; }
+    .search .q::after { animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <strong>Flowingo palettes</strong>
+  <nav class="chips" id="chips" aria-label="Jump to palette"></nav>
+</header>
+
+<main id="list"></main>
+
+<section class="spec" aria-label="Type specimen">
+  <div>
+    <h3>Gelica <i>Black</i><br>&amp; <i>Light Italic</i></h3>
+    <p>Headings. Soft serif, 7 weights with italics. ₹ glyph included.</p>
+    <div class="w" style="font-family:var(--display)">
+      <span style="font-weight:300">Light 300</span><span style="font-weight:400">Regular 400</span><span style="font-weight:600">Semibold 600</span><span style="font-weight:700">Bold 700</span><span style="font-weight:900">Black 900</span>
+    </div>
+  </div>
+  <div>
+    <p class="body-sample" style="color:#1B1534">Sofia Pro Soft for everything people read: search results, filters, prices like ₹12,500–22,000 and counts like 48.2K followers. Rounded, friendly, clear at 14–16px.</p>
+    <div class="w">
+      <span style="font-weight:400">Regular 400</span><span style="font-weight:500">Medium 500</span><span style="font-weight:700">Bold 700</span><span style="font-style:italic">Italic</span>
+    </div>
+  </div>
+</section>
+
+<template id="tpl">
+  <section class="pal">
+    <div class="meta">
+      <h2></h2>
+      <div class="swatches"></div>
+    </div>
+    <div class="site">
+      <div class="nav">
+        <div class="logo">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="none" stroke="var(--primary)" stroke-width="4"/><path d="M20 20l7 7" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/><circle cx="13" cy="13" r="3.5" fill="var(--a1)"/></svg>
+          Flowingo
+        </div>
+        <div class="links"><span>For brands</span><span>For agencies</span><span>For creators</span><span>FAQ</span></div>
+        <button class="btn" type="button">Join waitlist</button>
+      </div>
+      <div class="hero">
+        <div>
+          <h1>Find creators your brand will <span class="mark">actually</span> <em>love.</em></h1>
+          <p>Search Instagram creators across India in plain words: niche, city, budget. Real reach, fake-follower checks and ₹&nbsp;estimates, all in one place.</p>
+          <div class="ctas">
+            <button class="btn" type="button">Join the waitlist</button>
+            <button class="btn ghost" type="button">See how it works</button>
+          </div>
+          <div class="tags">
+            <span class="tag" style="background:var(--a1);color:var(--a1-ink)">Fitness</span>
+            <span class="tag" style="background:var(--a2);color:var(--a2-ink)">Tier-2 cities</span>
+            <span class="tag" style="background:var(--a3);color:var(--a3-ink)">Under ₹25k</span>
+          </div>
+        </div>
+        <div class="demo">
+          <div class="blob" style="width:220px;height:220px;right:-40px;top:-30px;background:var(--a2);opacity:.55"></div>
+          <div class="blob" style="width:140px;height:140px;left:-30px;bottom:30px;background:var(--a3);opacity:.5"></div>
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+            <span class="q"></span>
+            <kbd>Enter</kbd>
+          </div>
+          <div class="cards">
+            <div class="card">
+              <div class="av" style="background:var(--a1)"></div>
+              <div class="who"><b>@priya.lifts</b><span>Pune · Fitness</span>
+                <div class="stats"><div><b>48.2K</b> followers</div><div><b>4.1%</b> ER</div></div></div>
+              <div class="price"><b>₹12,500</b><span>per reel, est.</span><br><span class="risk" style="background:var(--a2);color:var(--a2-ink)">Low risk</span></div>
+            </div>
+            <div class="card">
+              <div class="av" style="background:var(--a2)"></div>
+              <div class="who"><b>@runwithrohan</b><span>Pune · Running</span>
+                <div class="stats"><div><b>21.7K</b> followers</div><div><b>6.3%</b> ER</div></div></div>
+              <div class="price"><b>₹8,000</b><span>per reel, est.</span><br><span class="risk" style="background:var(--a2);color:var(--a2-ink)">Low risk</span></div>
+            </div>
+            <div class="card">
+              <div class="av" style="background:var(--a3)"></div>
+              <div class="who"><b>@yogawithmeera</b><span>Pimpri · Yoga</span>
+                <div class="stats"><div><b>92.4K</b> followers</div><div><b>2.8%</b> ER</div></div></div>
+              <div class="price"><b>₹19,000</b><span>per reel, est.</span><br><span class="risk" style="background:var(--a1);color:var(--a1-ink)">Check</span></div>
+            </div>
+          </div>
+          <div class="sticker" style="background:var(--a1);color:var(--a1-ink)">3 matches in 0.4s</div>
+          <div class="sample">Sample data, not real creators</div>
+        </div>
+      </div>
+    </div>
+    <div class="checks"></div>
+  </section>
+</template>
+
+<script>
+const P = [
+  { id: "sorbet",   name: "A · Sorbet",          note: "pick #2",   bg: "#FFF6EC", ink: "#1B1534", primary: "#FF4F9A", a: ["#FF8A3D", "#C6F432", "#7CC7FF"] },
+  { id: "candy",    name: "B · Pop Candy",       note: "",          bg: "#F3EEFF", ink: "#14121F", primary: "#6B4EFF", a: ["#FFD23F", "#3DDC97", "#FF6B6B"] },
+  { id: "tropical", name: "C · Tropical",        note: "",          bg: "#FFF8E7", ink: "#0F2A2E", primary: "#FF6F61", a: ["#FFB627", "#00B8A9", "#FFC2D1"] },
+  { id: "desi",     name: "D · Desi Pop",        note: "my pick",   bg: "#FFF1DC", ink: "#2B1B17", primary: "#FF7A1A", a: ["#D6246E", "#1F8A70", "#3A47D5"], darkAccents: true },
+  { id: "night",    name: "E · Bubblegum Night", note: "dark mode", bg: "#16112A", ink: "#FFF4E8", primary: "#FF5FA2", a: ["#FFE14D", "#5CE1E6", "#A78BFA"], dark: true },
+  { id: "mint",     name: "F · Mint Fizz",       note: "",          bg: "#EFFFF7", ink: "#102A23", primary: "#00C98D", a: ["#FF7AB6", "#FFC93C", "#6C63FF"] },
+  { id: "peach",    name: "G · Peach Soda",      note: "",          bg: "#FFE9DE", ink: "#2A1631", primary: "#FF5A36", a: ["#9B5DE5", "#00BBF9", "#FEE440"] },
+];
+
+// WCAG contrast
+const lum = h => { const c = [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255).map(v => v <= .03928 ? v/12.92 : ((v+.055)/1.055)**2.4); return .2126*c[0]+.7152*c[1]+.0722*c[2]; };
+const cr = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
+// darken/lighten a hex toward ink until it passes 4.5 on bg (for primary-coloured text)
+const mix = (a, b, t) => "#" + [1,3,5].map(i => Math.round(parseInt(a.slice(i,i+2),16)*(1-t) + parseInt(b.slice(i,i+2),16)*t).toString(16).padStart(2,"0")).join("");
+const readable = (c, bg, ink) => { for (let t = 0; t <= 1; t += .05) { const m = mix(c, ink, t); if (cr(m, bg) >= 4.5) return m; } return ink; };
+
+const list = document.getElementById("list"), chips = document.getElementById("chips"), tpl = document.getElementById("tpl");
+const queries = ["fitness creators in Pune under ₹20k", "food bloggers Jaipur, Hindi, 10K–100K", "skincare reels Bangalore, low fake risk", "street food creators Indore under ₹15k", "gaming creators, Hinglish, 50K+", "home decor Delhi NCR, ₹10–25k", "sneaker creators Mumbai, high ER"];
+
+P.forEach((p, i) => {
+  const s = tpl.content.firstElementChild.cloneNode(true);
+  s.id = p.id;
+  if (p.dark) s.classList.add("dark");
+  const surface = p.dark ? mix(p.bg, "#ffffff", .07) : "#FFFFFF";
+  const best = bgc => [p.ink, p.bg, "#FFFFFF", "#1B1534"].reduce((m, c) => cr(c, bgc) > cr(m, bgc) ? c : m);
+  const onPrimary = best(p.primary);
+  const aInk = p.a.map(best);
+  Object.entries({ "--bg": p.bg, "--ink": p.ink, "--primary": p.primary, "--on-primary": onPrimary,
+    "--primary-text": readable(p.primary, p.bg, p.ink), "--surface": surface,
+    "--a1": p.a[0], "--a2": p.a[1], "--a3": p.a[2], "--a1-ink": aInk[0], "--a2-ink": aInk[1], "--a3-ink": aInk[2] }).forEach(([k, v]) => s.style.setProperty(k, v));
+
+
+  s.querySelector("h2").innerHTML = `${p.name} ${p.note ? `<span>${p.note}</span>` : ""}`;
+  const roles = [["Background", p.bg], ["Text", p.ink], ["Main", p.primary], ["Accent 1", p.a[0]], ["Accent 2", p.a[1]], ["Accent 3", p.a[2]]];
+  s.querySelector(".swatches").innerHTML = roles.map(([r, h]) => `<span class="sw"><i style="background:${h}"></i><b>${r}</b><em>${h}</em></span>`).join("");
+
+  const checks = [
+    ["Text on background", cr(p.ink, p.bg), 4.5],
+    ["Button text on main", cr(onPrimary, p.primary), 4.5],
+    ["Main colour as big text", cr(p.primary, p.bg), 3],
+    ...p.a.map((h, k) => [`Chip text on accent ${k+1}`, cr(aInk[k], h), 4.5]),
+  ];
+  s.querySelector(".checks").innerHTML = checks.map(([l, v, min]) =>
+    `<span class="ck ${v < min ? "fail" : ""}">${l}: <b>${v.toFixed(1)}:1</b> ${v >= min ? "✓" : "✗ needs " + min}</span>`).join("");
+
+  s.dataset.q = queries[i];
+  list.appendChild(s);
+  chips.insertAdjacentHTML("beforeend", `<a href="#${p.id}"><span class="dots">${[p.bg, p.primary, ...p.a].map(h => `<i style="background:${h}"></i>`).join("")}</span>${p.name.split("· ")[1]}</a>`);
+});
+
+// one motion moment per section: type the query, then pop the cards
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  const s = e.target, q = s.querySelector(".q"), text = s.dataset.q;
+  io.unobserve(s);
+  if (reduce) { q.textContent = text; s.classList.add("go"); return; }
+  let n = 0;
+  const t = setInterval(() => { q.textContent = text.slice(0, ++n); if (n >= text.length) { clearInterval(t); s.classList.add("go"); } }, 38);
+}), { threshold: .35 });
+document.querySelectorAll(".pal").forEach(s => io.observe(s));
+</script>
+</body>
+</html>

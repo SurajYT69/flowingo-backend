@@ -1,0 +1,12 @@
+.env
+cache/
+flowingo.db
+exports/
+
+.vercel
+.env*
+__pycache__/
+node_modules/
+.next/
+.claude/
+*.log

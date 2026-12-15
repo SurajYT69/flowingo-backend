@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="flowingo">
+  <g id="icon" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#d93a52" stroke-width="44" d="M308 345C283 363 253 374 222 374C138 374 68 306 68 222C68 137 139 72 222 72C305 72 378 137 378 222C378 250 378 280 364 304"/>
+    <path stroke="#1f1b16" stroke-width="56" d="M372 372L458 458"/>
+    <rect stroke="#1f1b16" stroke-width="30" x="160" y="160" width="124" height="124" rx="10"/>
+  </g>
+</svg>

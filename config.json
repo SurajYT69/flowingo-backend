@@ -1,0 +1,201 @@
+{
+  "_note": "Planning assumptions, not market data. Edit to match your agency's own rates and benchmarks.",
+  "expected_er_by_tier": {
+    "nano": 0.04,
+    "micro": 0.025,
+    "mid": 0.015,
+    "mega": 0.01
+  },
+  "tiers": {
+    "nano": [
+      1000,
+      10000
+    ],
+    "micro": [
+      10000,
+      100000
+    ],
+    "mid": [
+      100000,
+      1000000
+    ],
+    "mega": [
+      1000000,
+      1000000000
+    ]
+  },
+  "emv_per_1000_views_inr": 300,
+  "emv_per_engagement_inr": 2,
+  "min_reliable_followers": 1000,
+  "gemini_model": "gemini-flash-lite-latest",
+  "gemini_fallback_model": "gemini-3.5-flash-lite",
+  "niches": [
+    "food",
+    "fashion",
+    "beauty",
+    "fitness",
+    "tech",
+    "comedy",
+    "travel",
+    "finance",
+    "parenting",
+    "business",
+    "gaming",
+    "education",
+    "automobile",
+    "pets",
+    "music",
+    "dance",
+    "sports",
+    "lifestyle",
+    "art",
+    "health",
+    "home",
+    "motivation"
+  ],
+  "_gemini_note": "Lowest-cost lite models only (owner request). Batches of 20, trimmed text, re-run only when a creator changes.",
+  "cost_model": {
+    "_note": "Per reel, INR, before agency fee. Mid = reel views/1000 x tier rate x niche x engagement x city x language, never below the tier floor; shown as low-high = mid x range. Rates from 2026 Indian rate cards (Grynow, upGrowth, Ticktime, Fluxnote) plus judgment (tier rates, city, language, floors). Not included: usage rights, whitelisting, exclusivity, multi-post packs (can move a quote 2-3x).",
+    "_bands": "[up to followers, mid rate per 1,000 reel views, floor, cap, reel views as share of followers when a creator has no reel views]. Cap = mid of the 2026 card range for that band (viral reels would otherwise give crores).",
+    "bands": [
+      [
+        10000,
+        600,
+        1500,
+        8000,
+        0.3
+      ],
+      [
+        100000,
+        600,
+        5000,
+        50000,
+        0.25
+      ],
+      [
+        500000,
+        700,
+        30000,
+        200000,
+        0.15
+      ],
+      [
+        1000000,
+        900,
+        100000,
+        500000,
+        0.08
+      ],
+      [
+        1000000000000.0,
+        1200,
+        300000,
+        1500000,
+        0.05
+      ]
+    ],
+    "range": [
+      0.6,
+      1.8
+    ],
+    "niche": {
+      "finance": 1.7,
+      "tech": 1.4,
+      "business": 1.4,
+      "parenting": 1.3,
+      "automobile": 1.2,
+      "health": 1.15,
+      "fitness": 1.15,
+      "travel": 1.1,
+      "beauty": 1.0,
+      "fashion": 1.0,
+      "sports": 1.0,
+      "food": 0.9,
+      "lifestyle": 0.9,
+      "education": 0.9,
+      "gaming": 0.9,
+      "home": 0.9,
+      "pets": 0.9,
+      "art": 0.9,
+      "comedy": 0.8,
+      "music": 0.8,
+      "dance": 0.8,
+      "motivation": 0.8
+    },
+    "engagement_clamp": [
+      0.8,
+      1.25
+    ],
+    "tier23_city": 0.85,
+    "regional_language": 0.85
+  },
+  "audit": {
+    "_note": "Audit benchmarks, researched 2026-12-10. Each number cites its source in 'sources'. Rough = no strong 2025-26 primary data; treat as a soft anchor. Claude in claude.ai also researches live per audit (see research_tasks in audit output).",
+    "er_brand": 0.0048,
+    "er_brand_by_format": {
+      "reel": 0.0052,
+      "carousel": 0.0055,
+      "photo": 0.0037,
+      "video": 0.0052
+    },
+    "er_creator_by_tier": {
+      "tiny": 0.018,
+      "nano": 0.018,
+      "micro": 0.015,
+      "mid": 0.015,
+      "mega": 0.012
+    },
+    "reel_view_ratio": 0.07,
+    "posts_per_week": [
+      3,
+      5
+    ],
+    "reel_share": [
+      0.4,
+      0.6
+    ],
+    "hashtag_max": 5,
+    "bio_max": 150,
+    "bio_min_useful": 60,
+    "name_max": 30,
+    "links_max": 5,
+    "name_changes_per_14_days": 2,
+    "weights": {
+      "profile": 0.2,
+      "content": 0.2,
+      "engagement": 0.25,
+      "growth": 0.1,
+      "authenticity": 0.1,
+      "reach": 0.15
+    },
+    "sources": {
+      "er_brand": "Socialinsider, 67.5M brand posts, 2025 avg 0.48%; by format 2025: carousel 0.55%, reels 0.52%, image 0.37% (socialinsider.io/instagram-engagement-rate, Feb 2026)",
+      "er_creator_by_tier": "Rough. HypeAuditor 2026 via eMarketer: nano 1.78%; Grynow India fashion medians 1.5-1.7% across tiers. Mid/mega unverified.",
+      "reel_view_ratio": "Rough proxy. Socialinsider Jan-Jun 2026 reels reach rate 7-10% of followers for 1K-50K accounts (socialinsider.io/blog/instagram-reels-statistics)",
+      "posts_per_week": "Buffer 2M+ posts: 3-5/week sweet spot; Dash Social 2026: 2-3 feed posts/week best ER; Later: micro avg 3, mid 5",
+      "reel_share": "Socialinsider 2025: ~40% of brand posts were reels (8 reels, 5 carousels, 7 images per month); carousels lead reach above ~50K followers",
+      "reel_length": "Socialinsider 2026: 30-60s best reach (5.6%), >120s worst (3.5%). Not checkable via API (no duration).",
+      "hashtag_max": "Instagram cap of 5 hashtags per post/reel, rolled out Dec 2025 (Business Today 19 Dec 2025; Social Media Today)",
+      "seo": "Instagram search matches username, name field, bio, captions, hashtags, locations (Sprout Social, Later). Put niche keyword (+city) in the name field. Since 10 Jul 2025 public Business/Creator posts can be indexed by Google/Bing (Inman, Metricool).",
+      "bio": "Bio 150 chars, up to 5 links (first shown). Name field: keep <=30 chars (Replug/Outfy; Instagram allows more, but this is the safe length). Name can change twice per 14 days (SocialBee).",
+      "algorithm": "Mosseri Jan 2025: top signals watch time, likes per reach, sends per reach. Sends matter more for non-follower reach (Social Media Today, Buffer).",
+      "timing": "No rigorous India study. Buffer global: Thu 9am, Wed 12pm/6pm; India guides suggest 5:30-7:30pm IST. Use the account's own data first.",
+      "authenticity": "HypeAuditor/Favikon: sudden spikes or flat lines, odd like/comment ratio, follower/following ratio; one flag alone can be innocent."
+    },
+    "profile_setup": [
+      "Professional account (Business or Creator) with the right category shown",
+      "Name field: brand + niche keyword (+ city for local), within 30 chars",
+      "Username: short, easy to spell, matches brand on other platforms, no random digits",
+      "Bio: what you do + for whom + proof/USP + CTA, keywords, within 150 chars",
+      "Contact buttons (email, call, WhatsApp) and address for local businesses",
+      "Link in bio with UTM; up to 5 links, most important first",
+      "Profile photo: logo or face, readable at small size",
+      "Story highlights: about, products/services, reviews, FAQ, offers",
+      "3 pinned posts: intro, best-performing, offer or proof",
+      "Captions with search keywords in the first line; custom alt text on posts",
+      "3-5 relevant hashtags per post (cap is 5)",
+      "Facebook/WhatsApp linked, Meta Verified if budget allows"
+    ],
+    "max_posts": 1000
+  }
+}
