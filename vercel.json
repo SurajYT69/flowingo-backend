@@ -11,6 +11,10 @@
       "destination": "/api/mcp"
     },
     {
+      "source": "/creator-removal",
+      "destination": "/api/app"
+    },
+    {
       "source": "/data-deletion",
       "destination": "/api/app"
     },

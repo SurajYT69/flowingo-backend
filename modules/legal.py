@@ -15,7 +15,7 @@ nav{display:flex;gap:16px;font-size:13px;margin-bottom:40px}code{background:#F4F
 
 
 def page(title, body):
-    nav = '<nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/data-deletion">Data deletion</a></nav>'
+    nav = '<nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/data-deletion">Data deletion</a><a href="/creator-removal">Creator removal</a></nav>'
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{title} · Flowingo</title><style>{CSS}</style></head><body><main>{nav}<h1>{title}</h1>'
             f'<p class="muted">Last updated {UPDATED}</p>{body}</main></body></html>'), 200, {'Content-Type': 'text/html; charset=utf-8'}
@@ -78,6 +78,23 @@ def terms():
 <p>You can stop using Flowingo and ask us to delete your data at any time. We may suspend workspaces that break these terms or Meta's policies.</p>
 <h2>Contact</h2>
 <p>{contact()}</p>""")
+
+
+@bp.get('/creator-removal')
+@bp.get('/creator-removal/')
+def creator_removal():
+    field = 'display:block;width:100%;max-width:420px;padding:10px 12px;margin:6px 0 16px;border:1px solid rgba(0,0,0,.12);border-radius:10px;font:inherit'
+    return page('Creator removal', f"""
+<p>Flowingo helps brands and agencies find Instagram creators using public data from Business and Creator accounts, read through Meta's official
+Business Discovery API (profile details and recent public posts). If this is your account and you want it removed, enter your username below.</p>
+<p>We delete every copy we hold (profile, posts, numbers, history, notes and shortlist entries made by Flowingo users) right away, and block the
+account from future lookups in Flowingo. Questions: {contact()}.</p>
+<form method="post" action="/api/public/creator-removal">
+<label>Instagram username<input name="username" required maxlength="31" placeholder="yourhandle" style="{field}"></label>
+<label>Email (optional, for a confirmation)<input name="email" type="email" maxlength="200" style="{field}"></label>
+<label>Reason (optional)<textarea name="reason" maxlength="1000" rows="3" style="{field}"></textarea></label>
+<button type="submit" style="background:#14121F;color:#fff;border:0;border-radius:10px;padding:10px 18px;font:inherit;cursor:pointer">Remove my data</button>
+</form>""")
 
 
 @bp.get('/data-deletion')

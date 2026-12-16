@@ -9,6 +9,8 @@ Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for
         automation.events every tick: unprocessed webhook events + queued DMs
         automation.sweep  every tick: missed comments on posts with comment rules
         competitors.refresh hourly: tracked handles older than 12 h (max 15 per tick) + spike/collab alerts
+        influencers.campaigns every 6 h: find creators' campaign posts + refresh their numbers (max 20 creators)
+        influencers.retention daily: drop lookups unused 90 days, delete creator data nothing keeps
         planner.match     hourly: planned items -> live posts saved by metrics.posts (marks them posted)
 Run locally: python -m modules.jobs run [task]
 """
@@ -69,6 +71,16 @@ def t_competitors():
     return competitors.refresh_due()
 
 
+def t_inf_campaigns():
+    from . import influencers
+    return influencers.campaigns_tick()
+
+
+def t_inf_retention():
+    from . import influencers
+    return influencers.retention()
+
+
 def t_plan_match():
     from . import planner
     return [f'{u}:{n}' for u, n in planner.match_all()]
@@ -87,6 +99,8 @@ TASKS = {
     'automation.events': (t_auto_events, 0.05, None),   # every tick: leftover webhook events + queued sends
     'automation.sweep': (t_sweep, 0.05, None),          # every tick: missed comments (72 h, max 30)
     'competitors.refresh': (t_competitors, 1, None),
+    'influencers.campaigns': (t_inf_campaigns, 6, None),
+    'influencers.retention': (t_inf_retention, 24, after_2am),
     'planner.match': (t_plan_match, 1, None),           # after metrics.posts in the same tick
 }
 

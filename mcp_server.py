@@ -277,6 +277,88 @@ def t_comp_alerts(unseen=True, mark_seen=False):
     return out
 
 
+I = '/api/influencers'
+
+
+def t_inf_usage():
+    return ws_call('GET', I + '/usage')
+
+
+def t_inf_search(query='', limit=20, sort='er_median', list_id=None):
+    return ws_call('GET', I + '/creators' + qs(q=query, limit=limit, sort=sort, list=list_id))
+
+
+def t_inf_lookup(handles, refresh=False):
+    return ws_call('POST', I + '/lookup', {'handles': handles, 'refresh': bool(refresh)})
+
+
+def t_inf_profile(username):
+    out = ws_call('GET', f'{I}/creators/{username.lstrip("@")}')
+    if isinstance(out, dict) and out.get('metrics'):  # trim post captions to keep the reply small
+        out['metrics']['posts'] = [{k: p.get(k) for k in ('date', 'kind', 'likes', 'comments', 'views', 'er', 'sponsored', 'mentions', 'url')}
+                                   for p in out['metrics'].get('posts', [])]
+    return out
+
+
+def t_inf_rate(username):
+    return ws_call('GET', f'{I}/creators/{username.lstrip("@")}/rate-card')
+
+
+def t_inf_brief(username, campaign_id=None, goal='', offer='', language='English', sender=''):
+    return ws_call('POST', f'{I}/creators/{username.lstrip("@")}/brief',
+                   {'campaign_id': campaign_id, 'goal': goal, 'offer': offer, 'language': language, 'sender': sender})
+
+
+def t_inf_suggestions():
+    return ws_call('GET', I + '/suggestions')
+
+
+def t_inf_brand(brand):
+    return ws_call('GET', f'{I}/brands/{brand.lstrip("@")}')
+
+
+def t_inf_lists(list_id=None, create_name='', client=''):
+    if create_name:
+        return ws_call('POST', I + '/lists', {'name': create_name, 'client': client})
+    return ws_call('GET', f'{I}/lists/{int(list_id)}') if list_id else ws_call('GET', I + '/lists')
+
+
+def t_inf_list_add(list_id, usernames, note=''):
+    return ws_call('POST', f'{I}/lists/{int(list_id)}/items', {'usernames': usernames, 'note': note})
+
+
+def t_inf_list_remove(list_id, username):
+    return ws_call('DELETE', f'{I}/lists/{int(list_id)}/items/{username.lstrip("@")}')
+
+
+def t_inf_pipeline(username='', **fields):
+    if not username:
+        return ws_call('GET', I + '/pipeline')
+    return ws_call('PUT', f'{I}/pipeline/{username.lstrip("@")}', {k: v for k, v in fields.items() if v not in (None, '')})
+
+
+def t_inf_campaigns(campaign_id=None):
+    return ws_call('GET', f'{I}/campaigns/{int(campaign_id)}') if campaign_id else ws_call('GET', I + '/campaigns')
+
+
+def t_inf_campaign_create(name, brand='', client='', budget=None, starts='', ends='', goal='', brief='', hashtags=''):
+    return ws_call('POST', I + '/campaigns', {k: v for k, v in dict(name=name, brand=brand, client=client, budget=budget, starts=starts, ends=ends,
+                                                                      goal=goal, brief=brief, hashtags=hashtags).items() if v not in (None, '')})
+
+
+def t_inf_deliv_add(campaign_id, items):
+    return ws_call('POST', f'{I}/campaigns/{int(campaign_id)}/deliverables', {'items': items if isinstance(items, list) else json.loads(items)})
+
+
+def t_inf_deliv_update(deliverable_id, fields):
+    return ws_call('PUT', f'{I}/deliverables/{int(deliverable_id)}', fields if isinstance(fields, dict) else json.loads(fields))
+
+
+def t_inf_report(campaign_id, match=False):
+    m = ws_call('POST', f'{I}/campaigns/{int(campaign_id)}/match') if match else None
+    return {**ws_call('GET', f'{I}/campaigns/{int(campaign_id)}/report'), **({'match': m} if m else {})}
+
+
 S = lambda props, req=(): {'type': 'object', 'properties': props, 'required': list(req)}
 STR = lambda d: {'type': 'string', 'description': d}
 TOOLS = {
@@ -387,6 +469,44 @@ TOOLS = {
                            S({'days': {'type': 'integer', 'default': 30}})),
     'competitor_alerts': (t_comp_alerts, 'Competitor alerts: posts taking off (engagement 2.5x or reel views 3x their usual), follower spikes, new collabs/sponsored posts.',
                           S({'unseen': {'type': 'boolean', 'default': True}, 'mark_seen': {'type': 'boolean', 'default': False}})),
+    # ----- Influencers (workspace-scoped; prefer these over the older global creator tools) -----
+    'influencer_usage': (t_inf_usage, 'Lookup quota this month for the workspace (used, limit, left) and how many creators it has.', S({})),
+    'influencer_search': (t_inf_search, 'Search the workspace\'s own creators in plain English or Hinglish (e.g. "food creators in Delhi 10k-100k 3%+ low risk"). '
+                          'Only creators this workspace looked up are searchable.',
+                          S({'query': STR('Plain-language search'), 'limit': {'type': 'integer', 'default': 20}, 'sort': STR('er_median, followers, views_median or posts_per_week'),
+                             'list_id': {'type': 'integer', 'description': 'Only creators in this shortlist'}})),
+    'influencer_lookup': (t_inf_lookup, 'Fetch creators (Business/Creator accounts) and add them to the workspace. Each new handle or refresh counts toward the '
+                          'monthly quota (default 300); creators already in the workspace are free. Max 30 per call.',
+                          S({'handles': STR('Handles separated by spaces or commas'), 'refresh': {'type': 'boolean', 'default': False}}, ['handles'])),
+    'influencer_profile': (t_inf_profile, 'Full profile of a workspace creator: metrics, engagement by format, authenticity/risk, collabs, growth, rate card, '
+                           'shortlists, pipeline stage, campaigns.', S({'username': STR('Instagram handle')}, ['username'])),
+    'influencer_rate_card': (t_inf_rate, 'Estimated INR fee range per deliverable (reel, carousel, photo, story) with the reasoning.', S({'username': STR('Instagram handle')}, ['username'])),
+    'influencer_brief': (t_inf_brief, 'Gemini draft: outreach email + DM + creative brief + dos/donts for a creator (optionally for a campaign). Text only; Flowingo '
+                         'sends nothing. Placeholders like [fee] are left for the user.',
+                         S({'username': STR('Instagram handle'), 'campaign_id': {'type': 'integer'}, 'goal': STR(''), 'offer': STR('What the creator gets'), 'language': STR('English, Hinglish or Hindi'),
+                            'sender': STR('Brand/agency name')}, ['username'])),
+    'influencer_suggestions': (t_inf_suggestions, 'Accounts the workspace\'s creators tag that are not looked up yet (discovery by snowball).', S({})),
+    'influencer_brand': (t_inf_brand, 'Which workspace creators tagged a brand, sponsored first.', S({'brand': STR('Brand handle')}, ['brand'])),
+    'influencer_lists': (t_inf_lists, 'Workspace shortlists. No args: all lists. list_id: creators in it. create_name: make a new list.',
+                         S({'list_id': {'type': 'integer'}, 'create_name': STR('Name for a new list'), 'client': STR('Client for a new list')})),
+    'influencer_list_add': (t_inf_list_add, 'Add workspace creators to a shortlist (look them up first).',
+                            S({'list_id': {'type': 'integer'}, 'usernames': STR('Handles'), 'note': STR('')}, ['list_id', 'usernames'])),
+    'influencer_list_remove': (t_inf_list_remove, 'Remove a creator from a shortlist.', S({'list_id': {'type': 'integer'}, 'username': STR('Instagram handle')}, ['list_id', 'username'])),
+    'influencer_pipeline': (t_inf_pipeline, 'Outreach pipeline of the workspace. No username: everyone + stage counts. With username: set stage (shortlisted, contacted, '
+                            'replied, negotiating, confirmed, posted, paid, declined), email, phone, rate (INR), notes. Never contacts anyone.',
+                            S({'username': STR('Handle, optional'), 'stage': STR(''), 'email': STR(''), 'phone': STR(''), 'rate': {'type': 'number'}, 'notes': STR('')})),
+    'influencer_campaigns': (t_inf_campaigns, 'Workspace campaigns (no id) or one campaign with its deliverables.', S({'campaign_id': {'type': 'integer'}})),
+    'influencer_campaign_create': (t_inf_campaign_create, 'Create a campaign. brand = the Instagram handle creators tag (used to find their posts automatically); '
+                                   'hashtags = campaign hashtags that also count.',
+                                   S({'name': STR('Campaign name'), 'brand': STR('Brand handle'), 'client': STR(''), 'budget': {'type': 'number'}, 'starts': STR('YYYY-MM-DD'),
+                                      'ends': STR('YYYY-MM-DD'), 'goal': STR(''), 'brief': STR(''), 'hashtags': STR('')}, ['name'])),
+    'influencer_deliverables_add': (t_inf_deliv_add, 'Add deliverables to a campaign: items = [{username, kind reel|carousel|photo|story, due YYYY-MM-DD, fee INR, notes}].',
+                                    S({'campaign_id': {'type': 'integer'}, 'items': {'type': 'array', 'items': {'type': 'object'}}}, ['campaign_id', 'items'])),
+    'influencer_deliverable_update': (t_inf_deliv_update, 'Update a deliverable: fields = any of status (planned, posted, cancelled), url (post link; marks posted), due, fee, kind, notes.',
+                                      S({'deliverable_id': {'type': 'integer'}, 'fields': {'type': 'object'}}, ['deliverable_id', 'fields'])),
+    'influencer_campaign_report': (t_inf_report, 'Campaign results: per deliverable views, engagements, CPV, CPE, EMV, missed; totals incl. CPM and budget left; chart rows. '
+                                   'match=true first finds new creator posts that tag the brand (1 API call per creator, cached).',
+                                   S({'campaign_id': {'type': 'integer'}, 'match': {'type': 'boolean', 'default': False}}, ['campaign_id'])),
     'api_usage': (engine.api_usage, "How much of Meta's API limit is used (Business Discovery hourly, client insights daily), whether calls are paused "
                   "and until when, and how many accounts are cached. Check it before big jobs (many audits/compares); cached accounts cost no calls.", S({})),
     'youtube': (t_youtube, "A creator's linked YouTube channel stats; pass channel to link one. Needs YOUTUBE_API_KEY.", S({'username': STR('Instagram handle'), 'channel': STR('YouTube @handle or channel id, optional')}, ['username'])),
@@ -401,7 +521,8 @@ For an audit or "full insights" request:
 4. Profile & SEO: write 2-3 options for name field (within 30 chars) and bio (within 150 chars) using the keywords and your research. When the user picks one, save it with plan_profile_change; the next audit checks if it is live.
 5. Content calendar. For a CONNECTED account (Flowingo workspace) use the planner tools: plan_list / plan_summary to see what exists, research festivals and trends, write the plan, and after the user approves save it with plan_add (status draft, or approved if they said so); plan_write drafts captions. For any other client handle: run winning_formula (also inside audit_account), research festivals/trends/sales for the dates, then write the plan (date, format, topic, hook, caption, max 5 hashtags, CTA) as a Claude Doc table; after the user approves, save it with save_content_plan. Later, content_plan shows what was posted vs missed and how planned posts performed.
 6. Competitors of a connected account: competitors_benchmark, competitor_detail, competitor_collabs and competitor_alerts read saved data (refreshed every 12 h), so they cost no API calls; competitors_add costs 1 call per new handle.
-7. Say what the data can't show (stories, highlights, category, contact buttons; carousels have no views) instead of guessing. Level 1 = public data; level 2 = private insights after the client grants access (how_to_connect)."""
+7. Influencer marketing: use the influencer_* tools (workspace-scoped: search only covers creators this workspace looked up; influencer_lookup spends the monthly quota). The older search_creators/get_creator/add_creators tools are the legacy global set.
+8. Say what the data can't show (stories, highlights, category, contact buttons; carousels have no views) instead of guessing. Level 1 = public data; level 2 = private insights after the client grants access (how_to_connect)."""
 
 PROMPTS = {'client_audit': ('Full Instagram audit report for a client, with live research and charts in a Claude Doc.',
                             [{'name': 'handle', 'description': 'Instagram handle', 'required': True},

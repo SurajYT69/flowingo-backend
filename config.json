@@ -127,7 +127,14 @@
       1.25
     ],
     "tier23_city": 0.85,
-    "regional_language": 0.85
+    "regional_language": 0.85,
+    "deliverables": {
+      "reel": 1.0,
+      "carousel": 0.7,
+      "photo": 0.5,
+      "story": 0.3
+    },
+    "_deliverables_note": "Multipliers on the per-reel estimate for other deliverables. Rule of thumb from common Indian rate cards (static/carousel below a reel, a story frame about a third), not researched per tier: adjust when real quotes come in."
   },
   "audit": {
     "_note": "Audit benchmarks, researched 2026-12-10. Each number cites its source in 'sources'. Rough = no strong 2025-26 primary data; treat as a soft anchor. Claude in claude.ai also researches live per audit (see research_tasks in audit output).",

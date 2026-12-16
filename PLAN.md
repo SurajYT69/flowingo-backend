@@ -1,6 +1,6 @@
 # Flowingo v2 plan (approved 2026-12-16)
 All-in-one Instagram tool for brands, agencies, creators and social media managers. Invite-only beta.
-Modules: 0 Foundation (done) · 1 Own metrics (done) · 5 DM automation (done, live-tested) · 4 Planner (built 2026-12-17) · 2 Competitors (built 2026-12-17) · 3 Influencer upgrades · frontend pass · Meta App Review.
+Modules: 0 Foundation (done) · 1 Own metrics (done) · 5 DM automation (done, live-tested) · 4 Planner (built 2026-12-17) · 2 Competitors (built 2026-12-17) · 3 Influencer upgrades (built 2026-12-17) · frontend pass · Meta App Review.
 Rules: official API only; DMs/replies only to people who interacted; no auto-publishing yet; bot texts English, no emojis.
 Research behind it: market/API report (owner's file, 2026-12-16): compete on agency analytics + benchmarks + discovery in INR; workspace-scoped lookups to avoid Meta Platform Terms 3.a.v; leave Vercel Hobby before paid users.
 

@@ -36,8 +36,10 @@ Creators (JSON):
 
 
 def key():
-    env = dict(l.split('=', 1) for l in (ROOT / '.env').read_text().splitlines() if '=' in l and not l.startswith('#'))
-    return env.get('GEMINI_API_KEY', '').strip()
+    import os
+    f = ROOT / '.env'  # absent on Vercel: the key comes from the host env there
+    env = dict(l.split('=', 1) for l in f.read_text().splitlines() if '=' in l and not l.startswith('#')) if f.exists() else {}
+    return (os.environ.get('GEMINI_API_KEY') or env.get('GEMINI_API_KEY', '')).strip()
 
 
 def text_of(raw, m):
