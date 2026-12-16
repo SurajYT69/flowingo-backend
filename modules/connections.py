@@ -82,7 +82,7 @@ def token_expiry(token):
 
 
 def subscribe(ig_id, token):
-    res, err = http(graph_url(f'{ig_id}/subscribed_apps'), {'subscribed_fields': ['comments', 'messages']}, token)
+    res, err = http(graph_url(f'{ig_id}/subscribed_apps'), {'subscribed_fields': ['comments', 'messages', 'messaging_postbacks']}, token)
     return bool(res.get('success')), err
 
 

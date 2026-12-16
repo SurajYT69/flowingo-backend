@@ -70,7 +70,15 @@ def message_body(text, buttons):
 
 
 def fill(text, username):
-    return (text or '').replace('{username}', '@' + username if username else 'there')
+    if username:
+        return (text or '').replace('{username}', '@' + username)
+    return re.sub(r'\s*\{username\}', '', text or '')  # unknown name: drop it cleanly ("Hey!" not "Hey there")
+
+
+def uname_of(ws, ig, uid):
+    r = row("select recipient_username as u from dm_log where workspace_id = ? and ig_user_id = ? and recipient_id = ? "
+            "and recipient_username is not null order by id desc limit 1", (ws, ig, uid))
+    return r and r['u']
 
 
 # ---------- matching ----------
@@ -120,11 +128,11 @@ def strike(ws, ig, recipient):
 
 # ---------- sending ----------
 
-def claim(ws, ig, rule_id, kind, target, rid, uname, text):
+def claim(ws, ig, rule_id, kind, target, rid, uname, text, body=None):
     """Reserve (kind, target) before sending. False if it was already sent or queued."""
-    r = rows('insert into dm_log (workspace_id, ig_user_id, automation_id, kind, target, recipient_id, recipient_username, text, status) '
-             "values (?, ?, ?, ?, ?, ?, ?, ?, 'queued') on conflict do nothing returning id as log_id",  # not 'returning id': engine.PG treats that as lastrowid
-             (ws, ig, rule_id, kind, target, rid, uname, text))
+    r = rows('insert into dm_log (workspace_id, ig_user_id, automation_id, kind, target, recipient_id, recipient_username, text, body, status) '
+             "values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued') on conflict do nothing returning id as log_id",  # not 'returning id': engine.PG treats that as lastrowid
+             (ws, ig, rule_id, kind, target, rid, uname, text, json.dumps(body) if body else None))
     return r[0]['log_id'] if r else None
 
 
@@ -164,10 +172,10 @@ def deliver(ws, ig, log_id, kind, target, recipient, body, rule_id=None):
 
 
 def send(ws, ig, rule, kind, target, recipient, uname, text, buttons=None):
-    log_id = claim(ws, ig, rule and rule['id'], kind, target, recipient, uname, text)
+    body = {'text': text[:1000]} if kind == 'public_reply' else message_body(text, buttons)
+    log_id = claim(ws, ig, rule and rule['id'], kind, target, recipient, uname, text, body)
     if not log_id:
         return 'duplicate'
-    body = {'text': text[:1000]} if kind == 'public_reply' else message_body(text, buttons)
     st = deliver(ws, ig, log_id, kind, target, recipient, body, rule and rule['id'])
     if st == 'queued':
         run("insert into jobs (workspace_id, kind, payload, run_at) values (?, 'dm_send', ?, now() + interval '5 minutes')",
@@ -179,6 +187,8 @@ def send(ws, ig, rule, kind, target, recipient, uname, text, buttons=None):
 GATE_TEXT = 'Hey {username}! Yeh sirf followers ke liye hai 💜 Pehle follow karo, phir neeche button dabao 👇'
 NOT_FOLLOWING_TEXT = 'Abhi follow nahi dikha 🙈 Follow karke button dobara dabao 👇'
 FOLLOW_BUTTON = 'Follow kar liya ✅'  # Meta: button titles max 20 chars
+OPENER_TEXT = 'Hey {username}! 👋 Neeche button dabao, main abhi bhejta hoon 🤝'
+OPENER_BUTTON = 'Bhejo 👉'
 ASK_TEXT = 'Link bhejne ke liye apna email ya phone number yahan reply karo 👇'
 CONSENT_TEXT = 'Aapka email/phone sirf is offer ke liye use hoga. Delete karwana ho toh "delete" likho.'
 
@@ -191,6 +201,10 @@ def follows(ws, ig, user_id):
     if err or 'is_user_follow_business' not in res:
         return None
     return bool(res['is_user_follow_business'])
+
+
+def opener_button(rule):
+    return [{'title': (rule.get('opener_button_text') or OPENER_BUTTON)[:20], 'payload': f"open:{rule['id']}"}]
 
 
 def gate_button(rule):
@@ -226,7 +240,10 @@ def handle_comment(ws, ig, v):
             continue
         if not matches(r, text):
             continue
-        msg, buttons, step = first_message(ws, ig, r, uid, uname)
+        if r.get('opener', True):  # one private reply per comment: a button that opens the conversation
+            msg, buttons, step = fill(r.get('opener_text') or OPENER_TEXT, uname), opener_button(r), 'open'
+        else:
+            msg, buttons, step = first_message(ws, ig, r, uid, uname)
         st = send(ws, ig, r, 'private_reply', c_id, uid, uname, msg, buttons)
         if step and st in ('sent', 'queued') and uid:
             set_lead_state(ws, ig, uid, r['id'], step)
@@ -246,10 +263,16 @@ def handle_message(ws, ig, m):
     mid = msg.get('mid') or pb.get('mid') or f"{uid}:{m.get('timestamp')}"
     run('insert into contacts (workspace_id, ig_user_id, user_id, last_inbound_at) values (?, ?, ?, now()) on conflict '
         '(workspace_id, ig_user_id, user_id) do update set last_inbound_at = now()', (ws, ig, uid))
-    if (pb.get('payload') or '').startswith('follow:'):  # "Maine follow kar liya" button
+    if (pb.get('payload') or '').startswith('open:'):  # opener button: conversation is open, continue the rule
+        r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][5:]), ws, ig))
+        return [continue_rule(ws, ig, uid, mid, r) if r else 'opener: rule gone']
+    if (pb.get('payload') or '').startswith('follow:'):  # "Follow kar liya" button
         r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][7:]), ws, ig))
         return [follow_check(ws, ig, uid, mid, r) if r else 'follow button: rule gone']
     st = row('select automation_id, step from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ? and expires_at > now()', (ws, ig, uid))
+    if st and st['step'] == 'open':
+        r = row('select * from automations where id = ?', (st['automation_id'],))
+        return [continue_rule(ws, ig, uid, mid, r) if r else 'opener: rule gone']
     if st and st['step'] == 'follow':
         r = row('select * from automations where id = ?', (st['automation_id'],))
         return [follow_check(ws, ig, uid, mid, r) if r else 'follow: rule gone']
@@ -266,17 +289,30 @@ def handle_message(ws, ig, m):
     return ['no rule matched']
 
 
+def continue_rule(ws, ig, uid, mid, r):
+    """After the opener tap: follow gate (checked with the messaging id, which Meta answers reliably) or the reward."""
+    un = uname_of(ws, ig, uid)
+    text, buttons, step = first_message(ws, ig, r, uid, un)
+    s = send(ws, ig, r, 'dm', mid, uid, un, text, buttons)
+    if step:
+        set_lead_state(ws, ig, uid, r['id'], step)
+    else:
+        run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
+    return f"opened -> {step or 'reward'}: {s}"
+
+
 def follow_check(ws, ig, uid, mid, r):
     """Person says they followed (button or text). Verified -> reward; otherwise remind with the same button."""
+    un = uname_of(ws, ig, uid)
     if follows(ws, ig, uid) is True:
-        text, buttons, step = reward(r, None)
-        s = send(ws, ig, r, 'dm', mid, uid, None, text, buttons)
+        text, buttons, step = reward(r, un)
+        s = send(ws, ig, r, 'dm', mid, uid, un, text, buttons)
         if step:
             set_lead_state(ws, ig, uid, r['id'], step)
         else:
             run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
         return f"follow verified: {s}"
-    s = send(ws, ig, r, 'dm', mid, uid, None, r.get('not_following_text') or NOT_FOLLOWING_TEXT, gate_button(r))
+    s = send(ws, ig, r, 'dm', mid, uid, un, fill(r.get('not_following_text') or NOT_FOLLOWING_TEXT, un), gate_button(r))
     set_lead_state(ws, ig, uid, r['id'], 'follow')
     return f"not following yet: {s}"
 
@@ -360,6 +396,13 @@ def send_queued(limit=30):
                 finish(p['log_id'], 'failed', 'Gave up after 8 hours in the queue.')
             run("update jobs set status = ?, done_at = now() where id = ?", ('done' if st == 'sent' else 'failed', j['id']))
         out.append(f"{p['kind']}:{st}")
+    # Sends whose process stopped mid-way (claimed, never finished, no job): resend from the saved body.
+    for l in rows("select * from dm_log where status = 'queued' and at < now() - interval '2 minutes' and at > now() - interval '7 days' "
+                  "and not exists (select 1 from jobs j where j.kind = 'dm_send' and j.status in ('queued', 'running') "
+                  "and (j.payload->>'log_id')::bigint = dm_log.id) order by id limit ?", (limit,)):
+        body = l['body'] if isinstance(l['body'], dict) else (json.loads(l['body']) if l['body'] else {'text': l['text']})
+        st = deliver(l['workspace_id'], l['ig_user_id'], l['id'], l['kind'], l['target'], l['recipient_id'], body, l['automation_id'])
+        out.append(f"recovered {l['kind']}:{st}")
     return out
 
 
@@ -485,7 +528,7 @@ def use_template(key):
 # ---------- endpoints ----------
 
 FIELDS = ('name', 'trigger', 'media_ids', 'keywords', 'match', 'dm_text', 'buttons', 'public_replies', 'follow_gate', 'follow_gate_text',
-          'follow_button_text', 'not_following_text', 'ask_contact', 'ask_text', 'thanks_text', 'consent_text', 'enabled', 'template')
+          'follow_button_text', 'not_following_text', 'opener', 'opener_text', 'opener_button_text', 'ask_contact', 'ask_text', 'thanks_text', 'consent_text', 'enabled', 'template')
 
 
 def clean(b, partial=False):
@@ -635,5 +678,5 @@ if __name__ == '__main__':
     assert not PHONE.search('12345')
     b = message_body('hi', [{'title': 'Shop now please click', 'url': 'https://x.in'}])
     assert b['attachment']['payload']['buttons'][0]['title'] == 'Shop now please click'[:20]
-    assert fill('Hey {username}', 'ana') == 'Hey @ana'
+    assert fill('Hey {username}', 'ana') == 'Hey @ana' and fill('Hey {username}!', None) == 'Hey!' and fill('link {username} 👇', None) == 'link 👇'
     print('automation self-check OK' if sys.argv[1:] == ['test'] else 'usage: python -m modules.automation test')

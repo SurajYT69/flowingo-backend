@@ -37,10 +37,16 @@
   ],
   "functions": {
     "api/mcp.py": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "regions": [
+        "bom1"
+      ]
     },
     "api/app.py": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "regions": [
+        "bom1"
+      ]
     }
   }
 }

@@ -67,7 +67,8 @@ def receive():
         from .automation import process_pending
         process_pending(keys)
     except Exception:
-        pass
+        import traceback
+        print('webhook processing failed:', traceback.format_exc()[-1500:], flush=True)  # shows in Vercel logs
     return 'EVENT_RECEIVED', 200, {'Content-Type': 'text/plain'}
 
 
