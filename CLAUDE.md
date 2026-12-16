@@ -1,12 +1,14 @@
-# Flowingo: where we stand (2026-12-09, evening)
+# Flowingo: where we stand (2026-12-17)
 
-Zero-budget, Instagram-only creator discovery + agency tool for India. Owner: Suraj (nyx._suraj). Talks in Hinglish, wants terse answers and whole jobs done. Saves money everywhere: no paid services, no scraping.
+Zero-budget **all-in-one Instagram tool for India** (since 2026-12-16: own metrics, competitors, influencer marketing, content planner, DM automation; modular for more). Started as creator discovery. Owner: Suraj (nyx._suraj). Talks in Hinglish, wants terse answers and whole jobs done. Saves money everywhere: no paid services, no scraping.
 
 ## Run it
 - App: `python server.py` → http://127.0.0.1:8787 (Flask, threaded; `pip install -r requirements.txt`). It serves the new app from `studio/out` (build it first: `cd studio && npm run build`); without a build it falls back to the old `web/`. Hard refresh (Ctrl+F5) after front-end edits.
 - Front-end dev: run `python server.py`, then `cd studio && npm run dev` → http://localhost:3000 (proxies /api and /img to :8787).
 - Stop old copies first (PowerShell): `Get-CimInstance Win32_Process -Filter "Name='python.exe'" | ? { $_.CommandLine -match 'server\.py' } | % { Stop-Process -Id $_.ProcessId -Force }`
-- Self-checks: `python engine.py test`, `python features.py`, `python niche_ai.py test`, `python images.py`, `python youtube.py`, `python audit.py test`, `python planner.py test`, `python account.py`, `python api/mcp.py`
+- Self-checks: `python engine.py test`, `python features.py`, `python niche_ai.py test`, `python images.py`, `python youtube.py`, `python audit.py test`, `python planner.py test`, `python account.py`, `python api/mcp.py`, `python -m modules.automation test`, `python -m modules.metrics test`
+- Jobs by hand: `python -m modules.jobs run [task]` (live: Supabase pg_cron `flowingo-jobs` every 5 min → POST /api/jobs/run). Deploy backend: `npx vercel deploy --prod --yes` from the repo root (public/ = last studio build). Dry-run DMs: `AUTOMATION_DRY_RUN=1`.
+- Live API calls from scripts: log in once with `/api/login?key=<DASHBOARD_KEY>` (cookie), then call `/api/...`; don't follow the redirect.
 - Audit: `python audit.py run <handle> [competitors]` · daily client follower snapshot: `python audit.py refresh`
 - Refresh all creators: `python engine.py refresh` · Re-tag niches: `python niche_ai.py [--force]`
 - Windows: set `PYTHONIOENCODING=utf-8` when printing captions. Don't use `python -I` for project scripts (blocks local imports).
@@ -43,6 +45,7 @@ Zero-budget, Instagram-only creator discovery + agency tool for India. Owner: Su
 - `.env` (gitignored): IG_USER_TOKEN, IG_USER_ID, GRAPH_VERSION, GEMINI_API_KEY, DATABASE_URL (Supabase transaction pooler :6543), MCP_TOKEN. Dependencies: `psycopg[binary]`, `flask`, `cryptography`. Also in .env: TOKEN_KEY, WEBHOOK_VERIFY_TOKEN, SUPABASE_URL, SUPABASE_ANON_KEY (publishable), AUTH_PROVIDERS, META_APP_ID, META_LOGIN_CONFIG_ID, DASHBOARD_KEY, OWNER_EMAILS, CRON_SECRET.
 
 ## Built
+**v2 backend (2026-12-16/17):** see Files → Foundation, Module 1, Module 5 and Next. Endpoints: /api/me, /api/members, /api/invites, /api/connect/instagram/*, /api/connections, /api/metrics/*, /api/automation/* (rules, templates, test, log, leads, leads.csv, health), /api/jobs/*, /webhooks/instagram, /privacy, /terms, /data-deletion.
 Discover (search, filters, risk, cost, niches), creator profile (contact sheet, interactive per-post chart: engagement/views/likes/comments, Edit niche), suggestions, add creators (handles or Google Sheet), shortlists + client report, pipeline, campaigns + UTM, My account (7/14/30-day range, metric-switch cards, crosshair chart, hover bars, sortable posts), brand kit. 30 creators saved (Supabase), 11 failed handles.
 
 Rule changed 2026-12-16 (owner): Flowingo is now an all-in-one Instagram tool (metrics, competitors, influencer marketing, planner, DM automation; modular for more). The app may send DMs and comment replies **through the official API only** (comment-to-DM, keyword replies, story replies, lead capture). Still no auto-publishing of posts unless the owner says so. No scraping, no cold DMs.
@@ -52,16 +55,23 @@ Rule changed 2026-12-16 (owner): Flowingo is now an all-in-one Instagram tool (m
 New brand (2026-12-09), full rules in `DESIGN.md`. Pop Candy: violet `#6B4EFF` (violet text on lilac: `#5A3FE6`), lilac `#F3EEFF`, ink `#14121F`, accents sun `#FFD23F` / mint `#3DDC97` / coral `#FF6B6B` (fills only, ink text on them). Gelica (headings) + Sofia Pro Soft (body) via Adobe Fonts web project "Flowingo", kit `icn5lzn`. Logo "Flow f" (f with a wave crossbar, custom wordmark) in `logo/final/` (see GUIDELINES.md). Old casting-desk kit (graphite/flamingo, Instrument Sans) is retired; `web/` still uses it until rebuilt. No flamingo imagery (owner said no).
 
 ## Next
-0. **Redesign handoff (2026-12-16).** Phase 1 mockup + phase 2 app are done and pushed (`studio/`). Remaining phases from the approved plan:
-   - **Phase 3, landing page: done 2026-12-16** (see Files → `landing/`). Dropped from the plan by the skill's rules: Lenis (no smooth-scroll libraries) and the violet hero glow (no violet in page design). Open: share image domain (og:image resolves to localhost until a domain/metadataBase is set), waitlist table approval, hosting.
-   - **Phase 4, QA/polish**: untested in phase 2: drag-and-drop in Pipeline, saving a niche, YouTube link, fetching new handles (skipped to save Meta calls). Rewrite DESIGN.md for Graphite; port or drop the brand kit page; shared tokens between studio/ and landing/.
-   - **Phase 5 (needs approval)**: app online (login, API to Vercel functions, images to Supabase Storage).
-1. **Online MCP**: live and working in claude.ai (connector "Flowingo", sign-in method API key → Authorization: Bearer, added 2026-12-09). Verified in chat "Instagram insights via flowingo plugin": per-post insights (the.customizers.in, webspidersolutions) and influencer discovery for Greylongg (₹50k budget; added 20 handles, 10 fetched, 10 failed as non-business/wrong handles). Lessons: the.customizers.in really has 11 followers / 7 posts (Claude web wrongly called it stale), carousels have no views (API), adding many handles at once nears Vercel's 60 s limit (keep batches ≤15). Open: Claude web offered a "Greylongg" shortlist + 15–20 smaller polo/menswear creators, owner hasn't answered. Next: React frontend on Vercel (images → Supabase Storage). Free Supabase pauses after 7 idle days: keep daily refresh.
-2. **Landing page** (Next.js in `landing/`, plan approved 2026-12-09): local only, waitlist UI only. Hosting (Cloudflare Pages suggested; Vercel Hobby is non-commercial) and a Supabase `waitlist` table need owner approval later.
-3. Owner to-dos: **rotate IG token and Gemini key** (both pasted in chat); add YOUTUBE_API_KEY; set daily refresh task (SETUP.md); trademark search for the Flowingo logo before launch.
-4. Later, needs Meta approval/hosting: creator opt-in audience data, Creator Marketplace, hashtag search.
+**Status 2026-12-17.** Done and live on https://flowingo-ten.vercel.app (backend only; frontend for these is parked by the owner):
+Flask server · Foundation (Supabase Google login, invite-only workspaces, connect Instagram via Unified login, webhooks, Meta deletion callbacks, legal pages) · Module 1 Own metrics · Module 5 DM automation (opener → follow gate → reward, lead capture, 8 English templates; live-tested on @monoshiri.ai) · jobs every 5 min via Supabase pg_cron.
+Connected: @flowingo.in (0 followers/0 posts) and @monoshiri.ai (38 followers, own portfolio "Suraj Sharma"). Live test rule 7 on @monoshiri.ai: comment "link".
+
+1. **Build order (approved plan):** Planner next (calendar per workspace, statuses idea → draft → approval → approved → posted, Gemini captions/hooks/hashtags, planned vs posted; no auto-publish) → Competitors (tracking, spike alerts, collab detection, Indian benchmarks) → Influencer upgrades (workspace-scoped lookups + quotas: fixes Meta terms 3.a.v risk) → frontend pass (login page, settings/connect, a screen per module) when the owner says go.
+2. **Untested live:** "I am following" tapped without following (reminder; passed in dry run), DM keyword, story reply, lead capture, missed-comment sweep, account-level metrics jobs over several days. Facebook login provider and Meta Business Verification are parked.
+3. **Before real customers:** Meta App Review (needs Business Verification with GST/Udyam, domain email preferred, screen recordings; privacy/terms/data-deletion pages are live); move off Vercel Hobby (non-commercial) and Supabase Free (no backups); per-workspace data scoping for the old engine tables (all existing data is workspace 1).
+4. **Owner to-dos:** rotate IG token, Gemini key, DASHBOARD_KEY and the webhook verify token (all appeared in chat/screenshots); the "Flowingo System User" token of the Flowingo portfolio was partly printed once (revoke/re-issue in Business Settings → System users if wanted); add YOUTUBE_API_KEY; trademark search for the logo.
+5. **Design, on hold:** app primary colour (owner leaned to #DB1A2B, not applied); landing hero redesign ideas A/B/C (owner said later); previews in `studio/out/preview-colors.html` (build output, not committed).
+6. **Earlier tracks:** online MCP live in claude.ai (connector "Flowingo"; keep handle batches ≤15; Greylongg shortlist question unanswered). Landing live at https://flowingo-landing.vercel.app (waitlist is a mailto stand-in). Old redesign phase 4 QA items: Pipeline drag-and-drop, saving a niche, YouTube link, fetching new handles. Later with Meta approval: creator opt-in audience data, Creator Marketplace, hashtag search.
 
 ## Rules
 - Secrets only in `.env`. Never print or echo them. For a new token, owner clicks Meta's Copy and says "copied"; read from clipboard into .env.
 - Ask before outward or account-changing actions (Meta settings, registering connectors, hosting).
 - Plan/research first for new big features, then build after go-ahead. Keep `modash-recon/` material out of this project.
+- Bot/DM texts: plain English, no emojis; button titles ≤ 20 chars (Meta).
+- DMs and comment replies only through the official API, only to people who interacted (no cold DMs). Auto-publishing posts is not approved.
+- Connect an Instagram account through the business portfolio that OWNS it (shared assets lose account insights). Clients must enable Instagram → Settings → Messages → Connected tools.
+- SQL through engine.PG: never end a query with `returning id` (becomes lastrowid); use `returning id as x`. Never print raw Graph responses with paging (they contain the access token).
+- Owner said: backend only for now; don't touch the frontend until asked.
