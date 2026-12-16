@@ -1,51 +1,25 @@
-"""Flowingo dashboard API on Vercel: server.py's /api routes and /img, behind a key.
+"""Flowingo dashboard on Vercel: server.py's Flask app (/api routes + /img) behind DASHBOARD_KEY.
 Open /api/login?key=<DASHBOARD_KEY> once; it sets a cookie. No DASHBOARD_KEY set = every request refused.
 """
-import hmac, http.cookies, json, os, sys, urllib.parse
-from http.server import BaseHTTPRequestHandler
+import os, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import server  # noqa: E402
 
-COOKIE = 'fg_key'
-
-
-def ok_key(got):
-    want = os.environ.get('DASHBOARD_KEY', '').strip()
-    return bool(want) and hmac.compare_digest((got or '').encode(), want.encode())
-
-
-class handler(BaseHTTPRequestHandler):
-    send_body = server.H.send_body
-
-    def cookie(self):
-        c = http.cookies.SimpleCookie(self.headers.get('Cookie') or '')
-        return c[COOKIE].value if COOKIE in c else ''
-
-    def dispatch(self, method):
-        u = urllib.parse.urlparse(self.path)
-        if u.path == '/api/login':
-            key = urllib.parse.parse_qs(u.query).get('key', [''])[0]
-            if not ok_key(key):
-                return self.send_body(b'', 'text/plain', 302, extra=[('Location', '/login/')])  # wrong key: back to the form
-            return self.send_body(b'', 'text/plain', 302, extra=[
-                ('Set-Cookie', f'{COOKIE}={key}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax'), ('Location', '/')])
-        if not ok_key(self.cookie()):
-            return self.send_body(json.dumps({'error': 'Login first: open /api/login?key=...'}), 'application/json', 401)
-        known = u.path in ('/img', '/api/export.csv') or any(m == method and p.match(u.path) for m, p, _ in server.ROUTES)
-        if not known:  # H.dispatch would fall back to static files, which this class can't serve
-            return self.send_body(json.dumps({'error': 'not found'}), 'application/json', 404)
-        return server.H.dispatch(self, method)
-
-    def do_GET(self): self.dispatch('GET')
-    def do_POST(self): self.dispatch('POST')
-    def do_DELETE(self): self.dispatch('DELETE')
+server.lock()
+app = server.app  # Vercel serves this WSGI app
 
 
 if __name__ == '__main__':  # self-check, no network
+    c = app.test_client()
     os.environ['DASHBOARD_KEY'] = 'k1'
-    assert ok_key('k1') and not ok_key('k2') and not ok_key('')
+    assert server.ok_key('k1') and not server.ok_key('k2') and not server.ok_key('')
+    assert c.get('/api/config').status_code == 401
+    r = c.get('/api/login?key=k2'); assert r.status_code == 302 and r.headers['Location'].endswith('/login/')
+    r = c.get('/api/login?key=k1'); assert r.status_code == 302 and 'fg_key=k1' in r.headers['Set-Cookie']
+    assert c.get('/api/config').status_code == 200   # cookie now set
+    assert c.get('/api/nope').status_code == 404
     os.environ['DASHBOARD_KEY'] = ''
-    assert not ok_key('')  # unset key refuses all
+    assert not server.ok_key('') and c.get('/api/config').status_code == 401  # unset key refuses all
     print('api/app self-check OK')

@@ -1,59 +1,103 @@
-"""Local Flowingo server: serves web/ and a JSON API. Binds to 127.0.0.1 only.
-Run: python server.py  ->  http://127.0.0.1:8787
+"""Flowingo web server (Flask): JSON API + /img + the built app (studio/out, else the old web/).
+Local:  python server.py  ->  http://127.0.0.1:8787 (127.0.0.1 only, no login).
+Vercel: api/app.py imports `app` and turns on the DASHBOARD_KEY login (lock()).
 """
-import json, re, urllib.parse
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import hmac, json, os, re
 from pathlib import Path
+from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory
 import account, engine, images, niche_ai, youtube
 
 ROOT = Path(__file__).parent
 # New app (studio/, Next.js static export) when built; the old web/ app otherwise.
 WEB = ROOT / 'studio' / 'out' if (ROOT / 'studio' / 'out' / 'index.html').exists() else ROOT / 'web'
-ROUTES = []
+COOKIE = 'fg_key'
+
+app = Flask(__name__, static_folder=None)
+app.json.sort_keys = False      # keep engine's field order
+app.json.ensure_ascii = True    # same bytes as the old json.dumps
+app.config['LOCKED'] = False    # True on Vercel: every /api + /img call needs the DASHBOARD_KEY cookie
 
 
-def route(method, pattern):
-    def deco(fn):
-        ROUTES.append((method, re.compile(pattern + '$'), fn))
-        return fn
-    return deco
+def q():
+    return request.args
 
 
-def num(q, k, scale=1):
-    return float(q[k]) * scale if q.get(k) not in (None, '') else None
+def body():
+    return request.get_json(silent=True) or {}
 
 
-@route('GET', r'/api/creators')
-def r_creators(q, b):
-    return engine.search(q.get('q', ''), sort=q.get('sort', 'er_median'), list_id=q.get('list') or None,
-                         min_followers=num(q, 'min_f'), max_followers=num(q, 'max_f'), min_er=num(q, 'min_er', 0.01),
-                         niches=[n for n in q.get('niche', '').split(',') if n], languages=[q['lang']] if q.get('lang') else None,
-                         city_tier=q.get('tier') or None, max_risk=q.get('risk') or None)
+def num(k, scale=1):
+    v = request.args.get(k)
+    return float(v) * scale if v not in (None, '') else None
 
 
-@route('GET', r'/api/creators/(?P<u>[\w.]+)')
-def r_creator(q, b, u):
+def not_found():
+    return jsonify(error='not found'), 404
+
+
+# ---------- login (Vercel only) ----------
+
+def ok_key(got):
+    want = os.environ.get('DASHBOARD_KEY', '').strip()
+    return bool(want) and hmac.compare_digest((got or '').encode(), want.encode())
+
+
+def lock():
+    """Require DASHBOARD_KEY. Open /api/login?key=... once; it sets a cookie. No key set = every request refused."""
+    app.config['LOCKED'] = True
+
+
+@app.get('/api/login')
+def login():
+    key = request.args.get('key', '')
+    if not ok_key(key):
+        return redirect('/login/')  # wrong key: back to the form
+    r = redirect('/')
+    r.set_cookie(COOKIE, key, max_age=31536000, httponly=True, secure=True, samesite='Lax')
+    return r
+
+
+@app.before_request
+def gate():
+    if app.config['LOCKED'] and request.endpoint != 'login' and not ok_key(request.cookies.get(COOKIE)):
+        return jsonify(error='Login first: open /api/login?key=...'), 401
+
+
+# ---------- API ----------
+
+@app.get('/api/creators')
+def r_creators():
+    a = q()
+    return engine.search(a.get('q', ''), sort=a.get('sort', 'er_median'), list_id=a.get('list') or None,
+                         min_followers=num('min_f'), max_followers=num('max_f'), min_er=num('min_er', 0.01),
+                         niches=[n for n in a.get('niche', '').split(',') if n], languages=[a['lang']] if a.get('lang') else None,
+                         city_tier=a.get('tier') or None, max_risk=a.get('risk') or None)
+
+
+@app.get('/api/creators/<u>')
+def r_creator(u):
     c = engine.creator(u)
     if not c:
-        return {'error': 'not found'}, 404
+        return not_found()
     c['youtube'] = youtube.get(u)
     c['youtube_hint'] = youtube.find_handle(f"{c.get('biography', '')} {c.get('website', '')}")
     c['youtube_enabled'] = bool(youtube.key())
     return c
 
 
-@route('POST', r'/api/niche/(?P<u>[\w.]+)')
-def r_niche(q, b, u):
-    return {'niches': niche_ai.set_override(u, b.get('niches') or [])}
+@app.post('/api/niche/<u>')
+def r_niche(u):
+    return {'niches': niche_ai.set_override(u, body().get('niches') or [])}
 
 
-@route('POST', r'/api/youtube/(?P<u>[\w.]+)')
-def r_youtube(q, b, u):
-    return youtube.link(u, b.get('handle', ''))
+@app.post('/api/youtube/<u>')
+def r_youtube(u):
+    return youtube.link(u, body().get('handle', ''))
 
 
-@route('POST', r'/api/fetch')
-def r_fetch(q, b):
+@app.post('/api/fetch')
+def r_fetch():
+    b = body()
     text = b.get('handles', '')
     if b.get('sheet'):
         try:
@@ -61,162 +105,170 @@ def r_fetch(q, b):
         except Exception as e:
             return {'error': f'Could not read that sheet: {e}'}, 400
     handles = engine.handles_from_text(text)[:30]  # ponytail: synchronous, 30 per request; add a job queue when batches grow
-    return [{'handle': h, 'ok': ok, 'message': msg} for h, ok, msg in engine.add(handles, delay=0.5)]
+    return jsonify([{'handle': h, 'ok': ok, 'message': msg} for h, ok, msg in engine.add(handles, delay=0.5)])
 
 
-@route('GET', r'/api/suggestions')
-def r_suggestions(q, b):
-    return engine.suggestions()
+@app.get('/api/suggestions')
+def r_suggestions():
+    return jsonify(engine.suggestions())
 
 
-@route('GET', r'/api/brands/(?P<h>[\w.]+)')
-def r_brand(q, b, h):
-    return engine.brand_report(h)
+@app.get('/api/brands/<h>')
+def r_brand(h):
+    return jsonify(engine.brand_report(h))
 
 
-@route('GET', r'/api/lists')
-def r_lists(q, b):
-    return engine.lists()
+@app.get('/api/lists')
+def r_lists():
+    return jsonify(engine.lists())
 
 
-@route('POST', r'/api/lists')
-def r_list_new(q, b):
+@app.post('/api/lists')
+def r_list_new():
+    b = body()
     return {'id': engine.create_list(b.get('name', ''), b.get('client', ''))}
 
 
-@route('POST', r'/api/lists/(?P<i>\d+)/items')
-def r_list_item(q, b, i):
-    engine.list_set(int(i), b['username'], b.get('on', True), b.get('note', ''))
+@app.post('/api/lists/<int:i>/items')
+def r_list_item(i):
+    b = body()
+    engine.list_set(i, b['username'], b.get('on', True), b.get('note', ''))
     return {'ok': True}
 
 
-@route('DELETE', r'/api/lists/(?P<i>\d+)')
-def r_list_del(q, b, i):
-    engine.delete_list(int(i))
+@app.delete('/api/lists/<int:i>')
+def r_list_del(i):
+    engine.delete_list(i)
     return {'ok': True}
 
 
-@route('GET', r'/api/campaigns')
-def r_camps(q, b):
-    return engine.campaigns()
+@app.get('/api/campaigns')
+def r_camps():
+    return jsonify(engine.campaigns())
 
 
-@route('POST', r'/api/campaigns')
-def r_camp_new(q, b):
+@app.post('/api/campaigns')
+def r_camp_new():
+    b = body()
     return {'id': engine.create_campaign(b.get('name', ''), b.get('client', ''), b.get('brand', ''), b.get('budget') or None)}
 
 
-@route('GET', r'/api/campaigns/(?P<i>\d+)')
-def r_camp(q, b, i):
-    return engine.campaign_report(int(i)) or ({'error': 'not found'}, 404)
+@app.get('/api/campaigns/<int:i>')
+def r_camp(i):
+    return engine.campaign_report(i) or not_found()
 
 
-@route('POST', r'/api/campaigns/(?P<i>\d+)/posts')
-def r_camp_post(q, b, i):
-    ok, msg = engine.add_campaign_post(int(i), b.get('url', ''), b.get('username', ''), b.get('cost') or None)
+@app.post('/api/campaigns/<int:i>/posts')
+def r_camp_post(i):
+    b = body()
+    ok, msg = engine.add_campaign_post(i, b.get('url', ''), b.get('username', ''), b.get('cost') or None)
     return {'ok': ok, 'message': msg}
 
 
-@route('POST', r'/api/campaigns/(?P<i>\d+)/refresh')
-def r_camp_refresh(q, b, i):
-    engine.refresh_campaign(int(i))
-    return engine.campaign_report(int(i))
+@app.post('/api/campaigns/<int:i>/refresh')
+def r_camp_refresh(i):
+    engine.refresh_campaign(i)
+    return jsonify(engine.campaign_report(i))
 
 
-@route('GET', r'/api/utm')
-def r_utm(q, b):
-    return {'url': engine.utm(q.get('url', ''), q.get('campaign', ''), q.get('creator', ''))}
+@app.get('/api/utm')
+def r_utm():
+    a = q()
+    return {'url': engine.utm(a.get('url', ''), a.get('campaign', ''), a.get('creator', ''))}
 
 
-@route('GET', r'/api/pipeline')
-def r_pipe(q, b):
+@app.get('/api/pipeline')
+def r_pipe():
     return {'stages': engine.STAGES, 'items': engine.pipeline()}
 
 
-@route('POST', r'/api/pipeline/(?P<u>[\w.]+)')
-def r_pipe_set(q, b, u):
-    return engine.set_pipeline(u, **b)
+@app.post('/api/pipeline/<u>')
+def r_pipe_set(u):
+    return jsonify(engine.set_pipeline(u, **body()))
 
 
-@route('DELETE', r'/api/pipeline/(?P<u>[\w.]+)')
-def r_pipe_del(q, b, u):
+@app.delete('/api/pipeline/<u>')
+def r_pipe_del(u):
     engine.remove_pipeline(u)
     return {'ok': True}
 
 
-@route('GET', r'/api/account')
-def r_account(q, b):
-    days = int(q.get('days', 30)) if q.get('days') in ('7', '14', '30') else 30
+@app.get('/api/account')
+def r_account():
+    d = request.args.get('days')
+    days = int(d) if d in ('7', '14', '30') else 30
     return {**account.overview(), 'insights': account.profile_insights(days), 'audience': account.audience()}
 
 
-@route('GET', r'/api/account/posts')
-def r_account_posts(q, b):
+@app.get('/api/account/posts')
+def r_account_posts():
     ps = account.posts()
     return {'posts': ps, 'summary': account.summary(ps), 'best_times': account.best_times(ps)}
 
 
-@route('GET', r'/api/config')
-def r_config(q, b):
-    return json.loads((Path(__file__).parent / 'config.json').read_text())
+@app.get('/api/config')
+def r_config():
+    return json.loads((ROOT / 'config.json').read_text())
 
 
-class H(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **k):
-        super().__init__(*a, directory=str(WEB), **k)
+@app.get('/api/export.csv')
+def r_export():
+    a = q()
+    rows = engine.search(a.get('q', ''), list_id=a.get('list') or None)['results']
+    name = re.sub(r'\W+', '-', a.get('name', 'flowingo-creators')).strip('-') or 'flowingo-creators'
+    return engine.to_csv(rows), 200, {'Content-Type': 'text/csv; charset=utf-8',
+                                      'Content-Disposition': f'attachment; filename="{name}.csv"'}
 
-    def send_body(self, body, ctype, code=200, extra=()):
-        b = body.encode() if isinstance(body, str) else body
-        self.send_response(code)
-        self.send_header('Content-Type', ctype)
-        self.send_header('Content-Length', str(len(b)))
-        for k, v in extra:
-            self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(b)
 
-    def dispatch(self, method):
-        u = urllib.parse.urlparse(self.path)
-        q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
-        if u.path == '/img':
-            f = images.get(q.get('u', ''))
-            if not f:
-                return self.send_body(b'', 'image/gif', 404)
-            return self.send_body(f.read_bytes(), 'image/jpeg', extra=[('Cache-Control', 'max-age=604800')])
-        if u.path == '/api/export.csv':
-            rows = engine.search(q.get('q', ''), list_id=q.get('list') or None)['results']
-            name = re.sub(r'\W+', '-', q.get('name', 'flowingo-creators')).strip('-') or 'flowingo-creators'
-            return self.send_body(engine.to_csv(rows), 'text/csv; charset=utf-8', extra=[('Content-Disposition', f'attachment; filename="{name}.csv"')])
-        for m, pat, fn in ROUTES:
-            if m == method and (mt := pat.match(u.path)):
-                body = {}
-                if method in ('POST', 'DELETE') and int(self.headers.get('Content-Length', 0) or 0):
-                    body = json.loads(self.rfile.read(int(self.headers['Content-Length'])) or b'{}')
-                res = fn(q, body, **mt.groupdict())
-                res, code = res if isinstance(res, tuple) else (res, 200)
-                return self.send_body(json.dumps(res), 'application/json', code)
-        if method == 'GET':
-            # Next.js prefetch files: /x/__next.x.__PAGE__.txt lives at /x/__next.x/__PAGE__.txt in the export
-            if u.path.endswith('.__PAGE__.txt') and not Path(self.translate_path(u.path)).exists():
-                self.path = re.sub(r'\.(__PAGE__\.txt)$', r'/\1', u.path) + ('?' + u.query if u.query else '')
-            elif not Path(self.translate_path(u.path)).exists() and (WEB / '404.html').exists():
-                return self.send_body((WEB / '404.html').read_bytes(), 'text/html; charset=utf-8', 404)
-            return super().do_GET()
-        self.send_body(json.dumps({'error': 'not found'}), 'application/json', 404)
+@app.get('/img')
+def r_img():
+    f = images.get(request.args.get('u', ''))
+    if not f:
+        return b'', 404, {'Content-Type': 'image/gif'}
+    r = send_file(f, mimetype='image/jpeg', conditional=False)
+    r.headers['Cache-Control'] = 'max-age=604800'
+    return r
 
-    def do_GET(self): self.dispatch('GET')
-    def do_POST(self): self.dispatch('POST')
-    def do_DELETE(self): self.dispatch('DELETE')
 
-    def end_headers(self):
-        if self.path.startswith('/_next/static/'):
-            self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
-        super().end_headers()
+@app.route('/api/<path:_>', methods=['GET', 'POST', 'DELETE'])
+def r_api_missing(_):
+    return not_found()
 
-    def log_message(self, *a):
-        pass
+
+# ---------- the built app (local only; on Vercel the static files are served by Vercel) ----------
+
+@app.get('/')
+@app.get('/<path:p>')
+def static_app(p=''):
+    f = WEB / p
+    if p.endswith('.__PAGE__.txt') and not f.exists():
+        # Next.js prefetch files: /x/__next.x.__PAGE__.txt lives at /x/__next.x/__PAGE__.txt in the export
+        p = re.sub(r'\.(__PAGE__\.txt)$', r'/\1', p)
+        f = WEB / p
+    if f.is_dir():
+        if not (f / 'index.html').exists():
+            abort(404)
+        if p and not p.endswith('/'):
+            return redirect('/' + p + '/')
+        p = (p + 'index.html') if p else 'index.html'
+        f = WEB / p
+    if not f.is_file():
+        abort(404)
+    r = send_from_directory(WEB, p)
+    if p.startswith('_next/static/'):
+        r.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return r
+
+
+@app.errorhandler(404)
+def page_404(_):
+    if request.path.startswith('/api/') or request.path == '/img':
+        return not_found()
+    if (WEB / '404.html').exists():
+        return send_file(WEB / '404.html', mimetype='text/html'), 404
+    return 'Not found', 404
 
 
 if __name__ == '__main__':
     print('Flowingo on http://127.0.0.1:8787')
-    ThreadingHTTPServer(('127.0.0.1', 8787), H).serve_forever()
+    app.run('127.0.0.1', 8787, threaded=True)

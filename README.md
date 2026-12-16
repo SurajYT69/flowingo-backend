@@ -23,7 +23,7 @@ Flowingo never posts, replies, messages or edits profiles.
 
 ## Stack
 
-- **Python 3.11 standard library** for the web server and API. The only dependency is `psycopg[binary]`.
+- **Flask** for the web server and API (same app runs locally and on Vercel). Dependencies: `psycopg[binary]`, `flask` (`pip install -r requirements.txt`).
 - **Supabase Postgres** (falls back to local SQLite if `DATABASE_URL` is not set).
 - **Meta Graph API v25.0**, Business Discovery plus Instagram insights.
 - **Gemini Flash Lite** for niche tagging, falling back to keyword rules.
