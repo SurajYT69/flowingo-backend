@@ -61,11 +61,12 @@ def call(ws, ig, path, body=None, method=None, **q):
 
 def message_body(text, buttons):
     text = text[:640]
-    bs = [b for b in (buttons or []) if b.get('url') and b.get('title')][:3]
+    bs = [b for b in (buttons or []) if b.get('title') and (b.get('url') or b.get('payload'))][:3]
     if not bs:
         return {'text': text}
-    return {'attachment': {'type': 'template', 'payload': {'template_type': 'button', 'text': text,
-            'buttons': [{'type': 'web_url', 'url': b['url'], 'title': b['title'][:20]} for b in bs]}}}
+    return {'attachment': {'type': 'template', 'payload': {'template_type': 'button', 'text': text, 'buttons': [
+        {'type': 'postback', 'payload': b['payload'], 'title': b['title'][:20]} if b.get('payload') else
+        {'type': 'web_url', 'url': b['url'], 'title': b['title'][:20]} for b in bs]}}}
 
 
 def fill(text, username):
@@ -175,20 +176,39 @@ def send(ws, ig, rule, kind, target, recipient, uname, text, buttons=None):
     return st
 
 
+GATE_TEXT = 'Hey {username}! Yeh sirf followers ke liye hai 💜 Pehle follow karo, phir neeche button dabao 👇'
+NOT_FOLLOWING_TEXT = 'Abhi follow nahi dikha 🙈 Follow karke button dobara dabao 👇'
+FOLLOW_BUTTON = 'Follow kar liya ✅'  # Meta: button titles max 20 chars
+ASK_TEXT = 'Link bhejne ke liye apna email ya phone number yahan reply karo 👇'
+CONSENT_TEXT = 'Aapka email/phone sirf is offer ke liye use hoga. Delete karwana ho toh "delete" likho.'
+
+
 def follows(ws, ig, user_id):
+    """True / False, or None when Instagram can't tell us (the gate then stays closed)."""
+    if not user_id:
+        return None
     res, err = call(ws, ig, user_id, fields='is_user_follow_business')
-    return True if err else bool(res.get('is_user_follow_business', True))  # fail open, like openreply
+    if err or 'is_user_follow_business' not in res:
+        return None
+    return bool(res['is_user_follow_business'])
+
+
+def gate_button(rule):
+    return [{'title': (rule.get('follow_button_text') or FOLLOW_BUTTON)[:20], 'payload': f"follow:{rule['id']}"}]
+
+
+def reward(rule, uname):
+    """What comes after the gate: the contact ask (lead capture) or the content. -> (text, buttons, next_step)"""
+    if rule.get('ask_contact'):
+        return fill(rule.get('ask_text') or ASK_TEXT, uname) + '\n\n' + (rule.get('consent_text') or CONSENT_TEXT), None, 'contact'
+    return fill(rule['dm_text'], uname), rule.get('buttons') or [], None
 
 
 def first_message(ws, ig, rule, user_id, uname):
-    """What the rule sends first: follow gate, contact ask (lead capture) or the link."""
-    if rule.get('follow_gate') and user_id and not follows(ws, ig, user_id):
-        return fill(rule.get('follow_gate_text') or 'Pehle follow karo, phir yahan "done" likho 👇', uname), None, False
-    if rule.get('ask_contact'):
-        ask = rule.get('ask_text') or 'Link bhejne ke liye apna email ya phone number yahan reply karo 👇'
-        consent = rule.get('consent_text') or 'Aapka email/phone sirf is offer ke liye use hoga. Delete karwana ho toh "delete" likho.'
-        return fill(ask, uname) + '\n\n' + consent, None, True
-    return fill(rule['dm_text'], uname), rule.get('buttons') or [], False
+    """What the rule sends first. -> (text, buttons, conversation step to remember or None)"""
+    if rule.get('follow_gate') and follows(ws, ig, user_id) is not True:
+        return fill(rule.get('follow_gate_text') or GATE_TEXT, uname), gate_button(rule), 'follow'
+    return reward(rule, uname)
 
 
 # ---------- event processing ----------
@@ -206,10 +226,10 @@ def handle_comment(ws, ig, v):
             continue
         if not matches(r, text):
             continue
-        msg, buttons, asking = first_message(ws, ig, r, uid, uname)
+        msg, buttons, step = first_message(ws, ig, r, uid, uname)
         st = send(ws, ig, r, 'private_reply', c_id, uid, uname, msg, buttons)
-        if asking and st in ('sent', 'queued') and uid:
-            set_lead_state(ws, ig, uid, r['id'])
+        if step and st in ('sent', 'queued') and uid:
+            set_lead_state(ws, ig, uid, r['id'], step)
         if r['public_replies'] and st in ('sent', 'queued'):
             send(ws, ig, r, 'public_reply', c_id, uid, uname, fill(random.choice(r['public_replies']), uname))
         out.append(f"rule {r['id']}: {st}")
@@ -218,31 +238,53 @@ def handle_comment(ws, ig, v):
 
 
 def handle_message(ws, ig, m):
-    msg = m.get('message') or {}
+    msg, pb = m.get('message') or {}, m.get('postback') or {}
     uid = (m.get('sender') or {}).get('id')
-    if not msg or msg.get('is_echo') or not uid or uid == ig:
+    if (not msg and not pb) or msg.get('is_echo') or not uid or uid == ig:
         return ['skip: echo/own']
-    text, mid = msg.get('text') or '', msg.get('mid') or f"{uid}:{m.get('timestamp')}"
+    text = msg.get('text') or pb.get('title') or ''
+    mid = msg.get('mid') or pb.get('mid') or f"{uid}:{m.get('timestamp')}"
     run('insert into contacts (workspace_id, ig_user_id, user_id, last_inbound_at) values (?, ?, ?, now()) on conflict '
         '(workspace_id, ig_user_id, user_id) do update set last_inbound_at = now()', (ws, ig, uid))
-    st = row('select automation_id from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ? and expires_at > now()', (ws, ig, uid))
+    if (pb.get('payload') or '').startswith('follow:'):  # "Maine follow kar liya" button
+        r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][7:]), ws, ig))
+        return [follow_check(ws, ig, uid, mid, r) if r else 'follow button: rule gone']
+    st = row('select automation_id, step from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ? and expires_at > now()', (ws, ig, uid))
+    if st and st['step'] == 'follow':
+        r = row('select * from automations where id = ?', (st['automation_id'],))
+        return [follow_check(ws, ig, uid, mid, r) if r else 'follow: rule gone']
     if st:
         return [lead_reply(ws, ig, uid, mid, text, st['automation_id'])]
     trigger = 'story_reply' if (msg.get('reply_to') or {}).get('story') else 'dm'
     for r in rules_for(ws, ig, trigger):
         if matches(r, text):
-            out, buttons, asking = first_message(ws, ig, r, uid, None)
+            out, buttons, step = first_message(ws, ig, r, uid, None)
             s = send(ws, ig, r, 'dm', mid, uid, None, out, buttons)
-            if asking and s in ('sent', 'queued'):
-                set_lead_state(ws, ig, uid, r['id'])
+            if step and s in ('sent', 'queued'):
+                set_lead_state(ws, ig, uid, r['id'], step)
             return [f"rule {r['id']} ({trigger}): {s}"]
     return ['no rule matched']
 
 
-def set_lead_state(ws, ig, uid, rule_id):
-    run('insert into lead_state (workspace_id, ig_user_id, user_id, automation_id, expires_at) values (?, ?, ?, ?, now() + interval \'24 hours\') '
-        'on conflict (workspace_id, ig_user_id, user_id) do update set automation_id = excluded.automation_id, expires_at = excluded.expires_at',
-        (ws, ig, uid, rule_id))
+def follow_check(ws, ig, uid, mid, r):
+    """Person says they followed (button or text). Verified -> reward; otherwise remind with the same button."""
+    if follows(ws, ig, uid) is True:
+        text, buttons, step = reward(r, None)
+        s = send(ws, ig, r, 'dm', mid, uid, None, text, buttons)
+        if step:
+            set_lead_state(ws, ig, uid, r['id'], step)
+        else:
+            run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
+        return f"follow verified: {s}"
+    s = send(ws, ig, r, 'dm', mid, uid, None, r.get('not_following_text') or NOT_FOLLOWING_TEXT, gate_button(r))
+    set_lead_state(ws, ig, uid, r['id'], 'follow')
+    return f"not following yet: {s}"
+
+
+def set_lead_state(ws, ig, uid, rule_id, step='contact'):
+    run('insert into lead_state (workspace_id, ig_user_id, user_id, automation_id, step, expires_at) values (?, ?, ?, ?, ?, now() + interval \'24 hours\') '
+        'on conflict (workspace_id, ig_user_id, user_id) do update set automation_id = excluded.automation_id, step = excluded.step, '
+        'expires_at = excluded.expires_at', (ws, ig, uid, rule_id, step))
 
 
 def lead_reply(ws, ig, uid, mid, text, rule_id):
@@ -257,7 +299,7 @@ def lead_reply(ws, ig, uid, mid, text, rule_id):
     email, phone = EMAIL.search(text), PHONE.search(text)
     if not (email or phone):
         return 'lead: invalid ' + send(ws, ig, r, 'dm', mid, uid, None, 'Valid email ya 10-digit mobile number bhejo please 🙏')
-    consent = r.get('consent_text') or 'Aapka email/phone sirf is offer ke liye use hoga. Delete karwana ho toh "delete" likho.'
+    consent = r.get('consent_text') or CONSENT_TEXT
     run('insert into leads (workspace_id, ig_user_id, user_id, email, phone, automation_id, consent_text) values (?, ?, ?, ?, ?, ?, ?)',
         (ws, ig, uid, email and email.group(0).lower(), phone and re.sub(r'\D', '', phone.group(1)), rule_id, consent))
     run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
@@ -352,10 +394,98 @@ def sweep(max_comments=30):
     return process_pending(new, limit=max_comments) if new else []
 
 
+# ---------- templates ----------
+# Ready-made rules. {link}, {code}, {brand}, {price_link}, {freebie} are filled from `vars` when used; {username} at send time.
+TEMPLATES = {
+    'comment_link': {
+        'title': 'Comment LINK → get the link', 'about': 'Classic comment-to-DM. Followers only.',
+        'needs': ['link'], 'rule': {'trigger': 'comment', 'keywords': ['link'], 'follow_gate': True,
+        'dm_text': 'Yeh raha aapka link {username} 👇', 'buttons': [{'title': 'Open link', 'url': '{link}'}],
+        'public_replies': ['DM check karo {username} ✨', 'Bhej diya {username}, inbox dekho 📩', 'Done {username}! DM me link hai 🔗']}},
+    'price_list': {
+        'title': 'Comment PRICE → price list', 'about': 'Stops "price?" comments from going unanswered.',
+        'needs': ['price_link'], 'rule': {'trigger': 'comment', 'keywords': ['price', 'rate', 'kitne ka', 'cost'], 'match': 'partial',
+        'dm_text': 'Hi {username}! Prices yahan dekho 👇 Koi sawal ho toh yahin reply karo.', 'buttons': [{'title': 'See prices', 'url': '{price_link}'}],
+        'public_replies': ['Price DM kar diya {username} 💬']}},
+    'freebie_email': {
+        'title': 'Freebie for email (lead magnet)', 'about': 'Follow → share email/phone → get the freebie. Builds your lead list.',
+        'needs': ['link', 'freebie'], 'rule': {'trigger': 'comment', 'keywords': ['free', 'guide', 'pdf'], 'follow_gate': True, 'ask_contact': True,
+        'ask_text': '{freebie} bhejne ke liye apna email ya WhatsApp number yahan reply karo 👇', 'thanks_text': 'Thank you! Yeh raha aapka {freebie} 🎁',
+        'dm_text': 'Download karo 👇', 'buttons': [{'title': 'Get it', 'url': '{link}'}],
+        'public_replies': ['DM me bhej diya {username} 🎁']}},
+    'discount_code': {
+        'title': 'Comment CODE → discount code', 'about': 'Followers-only discount. Great for launches and sales.',
+        'needs': ['code', 'link'], 'rule': {'trigger': 'comment', 'keywords': ['code', 'discount', 'offer'], 'follow_gate': True,
+        'dm_text': 'Aapka code: {code} 🎉 Checkout pe lagao 👇', 'buttons': [{'title': 'Shop now', 'url': '{link}'}],
+        'public_replies': ['Code DM kar diya {username} 🎉']}},
+    'giveaway': {
+        'title': 'Giveaway entry', 'about': 'Comment to enter; only followers get confirmed.',
+        'needs': ['brand'], 'rule': {'trigger': 'comment', 'keywords': ['giveaway', 'enter', 'me'], 'follow_gate': True,
+        'dm_text': 'Aap {brand} giveaway me enter ho gaye {username} 🎉 Winner ko DM karenge. All the best!',
+        'public_replies': ['Entry confirmed {username} 🤞']}},
+    'dm_info': {
+        'title': 'DM INFO → details', 'about': 'Auto-reply when someone DMs a keyword.',
+        'needs': ['link'], 'rule': {'trigger': 'dm', 'keywords': ['info', 'details', 'price'], 'match': 'partial',
+        'dm_text': 'Hi! Saari details yahan hain 👇 Kuch aur poochna ho toh likho, team reply karegi.', 'buttons': [{'title': 'Details', 'url': '{link}'}]}},
+    'collab_inquiry': {
+        'title': 'DM COLLAB → brand inquiry', 'about': 'Collects brand contact details for collaborations.',
+        'needs': [], 'rule': {'trigger': 'dm', 'keywords': ['collab', 'collaboration', 'barter', 'promotion'], 'match': 'partial', 'ask_contact': True,
+        'ask_text': 'Collab ke liye thanks! 🙌 Apna work email ya phone number bhejo, team 48 ghante me contact karegi.',
+        'thanks_text': 'Mil gaya! Team jaldi contact karegi 🤝', 'dm_text': 'Tab tak hamara kaam dekho ✨'}},
+    'story_reply': {
+        'title': 'Story reply → thank you + link', 'about': 'Replies to anyone who reacts or replies to your story.',
+        'needs': ['link'], 'rule': {'trigger': 'story_reply', 'keywords': [],
+        'dm_text': 'Story pe reply ke liye thanks 💜 Yeh dekho 👇', 'buttons': [{'title': 'Open', 'url': '{link}'}]}},
+}
+
+
+def apply_vars(v, vars_):
+    if isinstance(v, str):
+        for k, val in vars_.items():
+            v = v.replace('{' + k + '}', str(val))
+        return v
+    if isinstance(v, list):
+        return [apply_vars(x, vars_) for x in v]
+    if isinstance(v, dict):
+        return {k: apply_vars(x, vars_) for k, x in v.items()}
+    return v
+
+
+@bp.get('/api/automation/templates')
+def templates():
+    return jsonify([{'key': k, 'title': v['title'], 'about': v['about'], 'needs': v['needs'], 'rule': v['rule']} for k, v in TEMPLATES.items()])
+
+
+@bp.post('/api/automation/templates/<key>')
+def use_template(key):
+    """Create a rule from a template. Body: {ig, vars: {link, code, ...}, keywords?, media_ids?, follow_gate?, name?, ...overrides}"""
+    if (stop := can_edit()):
+        return stop
+    tpl = TEMPLATES.get(key)
+    if not tpl:
+        return jsonify(error='unknown template'), 404
+    b = request.get_json(silent=True) or {}
+    vars_ = {k: str(v).strip() for k, v in (b.get('vars') or {}).items() if str(v).strip()}
+    missing = [n for n in tpl['needs'] if n not in vars_]
+    if missing:
+        return jsonify(error='Fill in: ' + ', '.join(missing), needs=tpl['needs']), 400
+    a = account_arg(b)
+    if not a:
+        return jsonify(error='Connect an Instagram account first.'), 400
+    rule = {**apply_vars(tpl['rule'], vars_), **{k: v for k, v in b.items() if k in FIELDS}, 'template': key}
+    rule.setdefault('name', tpl['title'])
+    data, errs = clean(rule)
+    if errs:
+        return jsonify(error='; '.join(errs)), 400
+    cols = ['workspace_id', 'ig_user_id', *data]
+    r = rows(f"insert into automations ({', '.join(cols)}) values ({', '.join('?' * len(cols))}) returning *", (g.ws, a['ig_user_id'], *data.values()))
+    return r[0], 201
+
+
 # ---------- endpoints ----------
 
 FIELDS = ('name', 'trigger', 'media_ids', 'keywords', 'match', 'dm_text', 'buttons', 'public_replies', 'follow_gate', 'follow_gate_text',
-          'ask_contact', 'ask_text', 'thanks_text', 'consent_text', 'enabled')
+          'follow_button_text', 'not_following_text', 'ask_contact', 'ask_text', 'thanks_text', 'consent_text', 'enabled', 'template')
 
 
 def clean(b, partial=False):
@@ -451,8 +581,10 @@ def test_rule(rid):
     text, uname = b.get('text', ''), b.get('username') or 'test_user'
     if not matches(r, text):
         return {'matches': False, 'note': 'No keyword matched.'}
-    if r['ask_contact']:
-        first = fill(r.get('ask_text') or 'Link bhejne ke liye apna email ya phone number yahan reply karo 👇', uname)
+    if r['follow_gate']:
+        first = fill(r.get('follow_gate_text') or GATE_TEXT, uname) + '  [button: ' + (r.get('follow_button_text') or FOLLOW_BUTTON) + '] (skipped if they already follow)'
+    elif r['ask_contact']:
+        first = fill(r.get('ask_text') or ASK_TEXT, uname)
     else:
         first = fill(r['dm_text'], uname)
     return {'matches': True, 'would_send': first, 'buttons': r['buttons'], 'public_reply_options': r['public_replies'],
