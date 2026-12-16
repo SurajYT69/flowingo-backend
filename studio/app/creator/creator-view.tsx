@@ -27,7 +27,7 @@ export function CreatorView() {
   const u = useSearchParams().get("u") || "";
   const q = useQuery({ queryKey: qk.creator(u), queryFn: () => api.creator(u), enabled: !!u, retry: false });
   if (!u || q.isError) return (
-    <Empty title="Creator not found" action={<Link href="/" className={btn.secondary}>Back to Discover</Link>}>
+    <Empty title="Creator not found" action={<Link href="/discover/" className={btn.secondary}>Back to Discover</Link>}>
       {q.error instanceof Error ? q.error.message : "Pick a creator from Discover."}
     </Empty>
   );
@@ -52,7 +52,7 @@ function Profile({ c }: { c: Creator }) {
 
   return (
     <article>
-      <button type="button" onClick={() => (history.length > 1 ? router.back() : router.push("/"))} className="group mb-6 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground transition-colors hover:text-ink">
+      <button type="button" onClick={() => (history.length > 1 ? router.back() : router.push("/discover/"))} className="group mb-6 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground transition-colors hover:text-ink">
         <ArrowLeft className="size-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden />Back
       </button>
 

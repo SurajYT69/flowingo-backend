@@ -1,0 +1,149 @@
+"use client";
+// Client for the workspace modules (server.py blueprints): metrics, planner, competitors, automation,
+// influencers, connections, team. One selected Instagram account is shared by every screen.
+import { useEffect, useSyncExternalStore } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { call } from "./api";
+import { toast } from "@/components/ui/toast";
+
+/* ---------- types (only what the screens read) ---------- */
+export interface Me { user: { email: string; name: string; avatar: string } | null; workspace?: { workspace_id: number; role: string; name: string; persona: string }; role?: string }
+export interface IgAccount { ig_user_id: string; username: string; name?: string; picture?: string; status: string; connected_at?: string; latest?: { date: string; followers: number | null; reach: number | null } | null }
+export interface Totals { views?: number | null; reach?: number | null; accounts_engaged?: number | null; total_interactions?: number | null; likes?: number | null; comments?: number | null; shares?: number | null; saves?: number | null; profile_views?: number | null; website_clicks?: number | null }
+export interface Overview {
+  account: IgAccount; days: number;
+  profile: { followers_count?: number; follows_count?: number; media_count?: number; username?: string; name?: string; profile_picture_url?: string; biography?: string };
+  insights: { totals: Totals; reach_daily: { date: string; value: number }[]; new_followers_daily: { date: string; value: number }[]; views_by_format: { key: string; value: number }[]; views_by_audience: { key: string; value: number }[] };
+  change: Partial<Record<keyof Totals, number | null>>;
+}
+export interface Post { id: string; url: string; thumb: string | null; kind: string; date: string; caption: string; views: number | null; reach: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; interactions: number | null; engagement_on_reach: number | null }
+export interface Slot { weekday: number; block: number; posts: number; median_engagement: number }
+export interface Posts { posts: Post[]; summary: { posts: number; median_views: number | null; median_reach: number | null; median_engagement_on_reach: number | null }; best_times: { enough: boolean; slots: Slot[] } }
+export interface Audience { audience: Record<"age" | "gender" | "city" | "country", { key: string; value: number }[]>; note: string | null }
+export type PlanStatus = "idea" | "draft" | "in_review" | "changes" | "approved" | "posted" | "skipped";
+export interface PlanItem { id: number; ig_user_id: string | null; username?: string; date: string; time_ist: string; format: string; status: PlanStatus; title: string; pillar: string; occasion: string; hook: string; caption: string; hashtags: string; cta: string; brief: string; notes: string; assignee: string; permalink: string | null; late?: boolean }
+export interface PlanList { from: string; to: string; items: PlanItem[]; counts: Record<PlanStatus, number>; late: number }
+export interface PlanSummary { month: string; planned: number; posted: number; missed: number; upcoming: number; adherence_pct: number | null; chart: { rows: { week: string; planned: number; posted: number; missed: number }[] }; engagement_on_reach_planned?: number | null; engagement_on_reach_unplanned?: number | null }
+export interface Competitor { username: string; name?: string; picture?: string; followers?: number | null; followers_7d?: number | null; followers_30d?: number | null; er_median_pct?: number | null; views_median?: number | null; posts_per_week?: number | null; unseen_alerts: number; date?: string }
+export interface Alert { id: number; kind: string; subject: string; title: string; body: string; created_at: string; seen_at: string | null; data?: { url?: string } }
+export interface Benchmark { rows: { username: string; own: boolean; followers: number; er_median_pct: number | null; views_median: number | null; posts_per_week: number | null }[]; benchmark: { er_pct: number; er_basis: string; posts_per_week: number[] }; own_rank: Record<string, string> }
+export interface Rule { id: number; ig_user_id: string; name: string; trigger: string; keywords: string[]; enabled: boolean; dm_text: string; follow_gate: boolean; ask_contact: boolean; buttons: { title: string; url: string }[] | string; created_at: string }
+export interface Template { key: string; title: string; about: string; needs: string[] }
+export interface Health { ig_user_id: string; username: string; status: string; sent_last_hour: number; hourly_cap: number; paused_until: string | null; queued: number; rules: number }
+export interface LogRow { id: number; kind: string; target: string; username?: string; status: string; body?: string; error?: string; created_at: string; automation_id?: number }
+export interface Lead { id: number; username: string; email: string | null; phone: string | null; captured_at: string }
+export interface Member { user_id: string; email: string; role: string; name: string; avatar: string; joined_at: string }
+
+/* ---------- the selected account (shared, kept in localStorage) ---------- */
+const KEY = "fg_ig";
+const subs = new Set<() => void>();
+const read = () => (typeof window === "undefined" ? "" : localStorage.getItem(KEY) || "");
+export function setAccount(ig: string) { localStorage.setItem(KEY, ig); subs.forEach((f) => f()); }
+export function useSelectedIg() {
+  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, read, () => "");
+}
+
+/* ---------- demo mode: the owner's accounts are tiny, so screens can show labelled sample data ---------- */
+const DKEY = "fg_demo";
+const dsubs = new Set<() => void>();
+export function setDemo(on: boolean) { localStorage.setItem(DKEY, on ? "1" : ""); dsubs.forEach((f) => f()); }
+export function useDemo() {
+  return useSyncExternalStore((f) => { dsubs.add(f); return () => dsubs.delete(f); }, () => (typeof window === "undefined" ? false : localStorage.getItem(DKEY) === "1"), () => false);
+}
+
+/* ---------- hooks ---------- */
+const q = (o: Record<string, string | number | undefined | null>) => {
+  const p = new URLSearchParams();
+  Object.entries(o).forEach(([k, v]) => v !== undefined && v !== null && v !== "" && p.set(k, String(v)));
+  const s = p.toString();
+  return s ? "?" + s : "";
+};
+
+/** Last good answer, kept in localStorage so the shell paints at once on the next page load. */
+function cached<T>(key: string, fn: () => Promise<T>) {
+  return {
+    queryFn: async () => { const v = await fn(); try { localStorage.setItem("fg_c_" + key, JSON.stringify(v)); } catch { /* full */ } return v; },
+    placeholderData: () => { try { const v = typeof window !== "undefined" && localStorage.getItem("fg_c_" + key); return v ? (JSON.parse(v) as T) : undefined; } catch { return undefined; } },
+  };
+}
+export const useMe = () => useQuery({ queryKey: ["me"], ...cached("me", () => call<Me>("/api/me")), staleTime: 300_000 });
+export const useAccounts = () => useQuery({ queryKey: ["ig-accounts"], ...cached("accounts", () => call<IgAccount[]>("/api/metrics/accounts")), staleTime: 60_000 });
+
+/** The account every screen reads: the stored choice if it is still connected, else the first active one. */
+export function useAccount() {
+  const accts = useAccounts();
+  const want = useSelectedIg();
+  const list = accts.data || [];
+  const a = list.find((x) => x.ig_user_id === want) || list.find((x) => x.status === "active") || list[0];
+  useEffect(() => { if (a && a.ig_user_id !== want) localStorage.setItem(KEY, a.ig_user_id); }, [a, want]);
+  return { account: a, accounts: list, loading: accts.isLoading, error: accts.error };
+}
+
+export const useOverview = (ig?: string, days = 30) =>
+  useQuery({ queryKey: ["overview", ig, days], queryFn: () => call<Overview>("/api/metrics/overview" + q({ ig, days })), enabled: !!ig, staleTime: 300_000, retry: false });
+export const usePosts = (ig?: string, sort?: string) =>
+  useQuery({ queryKey: ["posts", ig, sort], queryFn: () => call<Posts>("/api/metrics/posts" + q({ ig, sort })), enabled: !!ig, staleTime: 300_000, retry: false });
+export const useAudience = (ig?: string) =>
+  useQuery({ queryKey: ["audience", ig], queryFn: () => call<Audience>("/api/metrics/audience" + q({ ig })), enabled: !!ig, staleTime: 600_000, retry: false });
+
+export const usePlan = (from: string, to: string, ig?: string) =>
+  useQuery({ queryKey: ["plan", from, to, ig], queryFn: () => call<PlanList>("/api/planner/items" + q({ from, to, ig })), staleTime: 30_000 });
+export const usePlanSummary = (month: string, ig?: string) =>
+  useQuery({ queryKey: ["plan-summary", month, ig], queryFn: () => call<PlanSummary>("/api/planner/summary" + q({ month, ig })), staleTime: 60_000 });
+
+export function usePlanMutations() {
+  const qc = useQueryClient();
+  const done = (msg?: string) => () => { qc.invalidateQueries({ queryKey: ["plan"] }); qc.invalidateQueries({ queryKey: ["plan-summary"] }); if (msg) toast(msg); };
+  const fail = (e: Error) => toast(e.message);
+  return {
+    create: useMutation({ mutationFn: (b: Partial<PlanItem> & { ig?: string }) => call<PlanItem>("/api/planner/items", { method: "POST", body: b }), onSuccess: done("Added to the plan"), onError: fail }),
+    update: useMutation({ mutationFn: ({ id, ...b }: Partial<PlanItem> & { id: number }) => call<PlanItem>(`/api/planner/items/${id}`, { method: "PUT", body: b }), onSuccess: done("Saved"), onError: fail }),
+    status: useMutation({ mutationFn: ({ id, status, note }: { id: number; status: PlanStatus; note?: string }) => call<PlanItem>(`/api/planner/items/${id}/status`, { method: "POST", body: { status, note } }), onSuccess: done(), onError: fail }),
+    remove: useMutation({ mutationFn: (id: number) => call(`/api/planner/items/${id}`, { method: "DELETE" }), onSuccess: done("Deleted"), onError: fail }),
+    write: useMutation({ mutationFn: (b: { item_id: number; language?: string; apply?: boolean }) => call<{ draft: { hooks: string[]; caption: string; hashtags: string; cta: string; brief: string } }>("/api/planner/ai/write", { method: "POST", body: b }), onSuccess: done("Draft written"), onError: fail }),
+    ideas: useMutation({ mutationFn: (b: { ig?: string; from?: string; to?: string; count?: number; about?: string; save?: boolean }) => call<{ ideas: unknown[]; saved?: unknown[] }>("/api/planner/ai/ideas", { method: "POST", body: b }), onSuccess: done("Ideas added"), onError: fail }),
+  };
+}
+
+export const useCompetitors = () => useQuery({ queryKey: ["competitors"], queryFn: () => call<{ competitors: Competitor[]; limit: number }>("/api/competitors"), staleTime: 60_000 });
+export const useBenchmark = (ig?: string) => useQuery({ queryKey: ["benchmark", ig], queryFn: () => call<Benchmark>("/api/competitors/benchmark" + q({ ig })), staleTime: 300_000, retry: false });
+export const useAlerts = () => useQuery({ queryKey: ["alerts"], queryFn: () => call<{ alerts: Alert[] }>("/api/competitors/alerts"), staleTime: 60_000 });
+export function useCompetitorMutations() {
+  const qc = useQueryClient();
+  const done = () => { qc.invalidateQueries({ queryKey: ["competitors"] }); qc.invalidateQueries({ queryKey: ["benchmark"] }); qc.invalidateQueries({ queryKey: ["alerts"] }); };
+  return {
+    add: useMutation({ mutationFn: (b: { handles: string; ig?: string }) => call<{ added: Competitor[]; errors: { username: string; error: string }[] }>("/api/competitors", { method: "POST", body: b }),
+      onSuccess: (r) => { done(); toast(r.added.length ? `Tracking ${r.added.length} more` : r.errors[0]?.error || "Nothing added"); }, onError: (e) => toast(e.message) }),
+    remove: useMutation({ mutationFn: (u: string) => call(`/api/competitors/${encodeURIComponent(u)}`, { method: "DELETE" }), onSuccess: done, onError: (e) => toast(e.message) }),
+    seen: useMutation({ mutationFn: () => call("/api/competitors/alerts/seen", { method: "POST", body: { all: true } }), onSuccess: done }),
+  };
+}
+
+export const useRules = () => useQuery({ queryKey: ["rules"], queryFn: () => call<Rule[]>("/api/automation/rules"), staleTime: 30_000 });
+export const useTemplates = () => useQuery({ queryKey: ["templates"], queryFn: () => call<Template[]>("/api/automation/templates"), staleTime: Infinity });
+export const useHealth = () => useQuery({ queryKey: ["auto-health"], queryFn: () => call<Health[]>("/api/automation/health"), staleTime: 30_000 });
+export const useDmLog = () => useQuery({ queryKey: ["dm-log"], queryFn: () => call<LogRow[]>("/api/automation/log?limit=200"), staleTime: 30_000 });
+export const useLeads = () => useQuery({ queryKey: ["leads"], queryFn: () => call<Lead[]>("/api/automation/leads"), staleTime: 60_000 });
+export function useRuleMutations() {
+  const qc = useQueryClient();
+  const done = (m?: string) => () => { qc.invalidateQueries({ queryKey: ["rules"] }); qc.invalidateQueries({ queryKey: ["auto-health"] }); if (m) toast(m); };
+  return {
+    toggle: useMutation({ mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => call(`/api/automation/rules/${id}`, { method: "PUT", body: { enabled } }), onSuccess: done(), onError: (e) => toast(e.message) }),
+    remove: useMutation({ mutationFn: (id: number) => call(`/api/automation/rules/${id}`, { method: "DELETE" }), onSuccess: done("Rule deleted"), onError: (e) => toast(e.message) }),
+    fromTemplate: useMutation({ mutationFn: ({ key, ...b }: { key: string; ig?: string; vars: Record<string, string>; keywords?: string[] }) => call(`/api/automation/templates/${key}`, { method: "POST", body: b }), onSuccess: done("Rule created and live"), onError: (e) => toast(e.message) }),
+  };
+}
+
+export const useInfluencerUsage = () => useQuery({ queryKey: ["inf-usage"], queryFn: () => call<{ used: number; limit: number; left: number; creators: number; month: string }>("/api/influencers/usage"), staleTime: 60_000, retry: false });
+export const useConnections = () => useQuery({ queryKey: ["connections"], queryFn: () => call<{ accounts: (IgAccount & { account_type?: string; scopes?: string })[]; ready: boolean }>("/api/connections"), staleTime: 60_000 });
+export const useMembers = () => useQuery({ queryKey: ["members"], queryFn: () => call<{ members: Member[]; invites: { email: string; role: string; created_at: string }[]; role: string }>("/api/members"), staleTime: 60_000, retry: false });
+export function useInvite() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (b: { email: string; role: string }) => call("/api/invites", { method: "POST", body: b }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["members"] }); toast("Invite saved. They can sign in with Google now."); }, onError: (e) => toast(e.message) });
+}
+
+/* ---------- date helpers (IST days) ---------- */
+export const isoDay = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+export const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+export const startOfWeek = (d: Date) => addDays(d, -((d.getDay() + 6) % 7));
+export const monthKey = (d: Date) => isoDay(d).slice(0, 7);

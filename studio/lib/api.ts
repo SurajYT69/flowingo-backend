@@ -3,7 +3,7 @@ import type { Account, AccountPosts, Campaign, CampaignSummary, Creator, FetchRe
 
 export class ApiError extends Error { constructor(msg: string, public status: number) { super(msg); } }
 
-async function call<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function call<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(path, {
     method: opts.method || "GET",
     headers: opts.body !== undefined ? { "Content-Type": "application/json" } : undefined,

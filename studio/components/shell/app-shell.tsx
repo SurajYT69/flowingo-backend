@@ -8,7 +8,8 @@ import { Providers } from "@/components/providers";
 import { Toaster } from "@/components/ui/toast";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const bare = usePathname().startsWith("/report"); // the printable client report has no app chrome
+  const path = usePathname();
+  const bare = path.startsWith("/report") || path.startsWith("/login"); // the printable report and the login page have no app chrome
   return (
     <Providers>
       <MotionConfig reducedMotion="user" transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}>

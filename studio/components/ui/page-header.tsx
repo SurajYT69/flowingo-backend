@@ -2,7 +2,7 @@ export function PageHeader({ title, sub, children }: { title: React.ReactNode; s
   return (
     <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-[28px] font-semibold leading-[34px] tracking-[-0.025em] text-ink">{title}</h1>
+        <h1 className="font-display text-[32px] font-semibold leading-[38px] tracking-[-0.035em] text-ink">{title}</h1>
         {sub && <p className="mt-1.5 max-w-[62ch] text-[14px] text-muted-foreground">{sub}</p>}
       </div>
       {children && <div className="flex items-center gap-2">{children}</div>}

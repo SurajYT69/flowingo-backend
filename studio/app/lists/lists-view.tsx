@@ -92,7 +92,7 @@ function ListDetail({ id, name, client }: { id: number; name: string; client: st
         <Stat label="Est. budget" value={r.length ? `${inr(lo)}–${lakh(hi)}` : "–"} hint="From config.json rates" />
       </section>
       <CreatorRows rows={r} loading={rows.isPending} onRemove={(u) => remove.mutate(u)}
-        empty={<div className="px-6 py-14 text-center text-[13px] text-muted-foreground">No creators yet. Select some in <Link className="text-ink underline underline-offset-4" href="/">Discover</Link>.</div>} />
+        empty={<div className="px-6 py-14 text-center text-[13px] text-muted-foreground">No creators yet. Select some in <Link className="text-ink underline underline-offset-4" href="/discover/">Discover</Link>.</div>} />
       <ConfirmDialog open={del} onOpenChange={setDel} title={`Delete “${name}”?`} body="Creators stay saved; only the list goes." confirm="Delete list" onConfirm={() => drop.mutate()} />
     </motion.div>
   );

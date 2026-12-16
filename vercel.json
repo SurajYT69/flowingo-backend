@@ -1,4 +1,7 @@
 {
+  "git": {
+    "deploymentEnabled": false
+  },
   "framework": null,
   "buildCommand": "",
   "outputDirectory": "public",

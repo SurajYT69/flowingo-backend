@@ -1,7 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
-import { ChartLine, Columns3, Compass, Flag, ListChecks, Plus, Sparkles } from "lucide-react";
+import { Flag, ListChecks } from "lucide-react";
+import { NAV } from "./nav";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Avatar } from "@/components/ui/avatar";
 import { img } from "@/lib/api";
@@ -13,11 +14,7 @@ const subs = new Set<() => void>();
 export const setPalette = (v: boolean) => { open = v; subs.forEach((f) => f()); };
 const sub = (f: () => void) => (subs.add(f), () => subs.delete(f));
 
-const pages = [
-  { href: "/", label: "Discover", icon: Compass }, { href: "/suggestions/", label: "Suggestions", icon: Sparkles }, { href: "/add/", label: "Add creators", icon: Plus },
-  { href: "/lists/", label: "Shortlists", icon: ListChecks }, { href: "/pipeline/", label: "Pipeline", icon: Columns3 }, { href: "/campaigns/", label: "Campaigns", icon: Flag },
-  { href: "/account/", label: "My account", icon: ChartLine },
-];
+const pages = NAV.flatMap((g) => g.items);
 
 export function CommandPalette() {
   const isOpen = useSyncExternalStore(sub, () => open, () => false);
