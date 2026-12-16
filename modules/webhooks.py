@@ -58,9 +58,16 @@ def receive():
         payload = json.loads(raw)
     except ValueError:
         return 'bad json', 400
+    keys = []
     for field, acct, key, item in events(payload):
         run('insert into webhook_events (object, field, ig_user_id, event_key, payload) values (?, ?, ?, ?, ?) '
             'on conflict (event_key) do nothing', (payload.get('object'), field, acct, key, json.dumps(item)))
+        keys.append(key)
+    try:  # act now (a send takes ~1 s); anything left is picked up by the jobs tick
+        from .automation import process_pending
+        process_pending(keys)
+    except Exception:
+        pass
     return 'EVENT_RECEIVED', 200, {'Content-Type': 'text/plain'}
 
 

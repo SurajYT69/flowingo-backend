@@ -22,7 +22,7 @@ def page(title, body):
 
 
 def contact():
-    e = html.escape(env('CONTACT_EMAIL', 'privacy@flowingo.in'))
+    e = html.escape(env('CONTACT_EMAIL', 'flowingo.in@gmail.com'))
     return f'<a href="mailto:{e}">{e}</a>'
 
 

@@ -6,6 +6,8 @@ Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for
         metrics.posts     every 6 h: post insights (new posts until 7 days old)
         metrics.audience  weekly: follower demographics
         connections.check daily: mark accounts whose access ended
+        automation.events every tick: unprocessed webhook events + queued DMs
+        automation.sweep  every tick: missed comments on posts with comment rules
 Run locally: python -m modules.jobs run [task]
 """
 import hmac, sys, time, traceback
@@ -50,6 +52,16 @@ def t_check():
     return [f'{u}:{s}' for u, s in connections.check_all()]
 
 
+def t_auto_events():
+    from . import automation
+    return [f'{i}:{n}' for i, n in automation.process_pending(limit=50)] + automation.send_queued()
+
+
+def t_sweep():
+    from . import automation
+    return [f'{i}:{n}' for i, n in automation.sweep()]
+
+
 def after_2am():
     return datetime.now(IST).hour >= 2
 
@@ -60,6 +72,8 @@ TASKS = {
     'metrics.posts': (t_posts, 6, None),
     'metrics.audience': (t_audience, 24 * 7, None),
     'connections.check': (t_check, 24, None),
+    'automation.events': (t_auto_events, 0.05, None),   # every tick: leftover webhook events + queued sends
+    'automation.sweep': (t_sweep, 0.05, None),          # every tick: missed comments (72 h, max 30)
 }
 
 
