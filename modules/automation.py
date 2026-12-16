@@ -184,14 +184,14 @@ def send(ws, ig, rule, kind, target, recipient, uname, text, buttons=None):
     return st
 
 
-GATE_TEXT = 'Bas ek step aur {username}! 🙌 Yeh sirf followers ke liye hai 💜 Profile pe jaake follow karo, phir "Follow kar liya" dabao 👇'
-NOT_FOLLOWING_TEXT = 'Abhi follow nahi dikha 🙈 Follow karke button dobara dabao 👇'
-FOLLOW_BUTTON = 'Follow kar liya ✅'  # Meta: button titles max 20 chars
-OPENER_TEXT = 'Hey {username}! 👋 Neeche button dabao, main abhi bhejta hoon 🤝'
-OPENER_BUTTON = 'Bhejo 👉'
-PROFILE_BUTTON = 'Profile dekho 👀'
-ASK_TEXT = 'Link bhejne ke liye apna email ya phone number yahan reply karo 👇'
-CONSENT_TEXT = 'Aapka email/phone sirf is offer ke liye use hoga. Delete karwana ho toh "delete" likho.'
+GATE_TEXT = 'You are one step away {username}! This is for followers only. Follow the account, then tap the button below.'
+NOT_FOLLOWING_TEXT = 'We cannot see your follow yet. Follow the account, then tap the button again.'
+FOLLOW_BUTTON = 'I am following'  # Meta: button titles max 20 chars
+OPENER_TEXT = 'Hey {username}! Tap the button below and I will send it right away.'
+OPENER_BUTTON = 'Send it'
+PROFILE_BUTTON = 'Visit profile'
+ASK_TEXT = 'Reply with your email or phone number and I will send the link.'
+CONSENT_TEXT = 'Your email or phone is used only for this offer. Reply "delete" anytime to remove it.'
 
 
 def follows(ws, ig, user_id):
@@ -209,7 +209,7 @@ def opener_button(rule):
 
 
 def gate_button(rule, ws=None, ig=None):
-    """Follow gate buttons: [Profile dekho 👀 -> instagram profile] + [Follow kar liya ✅ -> re-check]."""
+    """Follow gate buttons: [Visit profile -> instagram profile] + [I am following -> re-check]."""
     bs = []
     label = rule.get('profile_button_text')
     un = own_username(ws, ig) if ws and ig else None
@@ -273,7 +273,7 @@ def handle_message(ws, ig, m):
     if (pb.get('payload') or '').startswith('open:'):  # opener button: conversation is open, continue the rule
         r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][5:]), ws, ig))
         return [continue_rule(ws, ig, uid, mid, r) if r else 'opener: rule gone']
-    if (pb.get('payload') or '').startswith('follow:'):  # "Follow kar liya" button
+    if (pb.get('payload') or '').startswith('follow:'):  # "I am following" button
         r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][7:]), ws, ig))
         return [follow_check(ws, ig, uid, mid, r) if r else 'follow button: rule gone']
     st = row('select automation_id, step from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ? and expires_at > now()', (ws, ig, uid))
@@ -338,15 +338,15 @@ def lead_reply(ws, ig, uid, mid, text, rule_id):
     if text.strip().lower() in ('delete', 'stop'):
         run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
         run('delete from leads where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
-        return 'lead: deleted on request ' + send(ws, ig, r, 'dm', mid, uid, None, 'Done, aapki details delete kar di hain.')
+        return 'lead: deleted on request ' + send(ws, ig, r, 'dm', mid, uid, None, 'Done. Your details have been deleted.')
     email, phone = EMAIL.search(text), PHONE.search(text)
     if not (email or phone):
-        return 'lead: invalid ' + send(ws, ig, r, 'dm', mid, uid, None, 'Valid email ya 10-digit mobile number bhejo please 🙏')
+        return 'lead: invalid ' + send(ws, ig, r, 'dm', mid, uid, None, 'Please send a valid email or 10-digit mobile number.')
     consent = r.get('consent_text') or CONSENT_TEXT
     run('insert into leads (workspace_id, ig_user_id, user_id, email, phone, automation_id, consent_text) values (?, ?, ?, ?, ?, ?, ?)',
         (ws, ig, uid, email and email.group(0).lower(), phone and re.sub(r'\D', '', phone.group(1)), rule_id, consent))
     run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
-    thanks = r.get('thanks_text') or 'Thank you! Yeh raha aapka link 👇'
+    thanks = r.get('thanks_text') or 'Thank you! Here is your link.'
     return 'lead: saved ' + send(ws, ig, r, 'dm', mid, uid, None, thanks + '\n\n' + fill(r['dm_text'], None), r.get('buttons') or [])
 
 
@@ -448,44 +448,44 @@ def sweep(max_comments=30):
 # Ready-made rules. {link}, {code}, {brand}, {price_link}, {freebie} are filled from `vars` when used; {username} at send time.
 TEMPLATES = {
     'comment_link': {
-        'title': 'Comment LINK → get the link', 'about': 'Classic comment-to-DM. Followers only.',
+        'title': 'Comment LINK to get the link', 'about': 'Classic comment-to-DM. Followers only.',
         'needs': ['link'], 'rule': {'trigger': 'comment', 'keywords': ['link'], 'follow_gate': True,
-        'dm_text': 'Yeh raha aapka link {username} 👇', 'buttons': [{'title': 'Open link', 'url': '{link}'}],
-        'public_replies': ['DM check karo {username} ✨', 'Bhej diya {username}, inbox dekho 📩', 'Done {username}! DM me link hai 🔗']}},
+        'dm_text': 'Here is your link {username}.', 'buttons': [{'title': 'Open link', 'url': '{link}'}],
+        'public_replies': ['Check your DMs {username}', 'Sent {username}, check your inbox', 'Done {username}, the link is in your DMs']}},
     'price_list': {
-        'title': 'Comment PRICE → price list', 'about': 'Stops "price?" comments from going unanswered.',
-        'needs': ['price_link'], 'rule': {'trigger': 'comment', 'keywords': ['price', 'rate', 'kitne ka', 'cost'], 'match': 'partial',
-        'dm_text': 'Hi {username}! Prices yahan dekho 👇 Koi sawal ho toh yahin reply karo.', 'buttons': [{'title': 'See prices', 'url': '{price_link}'}],
-        'public_replies': ['Price DM kar diya {username} 💬']}},
+        'title': 'Comment PRICE to get the price list', 'about': 'Stops "price?" comments from going unanswered.',
+        'needs': ['price_link'], 'rule': {'trigger': 'comment', 'keywords': ['price', 'rate', 'cost', 'how much'], 'match': 'partial',
+        'dm_text': 'Hi {username}! Here are our prices. Reply here if you have any questions.', 'buttons': [{'title': 'See prices', 'url': '{price_link}'}],
+        'public_replies': ['Sent you the prices in DM {username}']}},
     'freebie_email': {
-        'title': 'Freebie for email (lead magnet)', 'about': 'Follow → share email/phone → get the freebie. Builds your lead list.',
+        'title': 'Freebie for email (lead magnet)', 'about': 'Follow, share email or phone, get the freebie. Builds your lead list.',
         'needs': ['link', 'freebie'], 'rule': {'trigger': 'comment', 'keywords': ['free', 'guide', 'pdf'], 'follow_gate': True, 'ask_contact': True,
-        'ask_text': '{freebie} bhejne ke liye apna email ya WhatsApp number yahan reply karo 👇', 'thanks_text': 'Thank you! Yeh raha aapka {freebie} 🎁',
-        'dm_text': 'Download karo 👇', 'buttons': [{'title': 'Get it', 'url': '{link}'}],
-        'public_replies': ['DM me bhej diya {username} 🎁']}},
+        'ask_text': 'Reply with your email or WhatsApp number to get the {freebie}.', 'thanks_text': 'Thank you! Here is your {freebie}.',
+        'dm_text': 'Download it here.', 'buttons': [{'title': 'Get it', 'url': '{link}'}],
+        'public_replies': ['Sent it to your DMs {username}']}},
     'discount_code': {
-        'title': 'Comment CODE → discount code', 'about': 'Followers-only discount. Great for launches and sales.',
+        'title': 'Comment CODE to get a discount code', 'about': 'Followers-only discount. Great for launches and sales.',
         'needs': ['code', 'link'], 'rule': {'trigger': 'comment', 'keywords': ['code', 'discount', 'offer'], 'follow_gate': True,
-        'dm_text': 'Aapka code: {code} 🎉 Checkout pe lagao 👇', 'buttons': [{'title': 'Shop now', 'url': '{link}'}],
-        'public_replies': ['Code DM kar diya {username} 🎉']}},
+        'dm_text': 'Your code: {code}. Use it at checkout.', 'buttons': [{'title': 'Shop now', 'url': '{link}'}],
+        'public_replies': ['Sent your code in DM {username}']}},
     'giveaway': {
         'title': 'Giveaway entry', 'about': 'Comment to enter; only followers get confirmed.',
         'needs': ['brand'], 'rule': {'trigger': 'comment', 'keywords': ['giveaway', 'enter', 'me'], 'follow_gate': True,
-        'dm_text': 'Aap {brand} giveaway me enter ho gaye {username} 🎉 Winner ko DM karenge. All the best!',
-        'public_replies': ['Entry confirmed {username} 🤞']}},
+        'dm_text': 'You are in the {brand} giveaway {username}. We will DM the winner. Good luck!',
+        'public_replies': ['Entry confirmed {username}']}},
     'dm_info': {
-        'title': 'DM INFO → details', 'about': 'Auto-reply when someone DMs a keyword.',
+        'title': 'DM INFO to get details', 'about': 'Auto-reply when someone DMs a keyword.',
         'needs': ['link'], 'rule': {'trigger': 'dm', 'keywords': ['info', 'details', 'price'], 'match': 'partial',
-        'dm_text': 'Hi! Saari details yahan hain 👇 Kuch aur poochna ho toh likho, team reply karegi.', 'buttons': [{'title': 'Details', 'url': '{link}'}]}},
+        'dm_text': 'Hi! All the details are here. Ask anything else and our team will reply.', 'buttons': [{'title': 'Details', 'url': '{link}'}]}},
     'collab_inquiry': {
-        'title': 'DM COLLAB → brand inquiry', 'about': 'Collects brand contact details for collaborations.',
+        'title': 'DM COLLAB for brand inquiries', 'about': 'Collects brand contact details for collaborations.',
         'needs': [], 'rule': {'trigger': 'dm', 'keywords': ['collab', 'collaboration', 'barter', 'promotion'], 'match': 'partial', 'ask_contact': True,
-        'ask_text': 'Collab ke liye thanks! 🙌 Apna work email ya phone number bhejo, team 48 ghante me contact karegi.',
-        'thanks_text': 'Mil gaya! Team jaldi contact karegi 🤝', 'dm_text': 'Tab tak hamara kaam dekho ✨'}},
+        'ask_text': 'Thanks for reaching out about a collab! Send your work email or phone number and our team will contact you within 48 hours.',
+        'thanks_text': 'Got it! Our team will be in touch soon.', 'dm_text': 'Meanwhile, take a look at our work.'}},
     'story_reply': {
-        'title': 'Story reply → thank you + link', 'about': 'Replies to anyone who reacts or replies to your story.',
+        'title': 'Story reply: thank you and link', 'about': 'Replies to anyone who reacts or replies to your story.',
         'needs': ['link'], 'rule': {'trigger': 'story_reply', 'keywords': [],
-        'dm_text': 'Story pe reply ke liye thanks 💜 Yeh dekho 👇', 'buttons': [{'title': 'Open', 'url': '{link}'}]}},
+        'dm_text': 'Thanks for replying to our story! Take a look.', 'buttons': [{'title': 'Open', 'url': '{link}'}]}},
 }
 
 
@@ -685,5 +685,5 @@ if __name__ == '__main__':
     assert not PHONE.search('12345')
     b = message_body('hi', [{'title': 'Shop now please click', 'url': 'https://x.in'}])
     assert b['attachment']['payload']['buttons'][0]['title'] == 'Shop now please click'[:20]
-    assert fill('Hey {username}', 'ana') == 'Hey @ana' and fill('Hey {username}!', None) == 'Hey!' and fill('link {username} 👇', None) == 'link 👇'
+    assert fill('Hey {username}', 'ana') == 'Hey @ana' and fill('Hey {username}!', None) == 'Hey!' and fill('link {username}.', None) == 'link.'
     print('automation self-check OK' if sys.argv[1:] == ['test'] else 'usage: python -m modules.automation test')
