@@ -194,6 +194,17 @@ ASK_TEXT = 'Reply with your email or phone number and I will send the link.'
 CONSENT_TEXT = 'Your email or phone is used only for this offer. Reply "delete" anytime to remove it.'
 
 
+def later(ws, ig, rule, kind, target, recipient, uname, text):
+    """Claim now, send from the jobs tick (within ~5 minutes)."""
+    body = {'text': text[:1000]} if kind == 'public_reply' else message_body(text, None)
+    log_id = claim(ws, ig, rule and rule['id'], kind, target, recipient, uname, text, body)
+    if log_id:
+        run("insert into jobs (workspace_id, kind, payload, run_at) values (?, 'dm_send', ?, now())",
+            (ws, json.dumps({'log_id': log_id, 'ig': ig, 'kind': kind, 'target': target, 'recipient': recipient, 'body': body,
+                             'rule_id': rule and rule['id']})))
+    return 'queued' if log_id else 'duplicate'
+
+
 def follows(ws, ig, user_id):
     """True / False, or None when Instagram can't tell us (the gate then stays closed)."""
     if not user_id:
@@ -254,8 +265,8 @@ def handle_comment(ws, ig, v):
         st = send(ws, ig, r, 'private_reply', c_id, uid, uname, msg, buttons)
         if step and st in ('sent', 'queued') and uid:
             set_lead_state(ws, ig, uid, r['id'], step)
-        if r['public_replies'] and st in ('sent', 'queued'):
-            send(ws, ig, r, 'public_reply', c_id, uid, uname, fill(random.choice(r['public_replies']), uname))
+        if r['public_replies'] and st in ('sent', 'queued'):  # posted by the jobs tick: keeps the webhook fast (Meta times it out)
+            later(ws, ig, r, 'public_reply', c_id, uid, uname, fill(random.choice(r['public_replies']), uname))
         out.append(f"rule {r['id']}: {st}")
         break  # one private reply per comment
     return out or ['no rule matched']
