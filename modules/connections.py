@@ -15,7 +15,7 @@ from flask import Blueprint, g, jsonify, redirect, request
 from .common import base_url, decrypt, encrypt, env, row, rows, run, sign, unsign
 
 bp = Blueprint('connections', __name__)
-APP_ID, CONFIG_ID = '1472127644399406', '1168533045672178'
+APP_ID, CONFIG_ID = '1472127644399406', '1478281450486208'  # 'Flowingo connect': Instagram only, no ads
 
 
 def app_id():

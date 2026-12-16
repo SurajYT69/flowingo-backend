@@ -1,0 +1,242 @@
+"""Module 1: own metrics for connected Instagram accounts (per workspace).
+
+Live numbers come from account.py (Meta insights, cached 15 min) using the account's own token
+(engine.graph token_env 'acct:<ws>:<ig>'). History is saved by jobs: account_daily (nightly), media_insights
+(every 6 h, posts refreshed until 7 days old), audience_snapshots (weekly).
+
+GET /api/metrics/accounts                      connected accounts + latest saved day
+GET /api/metrics/overview?ig=&days=7|14|30|90  totals, change vs previous period, daily series
+GET /api/metrics/posts?ig=&sort=               posts with insights + summary + best times
+GET /api/metrics/best-times?ig=                best weekday x 3-hour block (IST)
+GET /api/metrics/audience?ig=                  age, gender, city, country + saved history dates
+GET /api/metrics/growth?ig=&days=              follower curve from saved days, best/worst days
+GET /api/metrics/report?ig=&month=YYYY-MM      everything a monthly report needs
+"""
+import json, statistics as st, sys
+from datetime import date, datetime, timedelta, timezone
+from flask import Blueprint, g, jsonify, request
+import account
+from .common import row, rows, run
+
+bp = Blueprint('metrics', __name__)
+IST = timezone(timedelta(hours=5, minutes=30))
+DAY_METRICS = ['reach', 'views', 'accounts_engaged', 'total_interactions', 'likes', 'comments', 'shares', 'saves',
+               'profile_views', 'website_clicks']
+
+
+def acct(ws, ig):
+    return f'acct:{ws}:{ig}'
+
+
+def owned(ig):
+    """The ig_accounts row if this account belongs to the current workspace."""
+    return row("select ig_user_id, username, name, picture, status from ig_accounts where workspace_id = ? and ig_user_id = ?", (g.ws, ig))
+
+
+def pick():
+    """?ig= (id or username); defaults to the workspace's first connected account. Returns (account row, error)."""
+    want = (request.args.get('ig') or '').lstrip('@')
+    accts = rows("select ig_user_id, username, name, picture, status from ig_accounts where workspace_id = ? order by connected_at", (g.ws,))
+    if not accts:
+        return None, (jsonify(error='No Instagram account connected yet. Connect one in Settings.', code='no_account'), 404)
+    a = next((x for x in accts if want in (x['ig_user_id'], x['username'])), None) if want else accts[0]
+    if not a:
+        return None, (jsonify(error='That account is not connected to this workspace.'), 404)
+    if a['status'] != 'active':
+        return None, (jsonify(error=f"@{a['username']} needs to be connected again (access {a['status']}).", code='reconnect'), 409)
+    return a, None
+
+
+def pct(cur, prev):
+    return round((cur - prev) / prev, 4) if cur is not None and prev not in (None, 0) else None
+
+
+# ---------- endpoints ----------
+
+@bp.get('/api/metrics/accounts')
+def accounts():
+    out = []
+    for a in rows("select ig_user_id, username, name, picture, status, connected_at from ig_accounts where workspace_id = ? order by connected_at", (g.ws,)):
+        last = row('select date, followers, reach, views, follower_change from account_daily where workspace_id = ? and ig_user_id = ? '
+                   'order by date desc limit 1', (g.ws, a['ig_user_id']))
+        out.append({**a, 'latest': last})
+    return jsonify(out)
+
+
+@bp.get('/api/metrics/overview')
+def overview():
+    a, err = pick()
+    if err:
+        return err
+    days = int(request.args.get('days', 30)) if request.args.get('days') in ('7', '14', '30', '90') else 30
+    t = acct(g.ws, a['ig_user_id'])
+    prof = account.overview(a['ig_user_id'], t)
+    if 'error' in (prof.get('profile') or {}):
+        return jsonify(error=prof['profile']['error'].get('message', 'Meta error')), 502
+    cur = account.profile_insights(min(days, 30), a['ig_user_id'], t)  # Meta allows 30-day windows
+    prev = saved_totals(a['ig_user_id'], days, offset=days)
+    change = {k: pct(cur['totals'].get(k), prev.get(k)) for k in DAY_METRICS} if prev else {}
+    return {'account': a, 'profile': prof['profile'], 'days': days, 'insights': cur, 'previous': prev, 'change': change,
+            'history': series(a['ig_user_id'], days)}
+
+
+@bp.get('/api/metrics/posts')
+def posts():
+    a, err = pick()
+    if err:
+        return err
+    ps = account.posts(25, a['ig_user_id'], acct(g.ws, a['ig_user_id']))
+    save_posts(g.ws, a['ig_user_id'], ps)
+    key = request.args.get('sort')
+    if key in ('views', 'reach', 'likes', 'comments', 'shares', 'saves', 'interactions', 'engagement_on_reach'):
+        ps = sorted(ps, key=lambda p: -(p.get(key) or 0))
+    return {'account': a, 'posts': ps, 'summary': account.summary(ps), 'best_times': account.best_times(ps)}
+
+
+@bp.get('/api/metrics/best-times')
+def best_times():
+    a, err = pick()
+    if err:
+        return err
+    return account.best_times(account.posts(25, a['ig_user_id'], acct(g.ws, a['ig_user_id'])))
+
+
+@bp.get('/api/metrics/audience')
+def audience():
+    a, err = pick()
+    if err:
+        return err
+    data = account.audience(a['ig_user_id'], acct(g.ws, a['ig_user_id']))
+    hist = [r['date'] for r in rows('select date from audience_snapshots where workspace_id = ? and ig_user_id = ? order by date', (g.ws, a['ig_user_id']))]
+    note = None if any(data.values()) else 'Meta shows audience data only for accounts with 100+ followers.'
+    return {'account': a, 'audience': data, 'snapshots': hist, 'note': note}
+
+
+@bp.get('/api/metrics/growth')
+def growth():
+    a, err = pick()
+    if err:
+        return err
+    days = min(max(int(request.args.get('days', 90) or 90), 7), 730)
+    s = series(a['ig_user_id'], days)
+    ch = [d for d in s if d.get('follower_change') is not None]
+    return {'account': a, 'days': days, 'series': s,
+            'best_day': max(ch, key=lambda d: d['follower_change'], default=None),
+            'worst_day': min(ch, key=lambda d: d['follower_change'], default=None),
+            'net': (s[-1]['followers'] - s[0]['followers']) if len(s) > 1 and s[0]['followers'] is not None and s[-1]['followers'] is not None else None}
+
+
+@bp.get('/api/metrics/report')
+def report():
+    a, err = pick()
+    if err:
+        return err
+    m = request.args.get('month') or (datetime.now(IST).date().replace(day=1) - timedelta(days=1)).strftime('%Y-%m')
+    try:
+        start = datetime.strptime(m + '-01', '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify(error='month must be YYYY-MM'), 400
+    end = (start + timedelta(days=32)).replace(day=1)
+    pstart = (start - timedelta(days=1)).replace(day=1)
+    return {'account': a, 'month': m, **month_block(g.ws, a['ig_user_id'], start, end),
+            'previous': month_block(g.ws, a['ig_user_id'], pstart, start, posts_too=False),
+            'audience': (row('select data from audience_snapshots where workspace_id = ? and ig_user_id = ? and date < ? order by date desc limit 1',
+                             (g.ws, a['ig_user_id'], end)) or {}).get('data')}
+
+
+# ---------- history helpers ----------
+
+def series(ig, days):
+    since = datetime.now(IST).date() - timedelta(days=days)
+    return rows('select date, followers, follower_change, reach, views, accounts_engaged, total_interactions, profile_views, website_clicks '
+                'from account_daily where workspace_id = ? and ig_user_id = ? and date > ? order by date', (g.ws, ig, since))
+
+
+def saved_totals(ig, days, offset):
+    """Sum of saved daily numbers for the window that ends `offset` days ago (previous period). {} if not enough history."""
+    today = datetime.now(IST).date()
+    lo, hi = today - timedelta(days=offset + days), today - timedelta(days=offset)
+    rs = rows('select ' + ', '.join(DAY_METRICS) + ' from account_daily where workspace_id = ? and ig_user_id = ? and date > ? and date <= ?',
+              (g.ws, ig, lo, hi))
+    if len(rs) < days * 0.8:
+        return {}
+    return {k: sum(r[k] or 0 for r in rs) for k in DAY_METRICS}
+
+
+def month_block(ws, ig, start, end, posts_too=True):
+    ds = rows('select * from account_daily where workspace_id = ? and ig_user_id = ? and date >= ? and date < ? order by date', (ws, ig, start, end))
+    tot = {k: sum(d[k] or 0 for d in ds) for k in DAY_METRICS} if ds else {}
+    f = [d['followers'] for d in ds if d['followers'] is not None]
+    out = {'days_saved': len(ds), 'totals': tot, 'followers_start': f[0] if f else None, 'followers_end': f[-1] if f else None,
+           'followers_net': (f[-1] - f[0]) if len(f) > 1 else None,
+           'daily': [{'date': d['date'], 'followers': d['followers'], 'reach': d['reach'], 'views': d['views']} for d in ds]}
+    if posts_too:
+        ps = rows('select media_id, posted_at, product_type, media_type, caption, permalink, thumbnail, views, reach, likes, comments, shares, '
+                  'saved, total_interactions from media_insights where workspace_id = ? and ig_user_id = ? and posted_at >= ? and posted_at < ? '
+                  'order by total_interactions desc nulls last', (ws, ig, start, end))
+        er = [p['total_interactions'] / p['reach'] for p in ps if p['reach'] and p['total_interactions'] is not None]
+        out.update(posts=ps, posts_count=len(ps), top_posts=ps[:5], median_engagement_on_reach=round(st.median(er), 4) if er else None)
+    return out
+
+
+# ---------- jobs (called by modules/jobs.py) ----------
+
+def _insight_total(m, ig, t, since, until):
+    r = account._insight(m, ig, t, period='day', metric_type='total_value', since=since, until=until)
+    return ((r or {}).get('total_value') or {}).get('value')
+
+
+def snapshot_day(ws, ig, day=None):
+    """Save one IST day (default yesterday) for one account into account_daily."""
+    import engine
+    day = day or (datetime.now(IST).date() - timedelta(days=1))
+    t = acct(ws, ig)
+    since = int(datetime(day.year, day.month, day.day, tzinfo=IST).timestamp())
+    until = since + 86400
+    prof = engine.graph(ig, t, fields='followers_count,follows_count,media_count')
+    if 'error' in prof:
+        return False, prof['error'].get('message')
+    vals = {m: _insight_total(m, ig, t, since, until) for m in DAY_METRICS}
+    fc = account._insight('follower_count', ig, t, period='day', since=since, until=until)
+    change = sum(v.get('value') or 0 for v in (fc or {}).get('values', [])) if fc else None
+    run('insert into account_daily (workspace_id, ig_user_id, date, followers, follows, media_count, ' + ', '.join(DAY_METRICS) +
+        ', follower_change, raw) values (?, ?, ?, ?, ?, ?, ' + ', '.join('?' * len(DAY_METRICS)) + ', ?, ?) '
+        'on conflict (workspace_id, ig_user_id, date) do update set followers = excluded.followers, follows = excluded.follows, '
+        'media_count = excluded.media_count, ' + ', '.join(f'{m} = excluded.{m}' for m in DAY_METRICS) +
+        ', follower_change = excluded.follower_change, raw = excluded.raw, at = now()',
+        (ws, ig, day, prof.get('followers_count'), prof.get('follows_count'), prof.get('media_count'), *[vals[m] for m in DAY_METRICS],
+         change, json.dumps({'profile': prof, 'day': vals})))
+    return True, None
+
+
+def save_posts(ws, ig, ps):
+    for p in ps:
+        run('insert into media_insights (workspace_id, ig_user_id, media_id, posted_at, media_type, product_type, caption, permalink, thumbnail, '
+            'views, reach, likes, comments, shares, saved, total_interactions, avg_watch_ms, raw, updated_at) '
+            'values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()) on conflict (workspace_id, ig_user_id, media_id) do update set '
+            'views = excluded.views, reach = excluded.reach, likes = excluded.likes, comments = excluded.comments, shares = excluded.shares, '
+            'saved = excluded.saved, total_interactions = excluded.total_interactions, avg_watch_ms = excluded.avg_watch_ms, '
+            'thumbnail = excluded.thumbnail, caption = excluded.caption, raw = excluded.raw, updated_at = now()',
+            (ws, ig, p['id'], p['timestamp'], p['kind'], p['kind'], p['caption'], p['url'], p['thumb'], p['views'], p['reach'], p['likes'],
+             p['comments'], p['shares'], p['saves'], p['interactions'], int(p['watch_s'] * 1000) if p.get('watch_s') else None, json.dumps(p)))
+
+
+def refresh_posts(ws, ig):
+    ps = account.posts(25, ig, acct(ws, ig))
+    fresh = [p for p in ps if datetime.strptime(p['timestamp'], '%Y-%m-%dT%H:%M:%S%z') > datetime.now(timezone.utc) - timedelta(days=7)]
+    known = {r['media_id'] for r in rows('select media_id from media_insights where workspace_id = ? and ig_user_id = ?', (ws, ig))}
+    save_posts(ws, ig, [p for p in ps if p in fresh or p['id'] not in known])  # older posts are frozen once saved
+    return len(ps)
+
+
+def snapshot_audience(ws, ig):
+    data = account.audience(ig, acct(ws, ig))
+    if any(data.values()):
+        run('insert into audience_snapshots (workspace_id, ig_user_id, date, data) values (?, ?, ?, ?) '
+            'on conflict (workspace_id, ig_user_id, date) do update set data = excluded.data', (ws, ig, datetime.now(IST).date(), json.dumps(data)))
+    return bool(any(data.values()))
+
+
+if __name__ == '__main__':  # self-check, no network
+    assert pct(120, 100) == 0.2 and pct(5, 0) is None and pct(None, 3) is None
+    print('metrics self-check OK' if sys.argv[1:] == ['test'] else 'usage: python -m modules.metrics test')

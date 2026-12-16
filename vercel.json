@@ -11,6 +11,18 @@
       "destination": "/api/mcp"
     },
     {
+      "source": "/data-deletion",
+      "destination": "/api/app"
+    },
+    {
+      "source": "/terms",
+      "destination": "/api/app"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/api/app"
+    },
+    {
       "source": "/webhooks/:path*",
       "destination": "/api/app"
     },

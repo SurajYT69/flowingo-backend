@@ -204,9 +204,18 @@ def _pause(code):
 
 
 def graph(path, token_env=None, **params):
-    """token_env: name of the .env/Vercel variable holding a client's token; default is the system-user token."""
+    """token_env: name of the .env/Vercel variable holding a client's token; default is the system-user token.
+    'acct:<workspace>:<ig_user_id>' = a connected account's own token (modules/connections, Unified login)."""
     e = env()
-    token = params['access_token'] = e[token_env or 'IG_USER_TOKEN'].strip()
+    if token_env and token_env.startswith('acct:'):
+        from modules.connections import token_for  # lazy: modules imports engine
+        _, ws, ig = token_env.split(':', 2)
+        tok = token_for(int(ws), ig)
+        if not tok:
+            return {'error': {'message': 'This Instagram account is not connected (or its access expired). Connect it again.', 'code': 190}}
+        token = params['access_token'] = tok
+    else:
+        token = params['access_token'] = e[token_env or 'IG_USER_TOKEN'].strip()
     if e.get('IG_APP_SECRET', '').strip():  # appsecret_proof: a leaked token is useless without the secret (META_API.md §7)
         params['appsecret_proof'] = hmac.new(e['IG_APP_SECRET'].strip().encode(), token.encode(), hashlib.sha256).hexdigest()
     url = f"https://graph.facebook.com/{e.get('GRAPH_VERSION', 'v25.0').strip()}/{path}?{urllib.parse.urlencode(params)}"

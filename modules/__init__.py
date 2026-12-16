@@ -1,11 +1,12 @@
 """Flowingo modules: each one is a Flask blueprint in its own file. Add a module = add a file + list it here.
-Foundation: auth (login, workspaces, invites), connections (Instagram Login), webhooks (Meta events + data deletion).
+Foundation: auth (login, workspaces, invites), connections (Unified login), webhooks (Meta events + data deletion),
+legal (/privacy, /terms, /data-deletion), jobs (pg_cron -> /api/jobs/run). Modules: metrics.
 """
-from . import auth, connections, webhooks
+from . import auth, connections, jobs, legal, metrics, webhooks
 
-BLUEPRINTS = [auth.bp, connections.bp, webhooks.bp]
+BLUEPRINTS = [auth.bp, connections.bp, webhooks.bp, legal.bp, jobs.bp, metrics.bp]
 # Paths that work without a login: Meta calls these, or the browser lands on them from Instagram.
-PUBLIC = ('/api/public/', '/api/login', '/api/connect/instagram/callback', '/api/meta/', '/webhooks/')
+PUBLIC = ('/api/public/', '/api/login', '/api/jobs/run', '/api/connect/instagram/callback', '/api/meta/', '/webhooks/')
 MODULES = ['metrics', 'competitors', 'influencers', 'planner', 'automation']
 
 
