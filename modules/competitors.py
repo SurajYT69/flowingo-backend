@@ -63,6 +63,8 @@ def own_account(ig):
 def refresh_handle(u, max_age_h=STALE_H):
     """1 call (or cache) -> saved daily snapshot + posts. Returns (raw, metrics) or (error dict, None)."""
     import engine
+    if row('select 1 as x from blocked_creators where username = ?', (u,)):
+        return {'error': {'message': 'This account asked to be removed from Flowingo.'}}, None
     raw = engine.fetch(u, max_age_h)
     if 'error' in raw:
         return raw, None

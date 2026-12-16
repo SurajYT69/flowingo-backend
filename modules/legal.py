@@ -87,13 +87,14 @@ def creator_removal():
     return page('Creator removal', f"""
 <p>Flowingo helps brands and agencies find Instagram creators using public data from Business and Creator accounts, read through Meta's official
 Business Discovery API (profile details and recent public posts). If this is your account and you want it removed, enter your username below.</p>
-<p>We delete every copy we hold (profile, posts, numbers, history, notes and shortlist entries made by Flowingo users) right away, and block the
-account from future lookups in Flowingo. Questions: {contact()}.</p>
+<p>To make sure only the account owner can do this, we give you a short code to add to your Instagram bio for a minute. Once we see it,
+we delete every copy of the Instagram data we hold about the account (profile, posts, numbers, history) and block it from future lookups in
+Flowingo. Personal or private account, or no access to the bio? Email {contact()} and we will check another way.</p>
 <form method="post" action="/api/public/creator-removal">
 <label>Instagram username<input name="username" required maxlength="31" placeholder="yourhandle" style="{field}"></label>
 <label>Email (optional, for a confirmation)<input name="email" type="email" maxlength="200" style="{field}"></label>
 <label>Reason (optional)<textarea name="reason" maxlength="1000" rows="3" style="{field}"></textarea></label>
-<button type="submit" style="background:#14121F;color:#fff;border:0;border-radius:10px;padding:10px 18px;font:inherit;cursor:pointer">Remove my data</button>
+<button type="submit" style="background:#14121F;color:#fff;border:0;border-radius:10px;padding:10px 18px;font:inherit;cursor:pointer">Get my code</button>
 </form>""")
 
 

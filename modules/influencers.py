@@ -5,7 +5,8 @@ sees creators it looked up itself (inf_lookups). Nobody can browse or search cre
 Quota: INFLUENCER_LOOKUPS_MONTHLY (default 300) new lookups or refreshes per workspace per IST month; opening a
 creator already in the workspace is free. Retention (jobs, daily): lookups unused for 90 days are dropped, and creator
 data nobody keeps (lookup, shortlist, pipeline, campaign, client, competitor) is deleted. Creators can ask for removal
-at /creator-removal: data deleted everywhere and the handle blocked (3.d).
+at /creator-removal: after they prove ownership (one-time code in the bio, or owner approval) every copy of their Instagram data
+is deleted and the handle blocked (3.d); workspaces' own CRM notes stay.
 
 GET    /api/influencers/usage                        quota used / left this month
 GET    /api/influencers/creators?q=&sort=&limit=&list= search inside this workspace's creators (Hinglish parser)
@@ -22,8 +23,9 @@ POST   /api/influencers/campaigns/<id>/deliverables  {items: [{username, kind, d
 PUT|DELETE /api/influencers/deliverables/<id>        {status, url, due, fee, kind, notes}
 POST   /api/influencers/campaigns/<id>/match         find live posts for planned deliverables + refresh numbers now
 GET    /api/influencers/campaigns/<id>/report        views, engagements, CPV, CPE, CPM, EMV, missed deliverables
-GET    /api/influencers/removals                     owner: creator removal requests;  POST /blocked/<u>/unblock
-POST   /api/public/creator-removal                   public: {username, email, reason}
+GET    /api/influencers/removals                     owner: creator removal requests;  POST /removals/<id>/approve, /blocked/<u>/unblock
+POST   /api/public/creator-removal                   public: {username, email, reason} -> one-time code to put in the bio
+POST   /api/public/creator-removal/verify            public: {id, token} -> bio checked, then data removed
 """
 import json, re, statistics as st, sys
 from datetime import date, datetime, timedelta, timezone
@@ -675,47 +677,111 @@ def brief(u):
 # ---------- creator removal (public) + retention ----------
 
 DATA_TABLES = ('creators', 'history', 'ai_tags', 'niche_overrides', 'youtube', 'failures', 'fetch_cache')
+PUBLIC_DATA = DATA_TABLES + ('inf_lookups', 'competitor_daily', 'competitor_posts')  # Instagram data copies, shared or per workspace
+MAX_VERIFY_TRIES = 5
 
 
 def remove_creator(u, reason='creator request'):
-    """Delete every copy of a creator's data and block future lookups. Campaign deliverables stay (the brand's own
-    records) but lose their Instagram numbers."""
-    for t in DATA_TABLES:
+    """Delete every copy of the creator's Instagram data and block future lookups. Workspaces' own records (pipeline
+    contacts and notes, shortlist notes, competitor list entries, campaign deliverables) stay, without Instagram numbers."""
+    for t in PUBLIC_DATA:
         run(f'delete from {t} where username = ?', (u,))
-    for t in ('inf_lookups', 'inf_pipeline', 'list_items', 'pipeline', 'competitors', 'competitor_daily', 'competitor_posts'):
-        run(f'delete from {t} where username = ?', (u,))
-    run('delete from inf_list_items where username = ?', (u,))
     run('update inf_deliverables set likes = null, comments = null, views = null, media_id = null where username = ?', (u,))
     run('insert into blocked_creators (username, reason) values (?, ?) on conflict (username) do update set reason = excluded.reason, at = now()', (u, reason))
 
 
-@bp.post('/api/public/creator-removal')
-def removal_request():
-    form = request.form if request.form else (request.get_json(silent=True) or {})
-    u = clean(str(form.get('username') or ''))
-    email = str(form.get('email') or '').strip()[:200]
-    html_reply = bool(request.form)
-    if not re.fullmatch(r'[a-z0-9._]{1,30}', u or ''):
-        msg, code = 'Enter your Instagram username.', 400
-    elif (row("select count(*) as n from creator_removals where created_at > now() - interval '1 day'") or {}).get('n', 0) >= 100:
-        msg, code = 'Too many requests today. Please email us instead.', 429
-    else:
-        rid = row('insert into creator_removals (username, email, reason) values (?, ?, ?) returning id as x',
-                  (u, email, str(form.get('reason') or '')[:1000]))['x']
-        remove_creator(u)
-        run('update creator_removals set done_at = now() where id = ?', (rid,))
-        msg, code = f'Done. Data about @{u} was deleted from Flowingo and the account will not be looked up again. Reference: R{rid}.', 200
+def client_ip():
+    return (request.headers.get('X-Real-Ip') or request.headers.get('X-Forwarded-For', '').split(',')[0] or request.remote_addr or '').strip()[:64]
+
+
+def bio_has_code(u, code):
+    """Fresh Business Discovery read of the bio. -> (True/False, error or None)."""
+    import engine
+    raw = engine.fetch(u, 0)
+    if 'error' in raw:
+        return False, raw['error'].get('message')
+    return code.lower() in (raw.get('biography') or '').lower(), None
+
+
+def reply(msg, code, html_reply, extra=''):
     if html_reply:
         from .legal import page
-        return page('Creator removal', f'<p>{msg}</p>')[0], code, {'Content-Type': 'text/html; charset=utf-8'}
-    return ({'ok': code == 200, 'message': msg}, code)
+        import html as h
+        return page('Creator removal', f'<p>{h.escape(msg)}</p>{extra}')[0], code, {'Content-Type': 'text/html; charset=utf-8'}
+    return {'ok': code < 300, 'message': msg}, code
+
+
+@bp.post('/api/public/creator-removal')
+def removal_request():
+    """Step 1: create a request with a one-time code. Nothing is deleted until the code is seen in the account's bio
+    (or the Flowingo owner approves it, e.g. for personal accounts that Business Discovery cannot read)."""
+    import secrets
+    form = request.form if request.form else (request.get_json(silent=True) or {})
+    html_reply = bool(request.form)
+    u = clean(str(form.get('username') or ''))
+    ip = client_ip()
+    if not re.fullmatch(r'[a-z0-9._]{1,30}', u or ''):
+        return reply('Enter your Instagram username.', 400, html_reply)
+    if (row("select count(*) as n from creator_removals where ip = ? and created_at > now() - interval '1 day'", (ip,)) or {}).get('n', 0) >= 5:
+        return reply('Too many requests from this network today. Please email us instead.', 429, html_reply)
+    code, token = 'FLOWINGO-' + secrets.token_hex(3).upper(), secrets.token_urlsafe(18)
+    rid = row("insert into creator_removals (username, email, reason, code, token, ip, status) values (?, ?, ?, ?, ?, ?, 'pending') returning id as x",
+              (u, str(form.get('email') or '').strip()[:200], str(form.get('reason') or '')[:1000], code, token, ip))['x']
+    msg = (f'To prove @{u} is yours, add {code} anywhere in its Instagram bio, then press Verify (you can remove it afterwards). '
+           f'Reference: R{rid}. If the account is personal or private, email us with this reference instead.')
+    extra = (f'<form method="post" action="/api/public/creator-removal/verify"><input type="hidden" name="id" value="{rid}">'
+             f'<input type="hidden" name="token" value="{token}"><button type="submit" style="background:#14121F;color:#fff;border:0;'
+             'border-radius:10px;padding:10px 18px;font:inherit;cursor:pointer">Verify and remove</button></form>')
+    if html_reply:
+        return reply(msg, 202, True, extra)
+    return {'ok': True, 'message': msg, 'id': rid, 'token': token, 'code': code, 'verify': '/api/public/creator-removal/verify'}, 202
+
+
+@bp.post('/api/public/creator-removal/verify')
+def removal_verify():
+    """Step 2: check the bio for the code; if it is there, remove the data and block the handle."""
+    import hmac
+    form = request.form if request.form else (request.get_json(silent=True) or {})
+    html_reply = bool(request.form)
+    r = row('select * from creator_removals where id = ?', (int(form['id']),)) if str(form.get('id') or '').isdigit() else None
+    if not r or not r.get('token') or not hmac.compare_digest(str(form.get('token') or ''), r['token']):
+        return reply('Request not found.', 404, html_reply)
+    if r['status'] == 'done':
+        return reply(f"Already done: data about @{r['username']} was removed.", 200, html_reply)
+    if (r['attempts'] or 0) >= MAX_VERIFY_TRIES:
+        return reply(f"Too many checks for this request. Please email us with reference R{r['id']}.", 429, html_reply)
+    run('update creator_removals set attempts = attempts + 1 where id = ?', (r['id'],))
+    ok, err = bio_has_code(r['username'], r['code'])
+    if not ok:
+        why = (f"We could not read @{r['username']} ({err}). If it is a personal or private account, email us with reference R{r['id']}."
+               if err else f"{r['code']} is not in @{r['username']}'s bio yet. Add it, wait a minute, and press Verify again.")
+        extra = (f'<form method="post" action="/api/public/creator-removal/verify"><input type="hidden" name="id" value="{r["id"]}">'
+                 f'<input type="hidden" name="token" value="{r["token"]}"><button type="submit">Verify again</button></form>') if not err else ''
+        return reply(why, 409, html_reply, extra)
+    remove_creator(r['username'])
+    run("update creator_removals set status = 'done', done_at = now(), verified_by = 'bio code' where id = ?", (r['id'],))
+    return reply(f"Done. Instagram data about @{r['username']} was deleted from Flowingo and the account will not be looked up again. "
+                 f"You can take the code out of your bio now. Reference: R{r['id']}.", 200, html_reply)
+
+
+@bp.post(P + '/removals/<int:rid>/approve')
+def approve_removal(rid):
+    """Owner, after checking ownership another way (e.g. an email from the account's listed address)."""
+    if g.role != 'owner':
+        return jsonify(error='Owner only.'), 403
+    r = row("select * from creator_removals where id = ? and status <> 'done'", (rid,))
+    if not r:
+        return jsonify(error='not found or already done'), 404
+    remove_creator(r['username'])
+    run("update creator_removals set status = 'done', done_at = now(), verified_by = ? where id = ?", ((g.get('user') or {}).get('email') or 'owner', rid))
+    return {'ok': True, 'username': r['username']}
 
 
 @bp.get(P + '/removals')
 def removals():
     if g.role != 'owner':
         return jsonify(error='Owner only.'), 403
-    return {'requests': [plain(r) for r in rows('select * from creator_removals order by id desc limit 200')],
+    return {'requests': [plain({k: v for k, v in r.items() if k != 'token'}) for r in rows('select * from creator_removals order by id desc limit 200')],
             'blocked': [plain(r) for r in rows('select * from blocked_creators order by at desc limit 500')]}
 
 

@@ -5,7 +5,7 @@ SUPABASE_ANON_KEY are set; modules/ holds the blueprints (auth, connections, web
 """
 import json, os, re
 from pathlib import Path
-from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory
+from flask import Flask, abort, g, jsonify, redirect, request, send_file, send_from_directory
 import account, engine, images, modules, niche_ai, youtube
 from modules import auth
 
@@ -51,7 +51,15 @@ def gate():
         return None
     if not os.environ.get('VERCEL') and not auth.enabled():  # local without Supabase config: open (127.0.0.1 only)
         return None
-    return auth.gate()  # Supabase login, or the old DASHBOARD_KEY cookie until the new login page ships
+    stop = auth.gate()  # Supabase login, or the old DASHBOARD_KEY cookie until the new login page ships
+    if stop or request.blueprint or not p.startswith('/api/'):
+        return stop
+    # Older routes below use global tables: they belong to workspace 1 only, and viewers may only read.
+    if g.ws != 1:
+        return jsonify(error='This older screen belongs to the original workspace. Use the module screens instead.'), 403
+    if request.method not in ('GET', 'HEAD') and g.role not in ('owner', 'admin', 'member'):
+        return jsonify(error='Viewers can only read.'), 403
+    return None
 
 
 # ---------- API ----------
