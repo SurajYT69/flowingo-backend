@@ -8,3 +8,4 @@ alter table dm_log add column if not exists body jsonb;  -- message body, so stu
 alter table automations add column if not exists opener boolean not null default true;
 alter table automations add column if not exists opener_text text;
 alter table automations add column if not exists opener_button_text text;
+alter table automations add column if not exists profile_button_text text;  -- '' = no profile button on the follow gate

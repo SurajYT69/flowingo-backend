@@ -184,11 +184,12 @@ def send(ws, ig, rule, kind, target, recipient, uname, text, buttons=None):
     return st
 
 
-GATE_TEXT = 'Hey {username}! Yeh sirf followers ke liye hai 💜 Pehle follow karo, phir neeche button dabao 👇'
+GATE_TEXT = 'Bas ek step aur {username}! 🙌 Yeh sirf followers ke liye hai 💜 Profile pe jaake follow karo, phir "Follow kar liya" dabao 👇'
 NOT_FOLLOWING_TEXT = 'Abhi follow nahi dikha 🙈 Follow karke button dobara dabao 👇'
 FOLLOW_BUTTON = 'Follow kar liya ✅'  # Meta: button titles max 20 chars
 OPENER_TEXT = 'Hey {username}! 👋 Neeche button dabao, main abhi bhejta hoon 🤝'
 OPENER_BUTTON = 'Bhejo 👉'
+PROFILE_BUTTON = 'Profile dekho 👀'
 ASK_TEXT = 'Link bhejne ke liye apna email ya phone number yahan reply karo 👇'
 CONSENT_TEXT = 'Aapka email/phone sirf is offer ke liye use hoga. Delete karwana ho toh "delete" likho.'
 
@@ -207,8 +208,14 @@ def opener_button(rule):
     return [{'title': (rule.get('opener_button_text') or OPENER_BUTTON)[:20], 'payload': f"open:{rule['id']}"}]
 
 
-def gate_button(rule):
-    return [{'title': (rule.get('follow_button_text') or FOLLOW_BUTTON)[:20], 'payload': f"follow:{rule['id']}"}]
+def gate_button(rule, ws=None, ig=None):
+    """Follow gate buttons: [Profile dekho 👀 -> instagram profile] + [Follow kar liya ✅ -> re-check]."""
+    bs = []
+    label = rule.get('profile_button_text')
+    un = own_username(ws, ig) if ws and ig else None
+    if un and label != '':
+        bs.append({'title': (label or PROFILE_BUTTON)[:20], 'url': f'https://www.instagram.com/{un}/'})
+    return bs + [{'title': (rule.get('follow_button_text') or FOLLOW_BUTTON)[:20], 'payload': f"follow:{rule['id']}"}]
 
 
 def reward(rule, uname):
@@ -221,7 +228,7 @@ def reward(rule, uname):
 def first_message(ws, ig, rule, user_id, uname):
     """What the rule sends first. -> (text, buttons, conversation step to remember or None)"""
     if rule.get('follow_gate') and follows(ws, ig, user_id) is not True:
-        return fill(rule.get('follow_gate_text') or GATE_TEXT, uname), gate_button(rule), 'follow'
+        return fill(rule.get('follow_gate_text') or GATE_TEXT, uname), gate_button(rule, ws, ig), 'follow'
     return reward(rule, uname)
 
 
@@ -312,7 +319,7 @@ def follow_check(ws, ig, uid, mid, r):
         else:
             run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
         return f"follow verified: {s}"
-    s = send(ws, ig, r, 'dm', mid, uid, un, fill(r.get('not_following_text') or NOT_FOLLOWING_TEXT, un), gate_button(r))
+    s = send(ws, ig, r, 'dm', mid, uid, un, fill(r.get('not_following_text') or NOT_FOLLOWING_TEXT, un), gate_button(r, ws, ig))
     set_lead_state(ws, ig, uid, r['id'], 'follow')
     return f"not following yet: {s}"
 
@@ -528,7 +535,7 @@ def use_template(key):
 # ---------- endpoints ----------
 
 FIELDS = ('name', 'trigger', 'media_ids', 'keywords', 'match', 'dm_text', 'buttons', 'public_replies', 'follow_gate', 'follow_gate_text',
-          'follow_button_text', 'not_following_text', 'opener', 'opener_text', 'opener_button_text', 'ask_contact', 'ask_text', 'thanks_text', 'consent_text', 'enabled', 'template')
+          'follow_button_text', 'not_following_text', 'profile_button_text', 'opener', 'opener_text', 'opener_button_text', 'ask_contact', 'ask_text', 'thanks_text', 'consent_text', 'enabled', 'template')
 
 
 def clean(b, partial=False):
