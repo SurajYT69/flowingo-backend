@@ -11,6 +11,10 @@
       "destination": "/api/mcp"
     },
     {
+      "source": "/webhooks/:path*",
+      "destination": "/api/app"
+    },
+    {
       "source": "/img",
       "destination": "/api/app"
     },

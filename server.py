@@ -1,21 +1,21 @@
 """Flowingo web server (Flask): JSON API + /img + the built app (studio/out, else the old web/).
-Local:  python server.py  ->  http://127.0.0.1:8787 (127.0.0.1 only, no login).
-Vercel: api/app.py imports `app` and turns on the DASHBOARD_KEY login (lock()).
+Local:  python server.py  ->  http://127.0.0.1:8787 (127.0.0.1 only).
+Vercel: api/app.py imports `app`. Login (Google/Facebook via Supabase, invite-only) is on whenever SUPABASE_URL and
+SUPABASE_ANON_KEY are set; modules/ holds the blueprints (auth, connections, webhooks, and the product modules).
 """
-import hmac, json, os, re
+import json, os, re
 from pathlib import Path
 from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory
-import account, engine, images, niche_ai, youtube
+import account, engine, images, modules, niche_ai, youtube
+from modules import auth
 
 ROOT = Path(__file__).parent
 # New app (studio/, Next.js static export) when built; the old web/ app otherwise.
 WEB = ROOT / 'studio' / 'out' if (ROOT / 'studio' / 'out' / 'index.html').exists() else ROOT / 'web'
-COOKIE = 'fg_key'
 
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False      # keep engine's field order
 app.json.ensure_ascii = True    # same bytes as the old json.dumps
-app.config['LOCKED'] = False    # True on Vercel: every /api + /img call needs the DASHBOARD_KEY cookie
 
 
 def q():
@@ -35,32 +35,23 @@ def not_found():
     return jsonify(error='not found'), 404
 
 
-# ---------- login (Vercel only) ----------
+# ---------- login: Supabase Auth + invite-only (modules/auth.py) ----------
 
-def ok_key(got):
-    want = os.environ.get('DASHBOARD_KEY', '').strip()
-    return bool(want) and hmac.compare_digest((got or '').encode(), want.encode())
+modules.register(app)
 
 
 def lock():
-    """Require DASHBOARD_KEY. Open /api/login?key=... once; it sets a cookie. No key set = every request refused."""
-    app.config['LOCKED'] = True
-
-
-@app.get('/api/login')
-def login():
-    key = request.args.get('key', '')
-    if not ok_key(key):
-        return redirect('/login/')  # wrong key: back to the form
-    r = redirect('/')
-    r.set_cookie(COOKIE, key, max_age=31536000, httponly=True, secure=True, samesite='Lax')
-    return r
+    """Kept for api/app.py: login is required whenever Supabase is configured (SUPABASE_URL + SUPABASE_ANON_KEY)."""
 
 
 @app.before_request
 def gate():
-    if app.config['LOCKED'] and request.endpoint != 'login' and not ok_key(request.cookies.get(COOKIE)):
-        return jsonify(error='Login first: open /api/login?key=...'), 401
+    p = request.path
+    if not (p.startswith('/api/') or p == '/img') or p.startswith(modules.PUBLIC):
+        return None
+    if not os.environ.get('VERCEL') and not auth.enabled():  # local without Supabase config: open (127.0.0.1 only)
+        return None
+    return auth.gate()  # Supabase login, or the old DASHBOARD_KEY cookie until the new login page ships
 
 
 # ---------- API ----------

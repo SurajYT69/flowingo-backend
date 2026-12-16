@@ -12,6 +12,7 @@
 !/images.py
 !/niche_ai.py
 !/youtube.py
+!/modules
 !/config.json
 !/requirements.txt
 !/vercel.json
