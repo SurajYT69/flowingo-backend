@@ -27,7 +27,7 @@ export const ago = (d: string | null | undefined) => {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : days < 30 ? `${days} days ago` : `${Math.round(days / 30)} mo ago`;
 };
 
-export const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+export const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 export const shortDate = (d: string) =>
   new Date(d + (d.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short" });

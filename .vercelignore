@@ -3,6 +3,7 @@
 !/api
 !/public
 !/mcp_server.py
+!/server.py
 !/engine.py
 !/audit.py
 !/planner.py

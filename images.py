@@ -1,10 +1,10 @@
 """Local copies of Instagram images. Instagram's image links expire after about a day; a saved copy keeps working.
 Only Instagram/Facebook CDN hosts are fetched (no open proxy).
 """
-import hashlib, threading, urllib.parse, urllib.request
+import hashlib, os, threading, urllib.parse, urllib.request
 from pathlib import Path
 
-CACHE = Path(__file__).parent / 'cache'
+CACHE = Path('/tmp/flowingo-img') if os.environ.get('VERCEL') else Path(__file__).parent / 'cache'  # Vercel: only /tmp is writable
 ALLOWED = ('.cdninstagram.com', '.fbcdn.net')
 
 
