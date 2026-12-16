@@ -181,6 +181,102 @@ def t_audit_history(handle):
     return audit.history(handle)
 
 
+# ---------- workspace modules (planner, competitors): same code paths as the web API, acting as the workspace owner ----------
+def ws_call(method, path, body=None):
+    """Run a module endpoint in-process as owner of MCP_WORKSPACE (default 1). Returns its JSON (or CSV text)."""
+    from flask import g, request
+    import server
+    with server.app.test_request_context(path, method=method, json=body):
+        g.ws, g.role = int(engine.env().get('MCP_WORKSPACE') or 1), 'owner'
+        g.user = {'id': 'mcp', 'email': '', 'name': 'Claude (MCP)', 'avatar': ''}
+        resp = server.app.make_response(server.app.view_functions[request.url_rule.endpoint](**request.view_args))
+        data = resp.get_json(silent=True)
+        return data if data is not None else {'text': resp.get_data(as_text=True)}
+
+
+def qs(**kw):
+    from urllib.parse import urlencode
+    q = urlencode({k: v for k, v in kw.items() if v not in (None, '')})
+    return '?' + q if q else ''
+
+
+def t_plan_list(ig='', date_from='', date_to='', status=''):
+    return ws_call('GET', '/api/planner/items' + qs(ig=ig, **{'from': date_from, 'to': date_to}, status=status))
+
+
+def t_plan_item(item_id):
+    return ws_call('GET', f'/api/planner/items/{int(item_id)}')
+
+
+def t_plan_add(items, ig=''):
+    return ws_call('POST', '/api/planner/items', {'items': items if isinstance(items, list) else json.loads(items), 'ig': ig})
+
+
+def t_plan_update(item_id, fields):
+    return ws_call('PUT', f'/api/planner/items/{int(item_id)}', fields if isinstance(fields, dict) else json.loads(fields))
+
+
+def t_plan_status(item_id, status, note='', permalink=''):
+    return ws_call('POST', f'/api/planner/items/{int(item_id)}/status', {'status': status, 'note': note, 'permalink': permalink})
+
+
+def t_plan_comment(item_id, body):
+    return ws_call('POST', f'/api/planner/items/{int(item_id)}/comments', {'body': body})
+
+
+def t_plan_delete(item_id):
+    return ws_call('DELETE', f'/api/planner/items/{int(item_id)}')
+
+
+def t_plan_summary(ig='', month=''):
+    return ws_call('GET', '/api/planner/summary' + qs(ig=ig, month=month))
+
+
+def t_plan_ideas(ig='', date_from='', date_to='', count=8, about='', language='English', save=False):
+    return ws_call('POST', '/api/planner/ai/ideas', {'ig': ig, 'from': date_from, 'to': date_to, 'count': count, 'about': about,
+                                                       'language': language, 'save': bool(save)})
+
+
+def t_plan_write(item_id=None, topic='', format='reel', about='', language='English', tone='', emojis=False, apply=False):
+    return ws_call('POST', '/api/planner/ai/write', {'item_id': item_id, 'topic': topic, 'format': format, 'about': about, 'language': language,
+                                                       'tone': tone, 'emojis': bool(emojis), 'apply': bool(apply)})
+
+
+def t_plan_match(ig=''):
+    return ws_call('POST', '/api/planner/match' + qs(ig=ig))
+
+
+def t_comp_list():
+    return ws_call('GET', '/api/competitors')
+
+
+def t_comp_add(handles, ig='', notes=''):
+    return ws_call('POST', '/api/competitors', {'handles': handles, 'ig': ig, 'notes': notes})
+
+
+def t_comp_remove(username):
+    return ws_call('DELETE', f'/api/competitors/{username.lstrip("@")}')
+
+
+def t_comp_detail(username):
+    return ws_call('GET', f'/api/competitors/{username.lstrip("@")}')
+
+
+def t_comp_benchmark(ig=''):
+    return ws_call('GET', '/api/competitors/benchmark' + qs(ig=ig))
+
+
+def t_comp_collabs(days=30):
+    return ws_call('GET', '/api/competitors/collabs' + qs(days=days))
+
+
+def t_comp_alerts(unseen=True, mark_seen=False):
+    out = ws_call('GET', '/api/competitors/alerts' + qs(unseen=1 if unseen else ''))
+    if mark_seen and out.get('alerts'):
+        ws_call('POST', '/api/competitors/alerts/seen', {'ids': [a['id'] for a in out['alerts']]})
+    return out
+
+
 S = lambda props, req=(): {'type': 'object', 'properties': props, 'required': list(req)}
 STR = lambda d: {'type': 'string', 'description': d}
 TOOLS = {
@@ -251,6 +347,46 @@ TOOLS = {
                      S({'handle': STR('Client handle'), 'month': STR('YYYY-MM, default this month')}, ['handle'])),
     'clear_content_plan': (planner.clear_plan, 'Delete calendar items for a client between two dates (inclusive).',
                            S({'handle': STR('Client handle'), 'date_from': STR('YYYY-MM-DD'), 'date_to': STR('YYYY-MM-DD, default = date_from')}, ['handle', 'date_from'])),
+    # ----- Planner (connected accounts, per workspace; never posts) -----
+    'plan_list': (t_plan_list, 'Planner calendar for connected accounts: items between two dates (default this month) with status, late flag and counts per status. '
+                  'Statuses: idea, draft, in_review, changes, approved, posted, skipped.',
+                  S({'ig': STR('Connected account username or id, e.g. monoshiri.ai'), 'date_from': STR('YYYY-MM-DD'), 'date_to': STR('YYYY-MM-DD'), 'status': STR('Comma-separated statuses, optional')})),
+    'plan_item': (t_plan_item, 'One planner item with its full comment and status history.', S({'item_id': {'type': 'integer'}}, ['item_id'])),
+    'plan_add': (t_plan_add, 'Add planner items (max 100). Each: {date YYYY-MM-DD, format reel|carousel|photo|story, title, pillar, occasion, hook, caption, '
+                 'hashtags (max 5), cta, brief (shot list), notes, time_ist HH:MM, status idea|draft|in_review|approved}. Save only after the user approves the plan.',
+                 S({'items': {'type': 'array', 'items': {'type': 'object'}}, 'ig': STR('Connected account username or id, e.g. monoshiri.ai')}, ['items'])),
+    'plan_update': (t_plan_update, 'Edit a planner item. fields = any of date, time_ist, format, title, pillar, occasion, hook, caption, hashtags, cta, brief, notes, assignee, ig.',
+                    S({'item_id': {'type': 'integer'}, 'fields': {'type': 'object'}}, ['item_id', 'fields'])),
+    'plan_set_status': (t_plan_status, 'Move a planner item: idea, draft, in_review, changes (note required: what to change), approved, posted (optional permalink), skipped. '
+                        'Approve only when the user says so.',
+                        S({'item_id': {'type': 'integer'}, 'status': STR('New status'), 'note': STR('Reason / feedback'), 'permalink': STR('Instagram link, for posted')}, ['item_id', 'status'])),
+    'plan_comment': (t_plan_comment, 'Add a comment to a planner item.', S({'item_id': {'type': 'integer'}, 'body': STR('Comment')}, ['item_id', 'body'])),
+    'plan_delete': (t_plan_delete, 'Delete a planner item (prefer status skipped to keep history).', S({'item_id': {'type': 'integer'}}, ['item_id'])),
+    'plan_summary': (t_plan_summary, 'Planned vs posted for a month: planned, posted, missed, upcoming, adherence %, items waiting for approval, missed items, '
+                     'weekly chart rows, engagement on reach of planned vs unplanned posts.',
+                     S({'ig': STR('Connected account username or id, e.g. monoshiri.ai'), 'month': STR('YYYY-MM, default this month')})),
+    'plan_ideas': (t_plan_ideas, 'Gemini post ideas for a connected account and date window (max 45 days), using what works on the account. '
+                   'Prefer your own web research for festivals and trends, then save with plan_add; save=true stores Gemini ideas directly as status idea.',
+                   S({'ig': STR('Connected account username or id, e.g. monoshiri.ai'), 'date_from': STR('YYYY-MM-DD'), 'date_to': STR('YYYY-MM-DD'), 'count': {'type': 'integer', 'default': 8},
+                      'about': STR('What the brand does, offers, audience'), 'language': STR('English, Hinglish or Hindi'), 'save': {'type': 'boolean', 'default': False}})),
+    'plan_write': (t_plan_write, 'Gemini draft for a planner item or topic: 3 hooks, caption, hashtags (max 5), CTA, shot list. apply=true fills only empty fields of the item.',
+                   S({'item_id': {'type': 'integer'}, 'topic': STR('If no item_id'), 'format': STR('reel, carousel, photo or story'), 'about': STR('Brand brief'),
+                      'language': STR('English, Hinglish or Hindi'), 'tone': STR(''), 'emojis': {'type': 'boolean', 'default': False}, 'apply': {'type': 'boolean', 'default': False}})),
+    'plan_match': (t_plan_match, 'Mark planner items posted now by matching them to live posts saved by the metrics job (same format, within 1 day). Runs hourly anyway.',
+                   S({'ig': STR('Connected account username or id, e.g. monoshiri.ai')})),
+    # ----- Competitors (tracked per workspace; public data) -----
+    'competitors_list': (t_comp_list, "The workspace's tracked competitors: followers, change over 7/30 days, engagement, reel views, posts per week, unseen alerts.", S({})),
+    'competitors_add': (t_comp_add, 'Track competitors (Business/Creator accounts; 1 API call per new handle; limit per workspace). ig = own connected account they compete with.',
+                        S({'handles': STR('Handles separated by spaces or commas'), 'ig': STR('Own connected account, optional'), 'notes': STR('')}, ['handles'])),
+    'competitors_remove': (t_comp_remove, 'Stop tracking a competitor.', S({'username': STR('Handle')}, ['username'])),
+    'competitor_detail': (t_comp_detail, 'One tracked competitor: follower series since tracking began, format mix with engagement and views, posting days/times (IST), '
+                          'top posts, brands/creators they tag, recent alerts.', S({'username': STR('Handle')}, ['username'])),
+    'competitors_benchmark': (t_comp_benchmark, 'Own connected account vs tracked competitors vs Indian benchmarks (engagement by tier/brand, posts per week, reel share), '
+                              'with own rank per metric and chart rows.', S({'ig': STR('Own connected account, optional')})),
+    'competitor_collabs': (t_comp_collabs, 'Brands and creators the tracked competitors tag (likely collabs/partners), sponsored counts, which competitors, examples.',
+                           S({'days': {'type': 'integer', 'default': 30}})),
+    'competitor_alerts': (t_comp_alerts, 'Competitor alerts: posts taking off (engagement 2.5x or reel views 3x their usual), follower spikes, new collabs/sponsored posts.',
+                          S({'unseen': {'type': 'boolean', 'default': True}, 'mark_seen': {'type': 'boolean', 'default': False}})),
     'api_usage': (engine.api_usage, "How much of Meta's API limit is used (Business Discovery hourly, client insights daily), whether calls are paused "
                   "and until when, and how many accounts are cached. Check it before big jobs (many audits/compares); cached accounts cost no calls.", S({})),
     'youtube': (t_youtube, "A creator's linked YouTube channel stats; pass channel to link one. Needs YOUTUBE_API_KEY.", S({'username': STR('Instagram handle'), 'channel': STR('YouTube @handle or channel id, optional')}, ['username'])),
@@ -263,8 +399,9 @@ For an audit or "full insights" request:
 2. Research it yourself: run every item in research_tasks with web search, plus anything the findings raise. Cite links. Benchmarks in benchmark_sources are a baseline; prefer fresher sources you find.
 3. Write the report as a Claude Doc (or an artifact if Docs is unavailable), following report_outline. Draw interactive charts from charts[].rows (one chart per decision, finding in the title).
 4. Profile & SEO: write 2-3 options for name field (within 30 chars) and bio (within 150 chars) using the keywords and your research. When the user picks one, save it with plan_profile_change; the next audit checks if it is live.
-5. Content calendar: run winning_formula (also inside audit_account), research festivals/trends/sales for the dates, then write the plan (date, format, topic, hook, caption, max 5 hashtags, CTA) as a Claude Doc table; after the user approves, save it with save_content_plan. Later, content_plan shows what was posted vs missed and how planned posts performed.
-6. Say what the data can't show (stories, highlights, category, contact buttons; carousels have no views) instead of guessing. Level 1 = public data; level 2 = private insights after the client grants access (how_to_connect)."""
+5. Content calendar. For a CONNECTED account (Flowingo workspace) use the planner tools: plan_list / plan_summary to see what exists, research festivals and trends, write the plan, and after the user approves save it with plan_add (status draft, or approved if they said so); plan_write drafts captions. For any other client handle: run winning_formula (also inside audit_account), research festivals/trends/sales for the dates, then write the plan (date, format, topic, hook, caption, max 5 hashtags, CTA) as a Claude Doc table; after the user approves, save it with save_content_plan. Later, content_plan shows what was posted vs missed and how planned posts performed.
+6. Competitors of a connected account: competitors_benchmark, competitor_detail, competitor_collabs and competitor_alerts read saved data (refreshed every 12 h), so they cost no API calls; competitors_add costs 1 call per new handle.
+7. Say what the data can't show (stories, highlights, category, contact buttons; carousels have no views) instead of guessing. Level 1 = public data; level 2 = private insights after the client grants access (how_to_connect)."""
 
 PROMPTS = {'client_audit': ('Full Instagram audit report for a client, with live research and charts in a Claude Doc.',
                             [{'name': 'handle', 'description': 'Instagram handle', 'required': True},
