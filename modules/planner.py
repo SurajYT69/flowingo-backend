@@ -487,7 +487,7 @@ def create_review_link():
                'item_ids': item_ids, 'exp': exp}
     tok = sign_review(payload)
     base = (request.host_url or '').rstrip('/')
-    return {'token': tok, 'url': f'{base}/api/public/review/{tok}',
+    return {'token': tok, 'url': f'{base}/review/?t={tok}',
             'expires_at': datetime.fromtimestamp(exp, tz=timezone.utc).isoformat()}
 
 
@@ -518,7 +518,7 @@ def public_review(token):
     ids = [i['id'] for i in items]
     comments = {}
     if ids:
-        for c in rows('select item_id, author_name, kind, body, at from plan_comments where workspace_id = ? and item_id = any(?) order by id',
+        for c in rows("select item_id, author_name, kind, body, created_at as at from plan_comments where workspace_id = ? and item_id = any(?) and left(author, 7) = 'client:' order by id",
                       (p['ws'], ids)):
             comments.setdefault(c['item_id'], []).append(c)
     return {'expires_at': datetime.fromtimestamp(p['exp'], tz=timezone.utc).isoformat(),

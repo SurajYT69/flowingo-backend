@@ -120,9 +120,19 @@ export const usePlan = (from: string, to: string, ig?: string) =>
 export const usePlanSummary = (month: string, ig?: string) =>
   useQuery({ queryKey: ["plan-summary", month, ig], queryFn: () => call<PlanSummary>("/api/planner/summary" + q({ month, ig })), staleTime: 60_000 });
 
+export interface PlanComment { id: number; author: string; author_name: string; kind: "comment" | "status"; body: string; created_at: string }
+export interface Festival { date: string; name: string; kind: string; angle: string }
+export const usePlanItem = (id?: number) =>
+  useQuery({ queryKey: ["plan-item", id], queryFn: () => call<PlanItem & { comments: PlanComment[] }>(`/api/planner/items/${id}`), enabled: !!id, staleTime: 15_000 });
+export const useFestivals = () =>
+  useQuery({ queryKey: ["festivals"], queryFn: () => call<{ festivals: Festival[] }>("/api/planner/festivals"), staleTime: 86_400_000, select: (d) => d.festivals });
+/** [DM:<rule id>] markers in a caption arm that DM rule when the post goes live. Hidden in the editor, kept on save. */
+export const DM_MARK = /\s*\[DM:(\d+)\]/g;
+export const dmCodes = (cap: string) => [...(cap || "").matchAll(DM_MARK)].map((x) => Number(x[1]));
+export const stripDm = (cap: string) => (cap || "").replace(DM_MARK, "").trimEnd();
 export function usePlanMutations() {
   const qc = useQueryClient();
-  const done = (msg?: string) => () => { qc.invalidateQueries({ queryKey: ["plan"] }); qc.invalidateQueries({ queryKey: ["plan-summary"] }); if (msg) toast(msg); };
+  const done = (msg?: string) => () => { qc.invalidateQueries({ queryKey: ["plan"] }); qc.invalidateQueries({ queryKey: ["plan-summary"] }); qc.invalidateQueries({ queryKey: ["plan-item"] }); if (msg) toast(msg); };
   const fail = (e: Error) => toast(e.message);
   return {
     create: useMutation({ mutationFn: (b: Partial<PlanItem> & { ig?: string }) => call<PlanItem>("/api/planner/items", { method: "POST", body: b }), onSuccess: done("Added to the plan"), onError: fail }),
@@ -130,6 +140,10 @@ export function usePlanMutations() {
     status: useMutation({ mutationFn: ({ id, status, note }: { id: number; status: PlanStatus; note?: string }) => call<PlanItem>(`/api/planner/items/${id}/status`, { method: "POST", body: { status, note } }), onSuccess: done(), onError: fail }),
     remove: useMutation({ mutationFn: (id: number) => call(`/api/planner/items/${id}`, { method: "DELETE" }), onSuccess: done("Deleted"), onError: fail }),
     write: useMutation({ mutationFn: (b: { item_id?: number; topic?: string; format?: string; ig?: string; language?: string; apply?: boolean }) => call<{ draft: { hooks: string[]; caption: string; hashtags: string; cta: string; brief: string } }>("/api/planner/ai/write", { method: "POST", body: b }), onSuccess: done("Draft written"), onError: fail }),
+    comment: useMutation({ mutationFn: ({ id, body }: { id: number; body: string }) => call(`/api/planner/items/${id}/comments`, { method: "POST", body: { body } }), onSuccess: done(), onError: fail }),
+    armDm: useMutation({ mutationFn: ({ id, rule_id }: { id: number; rule_id: number }) => call<{ rule_name: string; caption: string }>(`/api/planner/items/${id}/arm-dm`, { method: "POST", body: { rule_id } }), onSuccess: done("DM rule linked. It turns on when this post goes live."), onError: fail }),
+    reviewLink: useMutation({ mutationFn: (b: { ig?: string; from?: string; to?: string; days?: number; item_ids?: number[] }) => call<{ url: string; expires_at: string }>("/api/planner/review-link", { method: "POST", body: b }), onError: fail }),
+    match: useMutation({ mutationFn: (ig?: string) => call<{ matched: Record<string, unknown> }>("/api/planner/match" + q({ ig }), { method: "POST" }), onSuccess: done("Checked your live posts"), onError: fail }),
     ideas: useMutation({ mutationFn: (b: { ig?: string; from?: string; to?: string; count?: number; about?: string; save?: boolean }) => call<{ ideas: unknown[]; saved?: unknown[] }>("/api/planner/ai/ideas", { method: "POST", body: b }), onSuccess: done("Ideas added"), onError: fail }),
   };
 }

@@ -11,7 +11,7 @@ export async function call<T>(path: string, opts: { method?: string; body?: unkn
   });
   let data: unknown = null;
   try { data = await res.json(); } catch { /* empty body */ }
-  if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/login")) {
+  if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/login") && !location.pathname.startsWith("/review")) {
     location.href = "/login/"; // hosted dashboard: no key cookie on this device yet
   }
   if (!res.ok) {
