@@ -27,7 +27,12 @@ export interface PlanSummary { month: string; planned: number; posted: number; m
 export interface Competitor { username: string; name?: string; picture?: string; followers?: number | null; followers_7d?: number | null; followers_30d?: number | null; er_median_pct?: number | null; views_median?: number | null; posts_per_week?: number | null; unseen_alerts: number; date?: string }
 export interface Alert { id: number; kind: string; subject: string; title: string; body: string; created_at: string; seen_at: string | null; data?: { url?: string } }
 export interface Benchmark { rows: { username: string; own: boolean; followers: number; er_median_pct: number | null; views_median: number | null; posts_per_week: number | null }[]; benchmark: { er_pct: number; er_basis: string; posts_per_week: number[] }; own_rank: Record<string, string> }
-export interface Rule { id: number; ig_user_id: string; name: string; trigger: string; keywords: string[]; enabled: boolean; dm_text: string; follow_gate: boolean; ask_contact: boolean; buttons: { title: string; url: string }[] | string; created_at: string }
+export interface Rule {
+  id: number; ig_user_id: string; name: string; trigger: string; keywords: string[]; match?: "word" | "partial"; enabled: boolean; dm_text: string;
+  follow_gate: boolean; follow_gate_text?: string | null; ask_contact: boolean; ask_text?: string | null; opener?: boolean; opener_text?: string | null;
+  public_replies?: string[] | null; buttons: { title: string; url: string }[] | string; created_at: string; warnings?: string[];
+}
+export interface RuleTest { matches: boolean; note?: string; would_send?: string; follow_gate?: boolean; public_reply_options?: string[] | null; sends_left_this_hour?: number }
 export interface Template { key: string; title: string; about: string; needs: string[] }
 export interface HealthError { code: number; subcode: number | null; count: number; last_at: string; category: string; reason: string; fix: string; resolved?: boolean }
 export interface HealthCheck { token_active: boolean; has_messages_scope: boolean | null; has_comments_scope: boolean | null; connected_tools_ok: boolean; routing_ok: boolean; warnings: string[] }
@@ -102,7 +107,9 @@ export function useAccount() {
 }
 
 export const useOverview = (ig?: string, days = 30) =>
-  useQuery({ queryKey: ["overview", ig, days], queryFn: () => call<Overview>("/api/metrics/overview" + q({ ig, days })), enabled: !!ig, staleTime: 300_000, retry: false });
+  useQuery({ queryKey: ["overview", ig, days], queryFn: () => call<Overview>("/api/metrics/overview" + q({ ig, days })), enabled: !!ig, staleTime: 300_000, retry: false,
+    // Keep showing the last range while a new one loads, so switching 30 -> 7 days doesn't flash "no data".
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === ig ? prev : undefined) });
 export const usePosts = (ig?: string, sort?: string) =>
   useQuery({ queryKey: ["posts", ig, sort], queryFn: () => call<Posts>("/api/metrics/posts" + q({ ig, sort })), enabled: !!ig, staleTime: 300_000, retry: false });
 export const useAudience = (ig?: string) =>
@@ -167,13 +174,30 @@ export function useRuleMutations() {
     toggle: useMutation({ mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => call(`/api/automation/rules/${id}`, { method: "PUT", body: { enabled } }), onSuccess: done(), onError: (e) => toast(e.message) }),
     remove: useMutation({ mutationFn: (id: number) => call(`/api/automation/rules/${id}`, { method: "DELETE" }), onSuccess: done("Rule deleted"), onError: (e) => toast(e.message) }),
     fromTemplate: useMutation({ mutationFn: ({ key, ...b }: { key: string; ig?: string; vars: Record<string, string>; keywords?: string[] }) => call(`/api/automation/templates/${key}`, { method: "POST", body: b }), onSuccess: done("Rule created and live"), onError: (e) => toast(e.message) }),
+    save: useMutation({ mutationFn: ({ id, ...b }: Partial<Rule> & { id: number }) => call<Rule>(`/api/automation/rules/${id}`, { method: "PUT", body: b }),
+      onSuccess: (r) => { done()(); toast(r.warnings?.length ? `Saved. ${r.warnings[0]}` : "Rule saved"); }, onError: (e) => toast(e.message) }),
+    test: useMutation({ mutationFn: ({ id, text }: { id: number; text: string }) => call<RuleTest>(`/api/automation/rules/${id}/test`, { method: "POST", body: { text } }), onError: (e) => toast(e.message) }),
     rewind: useMutation({ mutationFn: ({ id, dry_run }: { id: number; dry_run: boolean }) => call<RewindPreview>(`/api/automation/rules/${id}/rewind`, { method: "POST", body: { dry_run } }), onError: (e) => toast(e.message) }),
   };
 }
 
 export const useInfluencerUsage = () => useQuery({ queryKey: ["inf-usage"], queryFn: () => call<{ used: number; limit: number; left: number; creators: number; month: string }>("/api/influencers/usage"), staleTime: 60_000, retry: false });
 export const useConnections = () => useQuery({ queryKey: ["connections"], queryFn: () => call<{ accounts: (IgAccount & { account_type?: string; scopes?: string })[]; ready: boolean }>("/api/connections"), staleTime: 60_000 });
-export const useMembers = () => useQuery({ queryKey: ["members"], queryFn: () => call<{ members: Member[]; invites: { email: string; role: string; created_at: string }[]; role: string }>("/api/members"), staleTime: 60_000, retry: false });
+export const useMembers = () => useQuery({ queryKey: ["members"], queryFn: () => call<{ members: Member[]; invites: { email: string; role: string; created_at: string }[]; role: string; me: string }>("/api/members"), staleTime: 60_000, retry: false });
+export interface McpToken { client_id: string; client_name: string | null; user_id: string; role: string; scope: string; kind: string; created_at: string; expires_at: string }
+export const useMcpTokens = () => useQuery({ queryKey: ["mcp-tokens"], queryFn: () => call<McpToken[]>("/api/mcp/tokens"), staleTime: 60_000, retry: false });
+export function useTeamMutations() {
+  const qc = useQueryClient();
+  const done = (key: string, m: string) => () => { qc.invalidateQueries({ queryKey: [key] }); toast(m); };
+  const fail = (e: Error) => toast(e.message);
+  return {
+    role: useMutation({ mutationFn: ({ uid, role }: { uid: string; role: string }) => call(`/api/members/${uid}`, { method: "PUT", body: { role } }), onSuccess: done("members", "Role changed"), onError: fail }),
+    remove: useMutation({ mutationFn: (uid: string) => call(`/api/members/${uid}`, { method: "DELETE" }), onSuccess: done("members", "Removed from the workspace"), onError: fail }),
+    cancel: useMutation({ mutationFn: (email: string) => call(`/api/invites/${encodeURIComponent(email)}`, { method: "DELETE" }), onSuccess: done("members", "Invite cancelled"), onError: fail }),
+    disconnect: useMutation({ mutationFn: (ig: string) => call(`/api/connections/${ig}`, { method: "DELETE" }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["connections"] }); qc.invalidateQueries({ queryKey: ["ig-accounts"] }); toast("Account disconnected"); }, onError: fail }),
+    revoke: useMutation({ mutationFn: (cid: string) => call(`/api/mcp/tokens/${encodeURIComponent(cid)}`, { method: "DELETE" }), onSuccess: done("mcp-tokens", "Access removed"), onError: fail }),
+  };
+}
 export function useInvite() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (b: { email: string; role: string }) => call("/api/invites", { method: "POST", body: b }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["members"] }); toast("Invite saved. They can sign in with Google now."); }, onError: (e) => toast(e.message) });

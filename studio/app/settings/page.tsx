@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Camera, CheckCircle2, Copy, Gauge, Link2, Mail, Plug, Shield, Users } from "lucide-react";
+import { AlertTriangle, Bot, Camera, CheckCircle2, Copy, Gauge, Link2, Mail, Plug, Shield, Trash2, Users, X } from "lucide-react";
+import { confirmAsk } from "@/components/app/ask";
 import { call } from "@/lib/api";
-import { useConnections, useInfluencerUsage, useInvite, useMe, useMembers } from "@/lib/v2";
+import { useConnections, useInfluencerUsage, useInvite, useMcpTokens, useMe, useMembers, useTeamMutations } from "@/lib/v2";
 import { IgAvatar } from "@/components/shell/account-bar";
 import { btn, Card, field } from "@/components/ui/kit";
 import { toast } from "@/components/ui/toast";
@@ -10,7 +11,14 @@ import { cn } from "@/lib/utils";
 
 export default function Settings() {
   const me = useMe(), cons = useConnections(), members = useMembers(), usage = useInfluencerUsage();
-  const invite = useInvite();
+  const invite = useInvite(), team = useTeamMutations(), mcp = useMcpTokens();
+  const myRole = me.data?.workspace?.role || members.data?.role;
+  const canAdmin = myRole === "owner" || myRole === "admin";
+  const clients = Object.values((mcp.data || []).reduce<Record<string, { id: string; name: string; since: string }>>((acc, t) => {
+    acc[t.client_id] ??= { id: t.client_id, name: t.client_name || "MCP client", since: t.created_at };
+    if (t.created_at < acc[t.client_id].since) acc[t.client_id].since = t.created_at;
+    return acc;
+  }, {}));
   const [email, setEmail] = useState(""), [role, setRole] = useState("member");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,8 +31,9 @@ export default function Settings() {
 
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    if (q.get("connected")) setNote({ ok: true, text: `Connected @${q.get("connected")!.split(",").join(", @")}` });
-    else if (q.get("error")) setNote({ ok: false, text: q.get("error")! });
+    const show = (n: { ok: boolean; text: string }) => setTimeout(() => setNote(n));
+    if (q.get("connected")) show({ ok: true, text: `Connected @${q.get("connected")!.split(",").join(", @")}` });
+    else if (q.get("error")) show({ ok: false, text: q.get("error")! });
   }, []);
 
   const connect = async () => {
@@ -71,7 +80,10 @@ export default function Settings() {
               <li key={a.ig_user_id} className="flex items-center gap-3 px-5 py-3.5">
                 <IgAvatar src={a.picture} name={a.username} className="size-9" />
                 <div className="min-w-0 flex-1"><div className="font-medium text-ink">@{a.username}</div><div className="text-[12px] text-muted-foreground">{a.account_type || "Unified"} · connected {a.connected_at ? new Date(a.connected_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : ""}</div></div>
-                <span className={cn("rounded-full px-2.5 py-1 text-[11.5px] font-medium", a.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700")}>{a.status === "active" ? "Active" : "Reconnect"}</span>
+                {a.status === "active"
+                  ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11.5px] font-medium text-emerald-700">Active</span>
+                  : <button type="button" onClick={connect} className="rounded-full bg-rose-50 px-2.5 py-1 text-[11.5px] font-medium text-rose-700 hover:bg-rose-100">Reconnect</button>}
+                {canAdmin && <button type="button" className={btn.icon} aria-label={`Disconnect @${a.username}`} onClick={async () => { if (await confirmAsk({ title: `Disconnect @${a.username}?`, body: "Its DM rules stop, and daily metrics stop saving. Saved history is kept. You can connect it again with Meta.", confirm: "Disconnect" })) team.disconnect.mutate(a.ig_user_id); }}><X /></button>}
               </li>
             ))}
             {cons.isLoading && <li className="px-5 py-8 text-center text-[13px] text-muted-foreground">Loading accounts…</li>}
@@ -93,7 +105,7 @@ export default function Settings() {
               </div>
             ) : <p className="text-[13px] text-muted-foreground">Loading…</p>}
             <div className="rounded-xl border border-line bg-background p-3.5 text-[12.5px] leading-relaxed text-ink-2">
-              <b>DMs:</b> 500/hr per account (Meta limit 750/hr private replies). <b>Competitors:</b> 10 per workspace. <b>AI drafts:</b> 60/day. <b>MCP:</b> 106 OAuth 2.1 tools live.
+              <b>DMs:</b> up to 500 an hour per account (Meta allows 750). <b>Competitors:</b> 10 per workspace. <b>AI writing:</b> 60 drafts a day. <b>Claude connector:</b> use Flowingo from Claude, see below.
             </div>
             <div className="flex flex-wrap gap-3 text-[12.5px]">
               <a href="/ai-privacy" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-ink hover:underline"><Shield className="size-3.5" />AI & LLM Notice</a>
@@ -131,12 +143,27 @@ export default function Settings() {
           {payout && (
             <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg border border-line bg-background p-3 text-[12px] tnum">
               <div><div className="text-muted-foreground">TDS</div><div className="font-semibold">−₹{payout.tds_deducted_inr.toLocaleString("en-IN")}</div></div>
-              <div><div className="text-muted-foreground">GST</div><div className="font-semibold">+₹{payout.gst_amount_inr.toLocaleString("en-IN")}</div></div>
+              <div><div className="text-muted-foreground">GST</div><div className="font-semibold">{payout.gst_amount_inr ? `+₹${payout.gst_amount_inr.toLocaleString("en-IN")}` : "Not added"}</div></div>
               <div><div className="text-muted-foreground">Net payable</div><div className="font-semibold text-brand-ink">₹{payout.net_payable_inr.toLocaleString("en-IN")}</div></div>
             </div>
           )}
         </Card>
       </div>
+
+      {canAdmin && (
+        <Card title="Claude connector (MCP)" aside="Apps that can use this workspace" pad={false}>
+          <ul className="divide-y divide-line">
+            {clients.map((c) => (
+              <li key={c.id} className="flex items-center gap-3 px-5 py-3">
+                <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-brand"><Bot className="size-4" /></span>
+                <div className="min-w-0 flex-1"><div className="truncate text-[13.5px] font-medium">{c.name}</div><div className="text-[12px] text-muted-foreground">Signed in {new Date(c.since).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</div></div>
+                <button type="button" className={btn.ghost} onClick={async () => { if (await confirmAsk({ title: `Remove access for ${c.name}?`, body: "It will need to sign in again to use Flowingo.", confirm: "Remove access" })) team.revoke.mutate(c.id); }}>Remove access</button>
+              </li>
+            ))}
+            {!clients.length && <li className="px-5 py-6 text-[13px] text-muted-foreground">{mcp.isLoading ? "Loading…" : "No apps connected. In Claude, add a custom connector with this site's /mcp address and sign in."}</li>}
+          </ul>
+        </Card>
+      )}
 
       <Card title="Team" aside={members.data ? `${members.data.members.length} member${members.data.members.length === 1 ? "" : "s"}` : ""} pad={false}>
         <ul className="divide-y divide-line">
@@ -144,7 +171,14 @@ export default function Settings() {
             <li key={x.user_id} className="flex items-center gap-3 px-5 py-3">
               {x.avatar ? <img src={x.avatar} alt="" className="size-8 rounded-full" /> : <span className="grid size-8 place-items-center rounded-full bg-surface-2 text-[12px] font-medium">{(x.name || x.email).slice(0, 1)}</span>}
               <div className="min-w-0 flex-1"><div className="truncate text-[13.5px] font-medium">{x.name || x.email}</div><div className="truncate text-[12px] text-muted-foreground">{x.email}</div></div>
-              <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[11.5px] font-medium capitalize text-ink-2">{x.role}</span>
+              {myRole === "owner" && x.role !== "owner" && x.user_id !== members.data?.me ? (
+                <>
+                  <select className={cn(field, "h-8 w-28 text-[12px]")} value={x.role} aria-label={`Role of ${x.email}`} onChange={(e) => team.role.mutate({ uid: x.user_id, role: e.target.value })}>
+                    <option value="admin">Admin</option><option value="member">Member</option><option value="viewer">Viewer</option>
+                  </select>
+                  <button type="button" className={btn.icon} aria-label={`Remove ${x.email}`} onClick={async () => { if (await confirmAsk({ title: `Remove ${x.name || x.email}?`, body: "They lose access to this workspace right away. Their past work stays.", confirm: "Remove" })) team.remove.mutate(x.user_id); }}><Trash2 /></button>
+                </>
+              ) : <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[11.5px] font-medium capitalize text-ink-2">{x.role}</span>}
             </li>
           ))}
           {(members.data?.invites || []).map((x) => (
@@ -152,6 +186,7 @@ export default function Settings() {
               <span className="grid size-8 place-items-center rounded-full border border-dashed border-line-strong"><Mail className="size-3.5" /></span>
               <div className="flex-1 text-[13px]">{x.email} <span className="text-[12px]">· invited</span></div>
               <span className="rounded-full border border-line px-2.5 py-1 text-[11.5px] capitalize">{x.role}</span>
+              {canAdmin && <button type="button" className={btn.icon} aria-label={`Cancel invite for ${x.email}`} onClick={() => team.cancel.mutate(x.email)}><X /></button>}
             </li>
           ))}
           {members.isError && <li className="px-5 py-6 text-[13px] text-muted-foreground"><Users className="mb-2 size-5 text-faint" />Sign in with Google to manage the team.</li>}

@@ -183,11 +183,28 @@ def cancel_invite(email):
     return {'ok': True}
 
 
+@bp.put('/api/members/<uid>')
+def change_role(uid):
+    if (stop := need('owner')):
+        return stop
+    role = (request.get_json(silent=True) or {}).get('role')
+    if role not in ('admin', 'member', 'viewer'):
+        return jsonify(error='Role must be admin, member or viewer.'), 400
+    if uid == g.user['id']:
+        return jsonify(error="You can't change your own role."), 400
+    if row("select 1 as x from members where workspace_id = ? and user_id = ? and role = 'owner'", (g.ws, uid)):
+        return jsonify(error="The owner's role can't be changed here."), 400
+    run('update members set role = ? where workspace_id = ? and user_id = ?', (role, g.ws, uid))
+    return {'ok': True, 'role': role}
+
+
 @bp.delete('/api/members/<uid>')
 def remove_member(uid):
     if (stop := need('owner')):
         return stop
     if uid == g.user['id']:
         return jsonify(error="You can't remove yourself."), 400
+    if row("select 1 as x from members where workspace_id = ? and user_id = ? and role = 'owner'", (g.ws, uid)):
+        return jsonify(error="The owner can't be removed."), 400
     run('delete from members where workspace_id = ? and user_id = ?', (g.ws, uid))
     return {'ok': True}

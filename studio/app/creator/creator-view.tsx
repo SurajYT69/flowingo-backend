@@ -234,7 +234,7 @@ function YouTubeCard({ c, onLinked }: { c: Creator; onLinked: () => void }) {
           <input className={cn(field, "h-9")} value={h} onChange={(e) => setH(e.target.value)} placeholder="@channelname" aria-label="YouTube handle" />
           <button className={btn.secondary} disabled={link.isPending}>Link</button>
         </form>
-      ) : <p className="text-[13px] text-muted-foreground">Add a free YOUTUBE_API_KEY to .env to see this creator&apos;s YouTube numbers.</p>}
+      ) : <p className="text-[13px] text-muted-foreground">YouTube numbers are not switched on for this workspace yet.</p>}
     </Card>
   );
 }

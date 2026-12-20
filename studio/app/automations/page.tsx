@@ -3,11 +3,12 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, Briefcase, CheckCircle2, Download, History, MessageCircle, ShieldAlert, ShieldCheck, Trash2, UserCheck, X, Zap } from "lucide-react";
 import { AccountBar, SampleBadge } from "@/components/shell/account-bar";
-import { useAccount, useDemo, useDmLog, useHealth, useLeads, useRuleMutations, useRules, useRulesStats, useTemplates, dmsSent, type CollabTriageResult, type ModerationResult, type RewindPreview, type Template } from "@/lib/v2";
+import { useAccount, useDemo, useDmLog, useHealth, useLeads, useRuleMutations, useRules, useRulesStats, useTemplates, dmsSent, type CollabTriageResult, type ModerationResult, type RewindPreview, type Rule, type Template } from "@/lib/v2";
 import { demoHealth, demoLeads, demoLog } from "@/lib/demo";
 import { call } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
 import { confirmAsk } from "@/components/app/ask";
+import { RuleEditor } from "@/components/app/rule-editor";
 import { btn, Card, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +25,7 @@ export default function Automations() {
   const m = useRuleMutations();
   const [pick, setPick] = useState<Template | null>(null);
   const [rewind, setRewind] = useState<RewindPreview | null>(null);
+  const [edit, setEdit] = useState<Rule | null>(null);
   const [modText, setModText] = useState("");
   const [modStrict, setModStrict] = useState("usual");
   const [modRes, setModRes] = useState<ModerationResult | null>(null);
@@ -59,7 +61,7 @@ export default function Automations() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[32px] font-semibold leading-[38px] text-ink">Automations</h1>
-          <p className="mt-1.5 flex items-center gap-2 text-[14px] text-muted-foreground">Comment-to-DM, keyword replies, Story triggers, Comment Shield, and Collab triage via Meta's official API.{demo && <SampleBadge />}</p>
+          <p className="mt-1.5 flex items-center gap-2 text-[14px] text-muted-foreground">Comment-to-DM, keyword replies, Story triggers, Comment Shield, and Collab triage via Meta&apos;s official API.{demo && <SampleBadge />}</p>
         </div>
         <AccountBar />
       </header>
@@ -138,7 +140,7 @@ export default function Automations() {
       )}
 
       {/* Templates */}
-      <section>
+      <section id="templates" className="scroll-mt-6">
         <h2 className="mb-3 font-display text-[20px] font-semibold text-ink">Start from a template</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {(tpl.data || []).map((t, i) => (
@@ -162,7 +164,7 @@ export default function Automations() {
                 <li key={r.id} className="flex items-center gap-3 px-5 py-3.5">
                   <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", r.enabled ? "bg-brand-soft text-brand" : "bg-surface-2 text-faint")}><MessageCircle className="size-4" /></span>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13.5px] font-medium text-ink">{r.name}</div>
+                    <button type="button" onClick={() => setEdit(r)} className="block max-w-full truncate text-left text-[13.5px] font-medium text-ink hover:text-brand-ink hover:underline">{r.name}</button>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
                       <span>{TRIGGER[r.trigger] || r.trigger}</span>
                       {(r.keywords || []).slice(0, 4).map((k) => <span key={k} className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-ink-2">{k}</span>)}
@@ -185,6 +187,7 @@ export default function Automations() {
                     className={cn("relative h-6 w-10 shrink-0 rounded-full transition-colors", r.enabled ? "bg-brand" : "bg-black/15")}>
                     <motion.span layout className={cn("absolute top-0.5 size-5 rounded-full bg-white shadow", r.enabled ? "right-0.5" : "left-0.5")} />
                   </button>
+                  <button type="button" className={cn(btn.ghost, btn.sm, "text-[12px]")} onClick={() => setEdit(r)}>Edit</button>
                   <button type="button" className={btn.icon} aria-label={`Delete ${r.name}`} onClick={async () => { if (await confirmAsk({ title: `Delete "${r.name}"?`, body: r.enabled ? "This rule is live. People who comment or DM after this get no reply. To stop it for now, switch it off instead." : "The rule and its settings are removed. Sent messages stay in the log." })) m.remove.mutate(r.id); }}><Trash2 /></button>
                 </li>
               );
@@ -248,9 +251,10 @@ export default function Automations() {
 
       <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
         <ShieldCheck className="size-4 text-brand" />
-        Flowingo writes only to people who commented or messaged first, up to {hl?.hourly_cap || 500} DMs an hour (under Meta's 750/hr private-reply limit), and pauses immediately on code 368.
+        Flowingo writes only to people who commented or messaged first, up to {hl?.hourly_cap || 500} DMs an hour (under Meta&apos;s 750/hr private-reply limit), and pauses immediately on code 368.
       </p>
 
+      <AnimatePresence>{edit && <RuleEditor key={edit.id} rule={edit} onClose={() => setEdit(null)} />}</AnimatePresence>
       <AnimatePresence>{pick && <TemplateDialog t={pick} ig={account?.ig_user_id} onClose={() => setPick(null)} create={m.fromTemplate} />}</AnimatePresence>
       <AnimatePresence>{rewind && <RewindDialog preview={rewind} onClose={() => setRewind(null)} onRun={() => m.rewind.mutate({ id: rewind.rule_id, dry_run: false }, { onSuccess: (r) => { toast(`Queued ${r.queued_now} missed comments`); setRewind(null); } })} running={m.rewind.isPending} />}</AnimatePresence>
     </div>

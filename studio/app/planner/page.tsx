@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CalendarDays, ChevronLeft, ChevronRight, Columns3, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { AccountBar, SampleBadge } from "@/components/shell/account-bar";
@@ -28,6 +28,12 @@ export default function Planner() {
   const m = usePlanMutations();
   const [open, setOpen] = useState<PlanItem | "new" | null>(null);
   const items = demo ? demoPlan() : plan.data?.items || [];
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).get("new")) return;
+    history.replaceState(null, "", "/planner/");
+    const t = setTimeout(() => setOpen("new")); // after the first paint (Ctrl+K "Plan a new post")
+    return () => clearTimeout(t);
+  }, []);
 
   return (
     <div>

@@ -38,5 +38,5 @@ export function Empty({ title, children, action }: { title: string; children?: R
 }
 
 export function ErrorNote({ error }: { error: unknown }) {
-  return <Empty title="Could not load this">{error instanceof Error ? error.message : "Is python server.py running?"}</Empty>;
+  return <Empty title="Could not load this">{error instanceof Error ? error.message : "Check your connection and try again."}</Empty>;
 }

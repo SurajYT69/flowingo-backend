@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
-import { Flag, ListChecks } from "lucide-react";
+import { CalendarPlus, Flag, ListChecks, MessageCirclePlus, Plug, Swords, UserPlus } from "lucide-react";
 import { NAV } from "./nav";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Avatar } from "@/components/ui/avatar";
@@ -15,6 +15,13 @@ export const setPalette = (v: boolean) => { open = v; subs.forEach((f) => f()); 
 const sub = (f: () => void) => (subs.add(f), () => subs.delete(f));
 
 const pages = NAV.flatMap((g) => g.items);
+const ACTIONS = [
+  { label: "Plan a new post", href: "/planner/?new=1", icon: CalendarPlus, words: "add create schedule" },
+  { label: "New DM rule from a template", href: "/automations/#templates", icon: MessageCirclePlus, words: "automation comment reply" },
+  { label: "Track a competitor", href: "/competitors/", icon: Swords, words: "add rival" },
+  { label: "Add creators by handle", href: "/add/", icon: UserPlus, words: "import sheet csv" },
+  { label: "Connect an Instagram account", href: "/settings/", icon: Plug, words: "meta login account" },
+];
 
 export function CommandPalette() {
   const isOpen = useSyncExternalStore(sub, () => open, () => false);
@@ -33,6 +40,9 @@ export function CommandPalette() {
       <CommandInput placeholder="Creator, list, campaign or page…" />
       <CommandList className="max-h-[380px] p-1">
         <CommandEmpty>Nothing found.</CommandEmpty>
+        <CommandGroup heading="Actions">
+          {ACTIONS.map((a) => <CommandItem key={a.href} value={"action " + a.label + " " + a.words} onSelect={() => go(a.href)} className="h-9 rounded-md"><a.icon className="size-4" />{a.label}</CommandItem>)}
+        </CommandGroup>
         <CommandGroup heading="Pages">
           {pages.map((p) => <CommandItem key={p.href} value={"page " + p.label} onSelect={() => go(p.href)} className="h-9 rounded-md"><p.icon className="size-4" />{p.label}</CommandItem>)}
         </CommandGroup>

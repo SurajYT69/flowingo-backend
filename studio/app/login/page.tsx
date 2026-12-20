@@ -20,7 +20,8 @@ export default function Login() {
       location.replace("/");
       return;
     }
-    if (h.get("error_description")) setMsg(h.get("error_description")!.replace(/\+/g, " "));
+    const err = h.get("error_description");
+    if (err) setTimeout(() => setMsg(err.replace(/\+/g, " ")));
     fetch("/api/public/config").then((r) => r.json()).then(setCfg).catch(() => setCfg(null));
   }, []);
 

@@ -1,4 +1,5 @@
 "use client";
+import { confirmAsk } from "@/components/app/ask";
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -39,17 +40,23 @@ export default function PipelinePage() {
       <PageHeader title="Pipeline" sub="Track outreach from shortlist to payment. Drag a card to move it. Email and WhatsApp open with a ready message." />
       {p.isError ? <ErrorNote error={p.error} /> : !p.data ? <Skeleton className="h-[420px] rounded-xl" /> : (
         <LayoutGroup>
+          <div className="mb-3 flex flex-wrap gap-1.5 text-[12.5px]">
+            {p.data.stages.map((s) => { const n = p.data.items.filter((i) => i.stage === s).length; return (
+              <button key={s} type="button" onClick={() => document.getElementById("stage-" + s)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" })}
+                className={cn("rounded-full border px-3 py-1", n ? "border-brand/30 bg-brand-soft text-brand-ink" : "border-line bg-white text-muted-foreground")}>{cap(s)} <b className="font-medium tnum">{n}</b></button>
+            ); })}
+          </div>
           <div className="-mx-5 flex gap-3 overflow-x-auto px-5 pb-4 md:-mx-10 md:px-10">
             {p.data.stages.map((s) => {
               const cards = p.data.items.filter((i) => i.stage === s);
               return (
-                <section key={s} aria-label={cap(s)}
+                <section key={s} id={"stage-" + s} aria-label={cap(s)}
                   onDragOver={(e) => { e.preventDefault(); setOver(s); }} onDragLeave={() => setOver((o) => (o === s ? null : o))}
                   onDrop={(e) => { e.preventDefault(); setOver(null); const u = e.dataTransfer.getData("text/plain"); if (u) move.mutate({ u, stage: s }); }}
                   className={cn("flex w-[248px] shrink-0 flex-col rounded-xl bg-black/[.03] p-2 transition-colors duration-150", over === s && "bg-black/[.06] ring-1 ring-ink/15")}>
                   <h2 className="flex h-8 items-center justify-between px-2 text-[12.5px] font-medium text-ink-2">{cap(s)}<span className="font-mono text-[11px] text-muted-foreground tnum">{cards.length}</span></h2>
                   <ul className="flex min-h-16 flex-col gap-2">
-                    {cards.map((i) => <Card key={i.username} i={i} stages={p.data.stages} onMove={(stage) => move.mutate({ u: i.username, stage })} onRemove={() => remove.mutate(i.username)} />)}
+                    {cards.map((i) => <Card key={i.username} i={i} stages={p.data.stages} onMove={(stage) => move.mutate({ u: i.username, stage })} onRemove={async () => { if (await confirmAsk({ title: `Remove @${i.username} from the pipeline?`, body: "Their stage and notes here are removed. They stay in Discover and your shortlists.", confirm: "Remove" })) remove.mutate(i.username); }} />)}
                     {!cards.length && <li className="grid h-16 place-items-center rounded-lg border border-dashed border-line-strong text-[12px] text-faint">Nobody here</li>}
                   </ul>
                 </section>

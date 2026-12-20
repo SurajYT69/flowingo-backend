@@ -101,9 +101,9 @@ export default function Add() {
 
         <aside className="card-surface space-y-3 p-5 text-[13px] leading-5 text-ink-2">
           <p><span className="font-medium text-ink">Business and Creator accounts only.</span> Personal and private accounts return “Invalid user id”.</p>
-          <p>One creator costs one API call. Keep batches to 30; the app allows about 200 calls an hour.</p>
+          <p>Each new creator uses one lookup from your monthly allowance. Paste up to 30 at a time.</p>
           <p>Engagement uses the median of posts older than 48 hours, so one viral reel does not inflate it.</p>
-          <p>Refresh everyone daily with <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[12px]">python engine.py refresh</code> to build follower growth history.</p>
+          <p>Numbers refresh on their own, so follower growth builds up over time.</p>
         </aside>
       </div>
     </>
