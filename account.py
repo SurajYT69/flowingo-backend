@@ -123,7 +123,7 @@ def summary(ps):
 
 
 def best_times(ps=None):
-    """Median interactions by weekday and 3-hour block in IST, from your own posts. Needs ~10 posts to mean anything."""
+    """Median interactions by weekday and 3-hour block in IST, from your own posts. Needs at least 8 posts."""
     ps = posts() if ps is None else ps
     slots = {}
     for p in ps:
@@ -131,13 +131,17 @@ def best_times(ps=None):
         slots.setdefault((t.weekday(), t.hour // 3), []).append(p.get('interactions') if p.get('interactions') is not None else (p.get('likes') or 0) + (p.get('comments') or 0))
     ranked = sorted(({'weekday': w, 'block': b, 'posts': len(v), 'median_engagement': st.median(v)} for (w, b), v in slots.items()),
                     key=lambda s: -s['median_engagement'])
-    return {'posts_analysed': len(ps), 'enough': len(ps) >= 10, 'slots': ranked[:6]}
+    n = len(ps)
+    return {'posts_analysed': n, 'posts_used': n, 'enough': n >= 8, 'slots': ranked[:6]}
 
 
 if __name__ == '__main__':
     mk = lambda ts, n: {'timestamp': ts, 'interactions': n}
     bt = best_times([mk('2026-11-02T13:00:00+0000', 100), mk('2026-11-09T13:30:00+0000', 120), mk('2026-11-03T04:00:00+0000', 10)])
-    assert bt['slots'][0]['weekday'] == 0 and bt['slots'][0]['block'] == 6 and not bt['enough'], bt  # Mon 18:30-19:00 IST
+    assert bt['slots'][0]['weekday'] == 0 and bt['slots'][0]['block'] == 6 and not bt['enough'] and bt['posts_used'] == 3, bt  # Mon 18:30-19:00 IST
+    bt7 = best_times([mk(f'2026-11-0{i+1}T13:00:00+0000', 10) for i in range(7)])
+    bt8 = best_times([mk(f'2026-11-0{i+1}T13:00:00+0000', 10) for i in range(8)])
+    assert not bt7['enough'] and bt7['posts_used'] == 7 and bt8['enough'] and bt8['posts_used'] == 8
     s = summary([{'id': 'a', 'reach': 100, 'views': 200, 'interactions': 10, 'engagement_on_reach': 0.1, 'watch_s': 5},
                  {'id': 'b', 'reach': 60, 'views': 60, 'interactions': 20, 'engagement_on_reach': 0.4, 'watch_s': None},
                  {'id': 'c', 'reach': 0, 'views': 0, 'interactions': 0, 'engagement_on_reach': None, 'watch_s': None}])

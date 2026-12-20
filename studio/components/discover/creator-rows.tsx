@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { motion } from "motion/react";
 import { ArrowDown, ArrowUp, ChevronRight, X } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Avatar } from "@/components/ui/avatar";
@@ -16,7 +15,7 @@ const GRID = "grid grid-cols-[28px_minmax(0,1fr)_88px] md:grid-cols-[28px_minmax
 
 const cols: { key: SortKey; label: string }[] = [
   { key: "followers", label: "Followers" },
-  { key: "er_median", label: "Engagement" },
+  { key: "er_median", label: "Eng. on followers" },
   { key: "views_median", label: "Reel views" },
   { key: "cost", label: "Cost / reel" },
 ];
@@ -58,16 +57,15 @@ export function CreatorRows({ rows, loading, sort, dir, onSort, selected, onSele
         </div>
       ) : (
         <ul>
-          {rows.map((r, i) => {
+          {rows.map((r) => {
             const weak = r.followers < MIN_RELIABLE;
             const on = !!selected?.has(r.username);
             return (
-              <motion.li key={r.username} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.28, delay: Math.min(i, 12) * 0.018, ease: [0.22, 1, 0.36, 1] }}
-                className={cn("group relative border-b border-line last:border-0", on ? "bg-black/[.025]" : "hover:bg-black/[.018]")}>
+              <li key={r.username}
+                className={cn("group relative border-b border-line last:border-0", on ? "bg-soft/70" : "hover:bg-soft/40")}>
                 <div className={cn(GRID, "h-[64px] px-4")}>
                   {onSelect ? <Checkbox aria-label={`Select ${r.username}`} checked={on} onCheckedChange={(c) => onSelect(r.username, !!c)} className="relative z-[1]" />
-                    : onRemove ? <button type="button" onClick={() => onRemove(r.username)} aria-label={`Remove ${r.username} from this list`} className="relative z-[1] -ml-1.5 grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-black/5 hover:text-bad"><X className="size-3.5" /></button> : <span />}
+                    : onRemove ? <button type="button" onClick={() => onRemove(r.username)} aria-label={`Remove ${r.username} from this list`} className="relative z-[1] -ml-1.5 grid size-7 place-items-center rounded-md text-faint transition-colors hover:bg-soft hover:text-bad"><X className="size-3.5" /></button> : <span />}
                   <Link href={`/creator/?u=${encodeURIComponent(r.username)}`} className="flex min-w-0 items-center gap-3 outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring">
                     <Avatar src={img(r.picture)} name={r.name || r.username} size={36} className="transition-transform duration-200 group-hover:scale-[1.04]" />
                     <span className="min-w-0">
@@ -85,7 +83,7 @@ export function CreatorRows({ rows, loading, sort, dir, onSort, selected, onSele
                     <ChevronRight className="-mr-1 size-4 text-faint opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-x-0.5 group-hover:opacity-100" aria-hidden />
                   </span>
                 </div>
-              </motion.li>
+              </li>
             );
           })}
         </ul>

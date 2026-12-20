@@ -4,6 +4,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "./api";
+import type { AttentionResponse } from "./types";
 import { toast } from "@/components/ui/toast";
 
 /* ---------- types (only what the screens read) ---------- */
@@ -12,21 +13,22 @@ export interface IgAccount { ig_user_id: string; username: string; name?: string
 export interface Totals { views?: number | null; reach?: number | null; accounts_engaged?: number | null; total_interactions?: number | null; likes?: number | null; comments?: number | null; shares?: number | null; saves?: number | null; profile_views?: number | null; website_clicks?: number | null }
 export interface Overview {
   account: IgAccount; days: number;
-  profile: { followers_count?: number; follows_count?: number; media_count?: number; username?: string; name?: string; profile_picture_url?: string; biography?: string };
+  profile: { followers_count?: number; followers_prev?: number | null; follows_count?: number; media_count?: number; username?: string; name?: string; profile_picture_url?: string; biography?: string };
   insights: { totals: Totals; reach_daily: { date: string; value: number }[]; new_followers_daily: { date: string; value: number }[]; views_by_format: { key: string; value: number }[]; views_by_audience: { key: string; value: number }[] };
+  previous?: Totals | null;
   change: Partial<Record<keyof Totals, number | null>>;
 }
 export interface Post { id: string; url: string; thumb: string | null; kind: string; date: string; caption: string; views: number | null; reach: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; interactions: number | null; engagement_on_reach: number | null }
 export interface Slot { weekday: number; block: number; posts: number; median_engagement: number }
-export interface Posts { posts: Post[]; summary: { posts: number; median_views: number | null; median_reach: number | null; median_engagement_on_reach: number | null }; best_times: { enough: boolean; slots: Slot[] } }
+export interface Posts { posts: Post[]; range_days?: number | null; total_posts_all_time?: number; summary: { posts: number; median_views: number | null; median_reach: number | null; median_engagement_on_reach: number | null }; best_times: { posts_analysed?: number; posts_used?: number; enough: boolean; slots: Slot[] } }
 export interface Audience { audience: Record<"age" | "gender" | "city" | "country", { key: string; value: number }[]>; note: string | null }
 export type PlanStatus = "idea" | "draft" | "in_review" | "changes" | "approved" | "posted" | "skipped";
 export interface PlanItem { id: number; ig_user_id: string | null; username?: string; date: string; time_ist: string; format: string; status: PlanStatus; title: string; pillar: string; occasion: string; hook: string; caption: string; hashtags: string; cta: string; brief: string; notes: string; assignee: string; permalink: string | null; late?: boolean }
 export interface PlanList { from: string; to: string; items: PlanItem[]; counts: Record<PlanStatus, number>; late: number }
 export interface PlanSummary { month: string; planned: number; posted: number; missed: number; upcoming: number; adherence_pct: number | null; chart: { rows: { week: string; planned: number; posted: number; missed: number }[] }; engagement_on_reach_planned?: number | null; engagement_on_reach_unplanned?: number | null }
-export interface Competitor { username: string; name?: string; picture?: string; followers?: number | null; followers_7d?: number | null; followers_30d?: number | null; er_median_pct?: number | null; views_median?: number | null; posts_per_week?: number | null; unseen_alerts: number; date?: string }
+export interface Competitor { username: string; name?: string; picture?: string; followers?: number | null; followers_7d?: number | null; followers_30d?: number | null; er_median_pct?: number | null; views_median?: number | null; posts_per_week?: number | null; last_post_days_ago?: number | null; unseen_alerts: number; date?: string }
 export interface Alert { id: number; kind: string; subject: string; title: string; body: string; created_at: string; seen_at: string | null; data?: { url?: string } }
-export interface Benchmark { rows: { username: string; own: boolean; followers: number; er_median_pct: number | null; views_median: number | null; posts_per_week: number | null }[]; benchmark: { er_pct: number; er_basis: string; posts_per_week: number[] }; own_rank: Record<string, string> }
+export interface Benchmark { rows: { username: string; own: boolean; followers: number; er_median_pct: number | null; views_median: number | null; posts_per_week: number | null; last_post_days_ago?: number | null }[]; benchmark: { er_pct: number; er_basis: string; posts_per_week: number[] }; own_rank: Record<string, string> }
 export interface Rule {
   id: number; ig_user_id: string; name: string; trigger: string; keywords: string[]; match?: "word" | "partial"; enabled: boolean; dm_text: string;
   follow_gate: boolean; follow_gate_text?: string | null; ask_contact: boolean; ask_text?: string | null; opener?: boolean; opener_text?: string | null;
@@ -43,7 +45,17 @@ export interface Health {
   health?: { score: number; band: "healthy" | "watch" | "at_risk"; breakdown: Record<string, number> };
   errors?: HealthError[]; checks?: HealthCheck;
 }
-export interface RuleStats { rule_id: number; sent: number; queued: number; failed: number; private_replies: number; dms: number; public_replies: number; leads: number }
+export interface RuleStats { rule_id: number; sent: number; queued: number; failed: number; private_replies: number; dms: number; public_replies: number; messages: number; leads: number }
+export interface RulesStatsSummary {
+  days: number | null;
+  messages: number;
+  public_replies: number;
+  leads: number;
+  removed_rules: { messages: number; public_replies: number; leads: number };
+  total_messages: number;
+  total_public_replies: number;
+  total_leads: number;
+}
 export interface RewindPreview { rule_id: number; dry_run: boolean; posts_scanned: number; total_comments_7d: number; matched: number; already_sent: number; runnable: number; queued_now: number; sends_left_this_hour: number; sample: { id: string; username?: string; text: string }[] }
 export interface WeeklyBrief { summary: string; bullets: string[]; stories_7d: number; period_days: number }
 export interface ModerationResult { flag: boolean; categories: string[]; action: "hide" | "keep"; strictness: string; reason: string }
@@ -110,8 +122,24 @@ export const useOverview = (ig?: string, days = 30) =>
   useQuery({ queryKey: ["overview", ig, days], queryFn: () => call<Overview>("/api/metrics/overview" + q({ ig, days })), enabled: !!ig, staleTime: 300_000, retry: false,
     // Keep showing the last range while a new one loads, so switching 30 -> 7 days doesn't flash "no data".
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === ig ? prev : undefined) });
-export const usePosts = (ig?: string, sort?: string) =>
-  useQuery({ queryKey: ["posts", ig, sort], queryFn: () => call<Posts>("/api/metrics/posts" + q({ ig, sort })), enabled: !!ig, staleTime: 300_000, retry: false });
+export const usePosts = (ig?: string, sort?: string, days?: number | null) =>
+  useQuery({
+    queryKey: ["posts", ig, sort, days ?? "all"],
+    queryFn: () => call<Posts>("/api/metrics/posts" + q({ ig, sort, days: days ?? undefined })),
+    enabled: !!ig,
+    staleTime: 300_000,
+    retry: false,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === ig ? prev : undefined),
+  });
+export const useAttention = (enabled = true) =>
+  useQuery({
+    queryKey: ["attention"],
+    queryFn: () => call<AttentionResponse>("/api/attention"),
+    enabled,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    retry: false,
+  });
 export const useAudience = (ig?: string) =>
   useQuery({ queryKey: ["audience", ig], queryFn: () => call<Audience>("/api/metrics/audience" + q({ ig })), enabled: !!ig, staleTime: 600_000, retry: false });
 
@@ -175,7 +203,10 @@ export function useCompetitorMutations() {
 }
 
 export const useRules = () => useQuery({ queryKey: ["rules"], queryFn: () => call<Rule[]>("/api/automation/rules"), staleTime: 30_000 });
-export const useRulesStats = () => useQuery({ queryKey: ["rules-stats"], queryFn: () => call<RuleStats[]>("/api/automation/rules/stats"), staleTime: 30_000, retry: false });
+export const useRulesStats = (ig?: string, days: number | "all" = 30) =>
+  useQuery({ queryKey: ["rules-stats", ig, days], queryFn: () => call<RuleStats[]>("/api/automation/rules/stats" + q({ ig, days })), staleTime: 30_000, retry: false });
+export const useRulesStatsSummary = (ig?: string, days: number | "all" = 30) =>
+  useQuery({ queryKey: ["rules-stats-summary", ig, days], queryFn: () => call<RulesStatsSummary>("/api/automation/rules/stats/summary" + q({ ig, days })), staleTime: 30_000, retry: false });
 export const useWeeklyBrief = (ig?: string) => useQuery({ queryKey: ["metrics-brief", ig], queryFn: () => call<WeeklyBrief>("/api/metrics/brief" + q({ ig })), enabled: !!ig, staleTime: 300_000, retry: false });
 export const useTemplates = () => useQuery({ queryKey: ["templates"], queryFn: () => call<Template[]>("/api/automation/templates"), staleTime: Infinity });
 export const useHealth = () => useQuery({ queryKey: ["auto-health"], queryFn: () => call<Health[]>("/api/automation/health"), staleTime: 30_000 });

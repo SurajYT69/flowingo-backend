@@ -133,8 +133,19 @@ export interface AccountPost {
   views: number | null; reach: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null;
   watch_s: number | null; engagement_on_reach: number | null;
 }
+export interface AttentionAction { label: string; href: string }
+export interface AttentionItem {
+  id: string;
+  kind: string;
+  severity: "bad" | "warn";
+  title: string;
+  count: number;
+  action: AttentionAction;
+}
+export interface AttentionResponse { count: number; items: AttentionItem[] }
+
 export interface AccountPosts {
   posts: AccountPost[];
   summary: { posts: number; median_views: number | null; median_reach: number | null; median_engagement_on_reach: number | null; median_watch_s: number | null; best_post: string | null };
-  best_times: { posts_analysed: number; enough: boolean; slots: { weekday: number; block: number; median_engagement: number }[] };
+  best_times: { posts_analysed: number; posts_used?: number; enough: boolean; slots: { weekday: number; block: number; median_engagement: number }[] };
 }

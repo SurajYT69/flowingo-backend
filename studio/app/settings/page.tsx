@@ -66,7 +66,7 @@ export default function Settings() {
       <PageHeader title="Settings" sub={ws ? `${ws.name} · you are ${ws.role}` : "Workspace, accounts, team and limits"} />
 
       {note && (
-        <div className={cn("flex items-center gap-2.5 rounded-xl border px-4 py-3 text-ui", note.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800")}>
+        <div className={cn("flex items-center gap-2.5 rounded-xl border px-4 py-3 text-ui", note.ok ? "border-good/30 bg-good/10 text-good" : "border-bad/30 bg-bad/10 text-bad")}>
           {note.ok ? <CheckCircle2 className="size-4" /> : <AlertTriangle className="size-4" />}{note.text}
         </div>
       )}
@@ -79,8 +79,8 @@ export default function Settings() {
                 <IgAvatar src={a.picture} name={a.username} className="size-9" />
                 <div className="min-w-0 flex-1"><div className="font-medium text-ink">@{a.username}</div><div className="text-caption text-muted-foreground">{a.account_type || "Unified"} · connected {a.connected_at ? new Date(a.connected_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : ""}</div></div>
                 {a.status === "active"
-                  ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-caption font-medium text-emerald-700">Active</span>
-                  : <button type="button" onClick={connect} className="rounded-full bg-rose-50 px-2.5 py-1 text-caption font-medium text-rose-700 hover:bg-rose-100">Reconnect</button>}
+                  ? <span className="rounded-full bg-soft px-2.5 py-1 text-caption font-medium text-ink">Active</span>
+                  : <button type="button" onClick={connect} className="rounded-full bg-bad/10 px-2.5 py-1 text-caption font-medium text-bad hover:bg-bad/15">Reconnect</button>}
                 {canAdmin && <button type="button" className={btn.icon} aria-label={`Disconnect @${a.username}`} onClick={async () => { if (await confirmAsk({ title: `Disconnect @${a.username}?`, body: "Its DM rules stop, and daily metrics stop saving. Saved history is kept. You can connect it again with Meta.", confirm: "Disconnect" })) team.disconnect.mutate(a.ig_user_id); }}><X /></button>}
               </li>
             ))}

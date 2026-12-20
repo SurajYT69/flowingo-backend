@@ -1,0 +1,63 @@
+{
+  "account": {
+    "username": "demo.brand",
+    "range_days": 30,
+    "range_label": "22 Nov - 21 Dec",
+    "as_of": "2026-12-21T10:15:00+05:30"
+  },
+  "metrics": {
+    "followers": { "current": 12480, "previous": 11902 },
+    "reach_unique": { "current": 48200, "previous": 41000 },
+    "profile_visits": { "current": 1930, "previous": 2140 },
+    "posts_in_range": { "current": 9, "previous": 7 },
+    "engagement_on_reach_pct": { "current": 6.1, "previous": 5.4 }
+  },
+  "comment_link_rule": {
+    "name": "Comment-LINK",
+    "previous_comments": 380,
+    "funnel": [
+      { "label": "Comments", "count": 420 },
+      { "label": "Opener taps", "count": 260 },
+      { "label": "Follow confirmed", "count": 180 },
+      { "label": "Leads", "count": 64 }
+    ]
+  },
+  "story_reply_rule": {
+    "name": "Story reply",
+    "comments": { "current": 3, "previous": 1 },
+    "messages": { "current": 3, "previous": 1 }
+  },
+  "lookups": {
+    "used": 262,
+    "limit": 300
+  },
+  "attention": {
+    "failed_dm_24h": [
+      { "error_code": 200, "error_subcode": 2534041, "count": 1, "last_at": "2026-12-21T10:12:00+05:30" }
+    ],
+    "planned_reel_missed": [
+      { "id": 101, "date": "2026-12-16", "format": "reel", "title": "Tue 16 Dec reel", "status": "approved" }
+    ],
+    "items_in_review_over_48h": [
+      { "id": 102, "title": "Carousel 1", "status": "in_review", "hours_waiting": 54 },
+      { "id": 103, "title": "Reel 2", "status": "changes", "hours_waiting": 60 }
+    ],
+    "unseen_competitor_alerts": [
+      { "id": 201, "kind": "post_spike", "subject": "rival.brand" }
+    ]
+  },
+  "expected": {
+    "followers_pct": 4.9,
+    "reach_pct": 17.6,
+    "profile_visits_pct": -9.8,
+    "posts_pct": 28.6,
+    "engagement_on_reach_pp": 0.7,
+    "funnel_counts": [420, 260, 180, 64],
+    "funnel_pct_of_first": [100, 62, 43, 15],
+    "funnel_drops": [-38, -31, -64],
+    "worst_drop_index": 3,
+    "lookups_pct": 87,
+    "story_reply_pct": null,
+    "bell_count": 6
+  }
+}

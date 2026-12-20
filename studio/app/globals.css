@@ -39,6 +39,8 @@
   --color-card: var(--card);
 
   /* Flowingo names */
+  --color-page: var(--page);
+  --color-soft: var(--soft);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-faint: var(--faint);
@@ -49,6 +51,11 @@
   --color-good: var(--good);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
+  --color-money: var(--money);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-tip: var(--tip);
+  --color-live: var(--live);
 
   /* Type scale (Phase 1, 2026-12-21): use these, never text-[Npx]. */
   --text-micro: 11px;   --text-micro--line-height: 14px;
@@ -79,17 +86,24 @@
 }
 
 :root {
+  --page: #F7F8FC;
+  --soft: #F1F3F8;
   --ink: #0F1426;          /* deep cool-slate ink */
   --ink-2: #363E54;
   --muted-ink: #5A627A;    /* labels, axes: >5.5:1 on white */
   --faint: #9299AD;        /* non-text only */
   --surface: #FFFFFF;
-  --surface-2: #F1F3F8;
+  --surface-2: var(--soft);
   --line: rgb(15 20 38 / .08);
   --line-strong: rgb(15 20 38 / .14);
-  --good: #15803D;
+  --money: #0F7F57;
+  --up: #0F7F57;
+  --down: #D23F45;
+  --good: #0F7F57;
   --warn: #B45309;
-  --bad: #DC2626;
+  --bad: #D23F45;
+  --tip: #0F1426;
+  --live: #12A150;
   --brand: #1B36D1;        /* Flowingo Primary: cobalt blue */
   --brand-ink: #122596;    /* high-contrast cobalt text on light grounds (>8:1) */
   --brand-soft: #EEF1FD;   /* soft ice-cobalt tint */
@@ -98,7 +112,7 @@
   --red-soft: var(--brand-soft);
 
   /* shadcn mapping */
-  --background: #F7F8FC;
+  --background: var(--page);
   --foreground: var(--ink);
   --card: #FFFFFF;
   --card-foreground: var(--ink);
@@ -106,21 +120,64 @@
   --popover-foreground: var(--ink);
   --primary: var(--brand);
   --primary-foreground: #FFFFFF;
-  --secondary: var(--surface-2);
+  --secondary: var(--soft);
   --secondary-foreground: var(--ink);
-  --muted: var(--surface-2);
+  --muted: var(--soft);
   --muted-foreground: var(--muted-ink);
   --accent: var(--brand-soft);
   --accent-foreground: var(--brand-ink);
-  --destructive: var(--bad);
+  --destructive: var(--down);
   --border: var(--line);
   --input: var(--line-strong);
   --ring: rgb(27 54 209 / .40);
   --radius: 12px;
 
-  /* subtle gradients */
-  --grad-card: linear-gradient(180deg, #FFFFFF 0%, #FDFDFF 100%);
+  /* subtle glow kept only for login and empty states */
   --grad-glow: radial-gradient(55% 120% at 15% 0%, rgb(27 54 209 / .06) 0%, transparent 70%), radial-gradient(40% 100% at 90% 0%, rgb(15 20 38 / .03) 0%, transparent 70%);
+}
+
+/* Defined for Phase 6 dark mode; not activated automatically yet. */
+:root[data-theme="dark"], .dark {
+  --page: #0B0E1A;
+  --card: #12162A;
+  --soft: #1A1F36;
+  --ink: #EEF0F7;
+  --ink-2: #C3C8D9;
+  --muted-ink: #8E95AD;
+  --faint: #6D7590;
+  --surface: var(--card);
+  --surface-2: var(--soft);
+  --line: rgb(255 255 255 / .09);
+  --line-strong: rgb(255 255 255 / .16);
+  --brand: #7B8FFF;
+  --brand-ink: #A9B6FF;
+  --brand-soft: #1B2350;
+  --money: #34C48B;
+  --up: #34C48B;
+  --down: #FF6B70;
+  --good: #34C48B;
+  --warn: #F6B100;
+  --bad: #FF6B70;
+  --tip: #2A3354;
+  --live: #34C48B;
+
+  --background: var(--page);
+  --foreground: var(--ink);
+  --card-foreground: var(--ink);
+  --popover: var(--card);
+  --popover-foreground: var(--ink);
+  --primary: var(--brand);
+  --primary-foreground: #0B0E1A;
+  --secondary: var(--soft);
+  --secondary-foreground: var(--ink);
+  --muted: var(--soft);
+  --muted-foreground: var(--muted-ink);
+  --accent: var(--brand-soft);
+  --accent-foreground: var(--brand-ink);
+  --destructive: var(--down);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: rgb(123 143 255 / .45);
 }
 
 @layer base {
@@ -135,7 +192,7 @@
 }
 
 @utility tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
-@utility card-surface { background: var(--grad-card); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); border-radius: 12px; }
+@utility card-surface { background: var(--card); box-shadow: var(--shadow-xs), 0 0 0 1px var(--line); border-radius: 12px; }
 @utility glow { background-image: var(--grad-glow); }
 
 @media (prefers-reduced-motion: reduce) {

@@ -10,7 +10,7 @@ CLI:
 Token and IG account id come from .env (never printed).
 """
 import csv, hashlib, hmac, io, json, os, re, sqlite3, statistics as st, sys, threading, time, urllib.error, urllib.parse, urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from pathlib import Path
 import features as fx
@@ -20,6 +20,7 @@ ROOT = Path(__file__).parent
 DB = ROOT / 'flowingo.db'
 POSTS = 25  # one API call returns up to 25 posts
 FRESH_HOURS = 48  # posts younger than this are still collecting likes; excluded from engagement
+IST = timezone(timedelta(hours=5, minutes=30))
 STAGES = ['shortlisted', 'contacted', 'replied', 'negotiating', 'confirmed', 'posted', 'paid', 'declined']
 
 NICHES = {  # ponytail: keyword tagging; swap for embeddings when niches get fuzzy
@@ -380,6 +381,39 @@ def tags(text, bio=''):
     return niches, [c for c in CITIES if hits(b, c)]  # location from bio only; captions mention places they visit
 
 
+def _to_ist_date(d):
+    if isinstance(d, datetime):
+        return d.astimezone(IST).date() if d.tzinfo else d.date()
+    if isinstance(d, date):
+        return d
+    s = str(d).strip()
+    if len(s) == 10:
+        return date.fromisoformat(s)
+    dt = datetime.fromisoformat(s.replace('Z', '+00:00'))
+    return dt.astimezone(IST).date() if dt.tzinfo else dt.date()
+
+
+def posting_rate(dates, today=None):
+    """Pure: (posts_per_week, last_post_days_ago) from post dates/timestamps in IST.
+    posts_per_week = posts in the last 28 days before today (IST) / 4, rounded to 1 decimal (0.0 if none).
+    """
+    ref = _to_ist_date(today) if today is not None else datetime.now(IST).date()
+    parsed = [_to_ist_date(d) for d in (dates or []) if d is not None]
+    if not parsed:
+        return 0.0, None
+    cutoff = ref - timedelta(days=28)
+    recent = sum(1 for d in parsed if cutoff < d <= ref)
+    days_ago = max(0, (ref - max(parsed)).days)
+    return round(recent / 4, 1), days_ago
+
+
+def _fresh_posting(m):
+    if isinstance(m, dict) and 'posts' in m:
+        ppw, days_ago = posting_rate([p.get('ts') or p.get('date') for p in m['posts']])
+        return {**m, 'posts_per_week': ppw, 'last_post_days_ago': days_ago}
+    return m
+
+
 def metrics(raw, now=None):
     now = now or datetime.now(timezone.utc)
     F = raw.get('followers_count') or 0
@@ -404,7 +438,8 @@ def metrics(raw, now=None):
     for k in sorted({p['kind'] for p in settled}):
         g = [p for p in settled if p['kind'] == k]
         by_kind[k] = {'posts': len(g), 'er': med([p['er'] for p in g]), 'views': med([p['views'] for p in g if p['views']])}
-    span = (datetime.fromisoformat(posts[0]['date']) - datetime.fromisoformat(posts[-1]['date'])).days if len(posts) > 1 else 0
+    ref_day = _to_ist_date(now) if now is not None else datetime.now(IST).date()
+    ppw, last_days_ago = posting_rate([p['ts'] for p in posts], today=ref_day)
     niches, cities = tags(' '.join(p['caption'] for p in posts), raw.get('biography') or '')
     best = max(settled, key=lambda p: p['er'], default=None)
     return {
@@ -412,7 +447,7 @@ def metrics(raw, now=None):
         'er_median': med([p['er'] for p in settled]), 'er_avg': round(st.mean([p['er'] for p in settled]), 5) if settled else None,
         'likes_median': med([p['likes'] for p in settled if p['likes'] is not None]),
         'views_median': med([p['views'] for p in settled if p['views']]),
-        'posts_per_week': round(len(posts) / span * 7, 1) if span else None,
+        'posts_per_week': ppw, 'last_post_days_ago': last_days_ago,
         'sponsored_share': round(sum(p['sponsored'] for p in posts) / len(posts), 2) if posts else 0,
         'last_post': posts[0]['date'] if posts else None, 'by_kind': by_kind, 'best_post': best and best['id'],
         'likes_hidden': bool(posts) and all(p['likes'] is None for p in posts),
@@ -537,6 +572,7 @@ RISK_ORDER = {'low': 0, 'medium': 1, 'high': 2, 'unknown': 3}
 
 
 def row_of(u, raw, m, at):
+    m = _fresh_posting(m)
     return {'username': u, 'name': raw.get('name'), 'picture': raw.get('profile_picture_url'), 'biography': raw.get('biography'),
             'website': raw.get('website'), 'fetched_at': at, **{k: v for k, v in m.items() if k != 'posts'}}
 
@@ -573,7 +609,7 @@ def creator(username):
     if not r:
         return None
     p = c.execute('select stage, email, phone, rate, notes, updated from pipeline where username=?', (u,)).fetchone()
-    return {**json.loads(r[0]), 'metrics': json.loads(r[1]), 'fetched_at': r[2], 'history': history_of(c, u),
+    return {**json.loads(r[0]), 'metrics': _fresh_posting(json.loads(r[1])), 'fetched_at': r[2], 'history': history_of(c, u),
             'lists': [i for (i,) in c.execute('select list_id from list_items where username=?', (u,))],
             'pipeline': dict(zip(['stage', 'email', 'phone', 'rate', 'notes', 'updated'], p)) if p else None}
 
@@ -786,7 +822,11 @@ def _test():
         {'id': '2', 'timestamp': '2026-12-01T10:00:00+0000', 'like_count': 40, 'comments_count': 10, 'media_type': 'VIDEO', 'media_product_type': 'REELS', 'view_count': 900, 'caption': 'with @brandx'},
         {'id': '1', 'timestamp': '2026-11-24T10:00:00+0000', 'like_count': 10, 'comments_count': 0, 'media_type': 'IMAGE', 'caption': 'recipe #ad @BrandX', 'permalink': 'https://www.instagram.com/p/AAA/'}]}}
     m = metrics(raw, now)
-    assert m['er_median'] == 0.03 and m['best_post'] == '2' and m['by_kind']['reel']['er'] == 0.05 and m['posts_per_week'] == 1.5
+    assert m['er_median'] == 0.03 and m['best_post'] == '2' and m['by_kind']['reel']['er'] == 0.05 and m['posts_per_week'] == 0.8 and m['last_post_days_ago'] == 1
+    assert posting_rate(['2026-09-29', '2026-09-30'], today='2026-12-21') == (0.0, 82)
+    assert posting_rate([], today='2026-12-21') == (0.0, None)
+    assert posting_rate(['2026-12-21', '2026-12-10', '2026-11-24', '2026-11-23'], today='2026-12-21') == (0.8, 0)
+    assert posting_rate(['2026-12-20T20:00:00+0000'], today='2026-12-21') == (0.2, 0)  # 20:00 UTC = 01:30 IST next day (Dec 21)
     assert m['posts'][2]['mentions'] == ['brandx'] and m['posts'][2]['shortcode'] == 'AAA'
     e = enrich('me', raw, m)
     assert e['collabs'][0]['handle'] == 'brandx' and e['collabs'][0]['posts'] == 2 and e['contact_email'] == 'hi@x.in' and e['tier'] == 'nano'

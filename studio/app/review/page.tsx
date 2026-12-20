@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils";
 interface RItem { id: number; date: string; time_ist: string | null; format: string; title: string; hook: string; caption: string; hashtags: string; cta: string; status: string; permalink: string | null; comments: { author_name: string; kind: string; body: string; at: string }[] }
 
 const STATUS: Record<string, [string, string]> = {
-  idea: ["Idea", "bg-surface-2 text-muted-foreground"], draft: ["Draft", "bg-surface-2 text-ink-2"], in_review: ["Waiting for you", "bg-amber-50 text-amber-800"],
-  changes: ["Changes asked", "bg-amber-50 text-amber-800"], approved: ["Approved", "bg-emerald-50 text-emerald-700"], posted: ["Posted", "bg-ink text-white"], skipped: ["Skipped", "bg-surface-2 text-faint"],
+  idea: ["Idea", "bg-soft text-muted-foreground"], draft: ["Draft", "bg-soft text-ink-2"], in_review: ["Waiting for you", "bg-warn/15 text-warn"],
+  changes: ["Changes asked", "bg-warn/15 text-warn"], approved: ["Approved", "bg-good/10 text-good"], posted: ["Posted", "bg-ink text-card"], skipped: ["Skipped", "bg-soft text-faint"],
 };
 
 async function post(url: string, body: unknown) {
@@ -50,7 +50,7 @@ export default function Review() {
           {data && <p className="mt-1.5 text-body text-muted-foreground">{data.items.length} posts, {waiting} waiting for you. This link works until {new Date(data.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "long" })}.</p>}
         </header>
 
-        {err && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-body text-rose-800">{err}</div>}
+        {err && <div className="rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-body text-bad">{err}</div>}
         {!err && !data && <p className="text-body text-muted-foreground">Loading…</p>}
 
         {data && (

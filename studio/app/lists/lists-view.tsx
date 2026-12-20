@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { FileText, Plus, Sheet, Trash2 } from "lucide-react";
@@ -22,6 +22,12 @@ export function ListsView() {
   const qc = useQueryClient();
   const lists = useLists();
   const [name, setName] = useState(""), [client, setClient] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onNew = () => nameRef.current?.focus();
+    window.addEventListener("fg:new", onNew);
+    return () => window.removeEventListener("fg:new", onNew);
+  }, []);
   const create = useMutation({
     mutationFn: () => api.createList(name.trim(), client.trim()),
     onSuccess: (r) => { setName(""); setClient(""); qc.invalidateQueries({ queryKey: qk.lists }); router.push(`/lists/?id=${r.id}`); },
@@ -35,7 +41,7 @@ export function ListsView() {
       <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <div className="space-y-4">
           <form className="card-surface space-y-2 p-4" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(); }}>
-            <input className={cn(field, "h-9")} value={name} onChange={(e) => setName(e.target.value)} placeholder="List name, like Diwali skincare" aria-label="List name" required />
+            <input ref={nameRef} className={cn(field, "h-9")} value={name} onChange={(e) => setName(e.target.value)} placeholder="List name, like Diwali skincare" aria-label="List name" required />
             <input className={cn(field, "h-9")} value={client} onChange={(e) => setClient(e.target.value)} placeholder="Client (optional)" aria-label="Client" />
             <button className={cn(btn.primary, "w-full")} disabled={create.isPending}><Plus aria-hidden />New list</button>
           </form>
@@ -89,7 +95,7 @@ function ListDetail({ id, name, client }: { id: number; name: string; client: st
       <section className="mb-6 grid grid-cols-2 gap-6 sm:grid-cols-3">
         <Stat label="Combined followers" value={compact(r.reduce((s, x) => s + x.followers, 0))} hint="Before overlap" />
         <Stat label="Est. views per round" value={compact(r.reduce((s, x) => s + (x.views_median || 0), 0))} hint="One post each, median views" />
-        <Stat label="Est. budget" value={r.length ? `${inr(lo)}–${lakh(hi)}` : "–"} hint="From config.json rates" />
+        <Stat label="Est. budget" value={r.length ? `${inr(lo)}–${lakh(hi)}` : "–"} hint="Estimated" />
       </section>
       <CreatorRows rows={r} loading={rows.isPending} onRemove={(u) => remove.mutate(u)}
         empty={<div className="px-6 py-14 text-center text-ui text-muted-foreground">No creators yet. Select some in <Link className="text-ink underline underline-offset-4" href="/discover/">Discover</Link>.</div>} />

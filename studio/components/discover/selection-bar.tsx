@@ -15,7 +15,7 @@ export function SelectionBar({ rows, onClear }: { rows: CreatorRow[]; onClear: (
     <AnimatePresence>
       {rows.length > 0 && (
         <motion.div initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }} transition={{ type: "spring", stiffness: 420, damping: 34 }}
-          className="fixed inset-x-0 bottom-6 z-40 mx-auto flex w-max max-w-[calc(100vw-24px)] items-center gap-1 rounded-full bg-ink p-1.5 pl-4 text-ui text-white shadow-lg md:translate-x-[116px]" role="toolbar" aria-label="Selected creators">
+          className="fixed inset-x-0 bottom-20 z-40 mx-auto flex w-max max-w-[calc(100vw-24px)] items-center gap-1 rounded-full bg-ink p-1.5 pl-4 text-ui text-white shadow-lg md:bottom-6 md:translate-x-[116px]" role="toolbar" aria-label="Selected creators">
           <span className="mr-2 tnum">{rows.length} selected</span>
           <AddToListMenu users={users} className={act} onDone={onClear} />
           <button type="button" className={act} onClick={() => pipe.mutate({ users }, { onSuccess: onClear })}><Columns3 aria-hidden />Pipeline</button>

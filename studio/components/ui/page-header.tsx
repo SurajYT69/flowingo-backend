@@ -48,7 +48,7 @@ export function PageHeader({ title, sub, badge, children, more, className }: { t
 }
 
 /** Small inline figure for summary rows (Discover, Shortlists, Campaigns). */
-export function Stat({ label, value, hint, muted }: { label: string; value: React.ReactNode; hint?: React.ReactNode; muted?: boolean }) {
+export function Stat({ label, value, hint, muted }: { label: React.ReactNode; value: React.ReactNode; hint?: React.ReactNode; muted?: boolean }) {
   return (
     <div className="min-w-0">
       <div className="text-caption text-muted-foreground">{label}</div>

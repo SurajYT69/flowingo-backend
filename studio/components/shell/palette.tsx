@@ -14,7 +14,10 @@ const subs = new Set<() => void>();
 export const setPalette = (v: boolean) => { open = v; subs.forEach((f) => f()); };
 const sub = (f: () => void) => (subs.add(f), () => subs.delete(f));
 
-const pages = NAV.flatMap((g) => g.items);
+const pages = NAV.flatMap((g) => g.items).concat([
+  { href: "/suggestions/", label: "Suggestions", icon: UserPlus, match: () => false },
+  { href: "/add/", label: "Add creators", icon: UserPlus, match: () => false },
+]);
 const ACTIONS = [
   { label: "Plan a new post", href: "/planner/?new=1", icon: CalendarPlus, words: "add create schedule" },
   { label: "New DM rule from a template", href: "/automations/#templates", icon: MessageCirclePlus, words: "automation comment reply" },

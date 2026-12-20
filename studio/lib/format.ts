@@ -1,7 +1,7 @@
 // Number formatting in Indian units (K, L, Cr) with tabular-friendly output.
 export const compact = (n: number | null | undefined) =>
   n == null ? "–" : n < 10_000 ? Math.round(n).toLocaleString("en-IN")
-  : Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+  : Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1, roundingMode: "trunc" }).format(n);
 
 export const lakh = (n: number) =>
   n >= 1e7 ? +(n / 1e7).toFixed(1) + "Cr" : n >= 1e5 ? +(n / 1e5).toFixed(1) + "L" : n >= 1e3 ? +(n / 1e3).toFixed(1) + "K" : String(Math.round(n));
@@ -10,6 +10,20 @@ export const inr = (n: number | null | undefined) => (n == null ? "–" : "₹" 
 
 export const pct = (x: number | null | undefined, digits?: number) =>
   x == null ? "–" : (x * 100).toFixed(digits ?? (Math.abs(x) >= 0.1 ? 1 : 2)) + "%";
+
+/** Percent change from prev to cur; returns null when prev is missing or < minBase so UI shows "was N". */
+export function pctChange(cur: number | null | undefined, prev: number | null | undefined, minBase = 5, decimals = 1): number | null {
+  if (cur == null || prev == null || prev < minBase) return null;
+  const factor = 10 ** decimals;
+  return Math.round(((cur - prev) / prev) * 100 * factor) / factor;
+}
+
+/** Percentage-point difference for rates (e.g. engagement on reach: 6.1% vs 5.4% -> +0.7). */
+export function ppChange(cur: number | null | undefined, prev: number | null | undefined, decimals = 1): number | null {
+  if (cur == null || prev == null) return null;
+  const factor = 10 ** decimals;
+  return Math.round((cur - prev) * factor) / factor;
+}
 
 export const costRange = (c: { low: number; high: number; small: boolean } | null | undefined) =>
   !c ? "–" : c.small ? "Under ₹1K" : `${inr(c.low)}–${lakh(c.high)}`;

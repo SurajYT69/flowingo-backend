@@ -65,7 +65,7 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
               </div>
             )}
             <label className="block text-caption text-muted-foreground">
-              <span className="flex justify-between"><span>The DM they get (write {"{username}"} for their name)</span><span className={cn("tnum", len > 1000 && "text-rose-700")}>{len}/1000 bytes</span></span>
+              <span className="flex justify-between"><span>The DM they get (write {"{username}"} for their name)</span><span className={cn("tnum", len > 1000 && "text-bad")}>{len}/1000 bytes</span></span>
               <textarea rows={4} className={cn(field, "mt-1 h-auto py-2")} value={f.dm_text} onChange={(e) => set("dm_text", e.target.value)} />
             </label>
             <div>
@@ -109,7 +109,7 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
               <input className={field} value={probe} onChange={(e) => setProbe(e.target.value)} placeholder="Type a comment, like: link pls" aria-label="Test message" />
               <button type="submit" className={cn(btn.secondary, btn.sm, "mt-2 w-full")} disabled={m.test.isPending}>{m.test.isPending ? "Checking…" : "Would it reply?"}</button>
               {res && (
-                <div className={cn("mt-2 rounded-lg px-2.5 py-2 text-caption", res.matches ? "bg-emerald-50 text-emerald-800" : "bg-surface-2 text-muted-foreground")}>
+                <div className={cn("mt-2 rounded-lg px-2.5 py-2 text-caption", res.matches ? "bg-good/10 text-good" : "bg-soft text-muted-foreground")}>
                   {res.matches ? <>Yes. First message: <span className="text-ink">{res.would_send}</span></> : res.note || "No match."}
                 </div>
               )}
@@ -118,7 +118,7 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
           </div>
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-line px-6 py-4">
-          {badButton && <span className="mr-auto text-caption text-rose-700">Each button needs a title and a link starting with https://</span>}
+          {badButton && <span className="mr-auto text-caption text-bad">Each button needs a title and a link starting with https://</span>}
           <button type="button" className={btn.ghost} onClick={onClose}>Cancel</button>
           <button type="button" className={btn.primary} disabled={m.save.isPending || !f.dm_text.trim() || len > 1000 || badButton} onClick={save}>{m.save.isPending ? "Saving…" : "Save rule"}</button>
         </div>

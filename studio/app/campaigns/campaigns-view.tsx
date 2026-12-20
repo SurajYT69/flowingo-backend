@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { Copy, FileText, Link2, Plus, RefreshCw } from "lucide-react";
@@ -21,6 +21,12 @@ export function CampaignsView() {
   const qc = useQueryClient();
   const camps = useCampaigns();
   const [f, setF] = useState({ name: "", client: "", brand: "", budget: "" });
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onNew = () => nameRef.current?.focus();
+    window.addEventListener("fg:new", onNew);
+    return () => window.removeEventListener("fg:new", onNew);
+  }, []);
   const create = useMutation({
     mutationFn: () => api.createCampaign({ name: f.name.trim(), client: f.client.trim(), brand: f.brand.trim().replace(/^@/, ""), budget: f.budget ? Number(f.budget) : null }),
     onSuccess: (r) => { setF({ name: "", client: "", brand: "", budget: "" }); qc.invalidateQueries({ queryKey: qk.campaigns }); router.push(`/campaigns/?id=${r.id}`); },
@@ -29,16 +35,16 @@ export function CampaignsView() {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
   return (
-    <>
-      <PageHeader title="Campaigns" sub="Track live posts, spend and media value. One UTM link per creator for Google Analytics." />
-      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <div className="space-y-4">
+    <div className="min-w-0">
+      <PageHeader title="Campaigns" />
+      <div className="grid min-w-0 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4">
           <form className="card-surface space-y-2 p-4" onSubmit={(e) => { e.preventDefault(); if (f.name.trim()) create.mutate(); }}>
-            <input className={cn(field, "h-9")} value={f.name} onChange={set("name")} placeholder="Campaign name" aria-label="Campaign name" required />
+            <input ref={nameRef} className={cn(field, "h-9")} value={f.name} onChange={set("name")} placeholder="Campaign name" aria-label="Campaign name" required />
             <input className={cn(field, "h-9")} value={f.client} onChange={set("client")} placeholder="Client (optional)" aria-label="Client" />
-            <div className="flex gap-2">
-              <input className={cn(field, "h-9")} value={f.brand} onChange={set("brand")} placeholder="@brand" aria-label="Brand handle" />
-              <input className={cn(field, "h-9")} value={f.budget} onChange={set("budget")} placeholder="Budget ₹" type="number" min="0" aria-label="Budget in rupees" />
+            <div className="grid grid-cols-2 gap-2">
+              <input className={cn(field, "h-9 min-w-0")} value={f.brand} onChange={set("brand")} placeholder="@brand" aria-label="Brand handle" />
+              <input className={cn(field, "h-9 min-w-0")} value={f.budget} onChange={set("budget")} placeholder="Budget ₹" type="number" min="0" aria-label="Budget in rupees" />
             </div>
             <button className={cn(btn.primary, "w-full")} disabled={create.isPending}><Plus aria-hidden />New campaign</button>
           </form>
@@ -61,7 +67,7 @@ export function CampaignsView() {
         </div>
         {id && camps.data?.some((c) => c.id === id) ? <Detail id={id} /> : <Empty title="Pick or create a campaign">Then paste the links of live posts to track them.</Empty>}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -93,7 +99,7 @@ function Detail({ id }: { id: number }) {
       <section className="card-surface grid grid-cols-2 gap-6 p-5 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Views" value={t.views ? compact(t.views) : "–"} hint={`${c.posts.length} posts · ${creators.length} creators`} />
         <Stat label="Engagements" value={compact(t.engagements)} hint={`${compact(t.likes)} likes · ${compact(t.comments)} comments`} />
-        <Stat label="Est. media value" value={inr(t.emv)} hint="From config.json rates" />
+        <Stat label="Est. media value" value={inr(t.emv)} hint="Estimated" />
         <Stat label="Spend" value={t.cost ? inr(t.cost) : "–"} hint={c.budget ? pct(t.cost / c.budget) + " of budget" : "Add costs per post"} />
         <Stat label="Cost / engagement" value={t.cpe ? "₹" + t.cpe : "–"} hint="Spend ÷ likes and comments" />
         <Stat label="Cost / 1K views" value={t.cpm ? "₹" + t.cpm : "–"} hint="Spend ÷ views × 1,000" />
@@ -117,7 +123,7 @@ function PostsTable({ c }: { c: Campaign }) {
   return (
     <div className="card-surface overflow-hidden">
       <div className={cn(G, "h-10 border-b border-line px-4 text-right text-caption text-muted-foreground")}>
-        <span /><span className="text-left">Creator</span><span className="hidden md:block">Views</span><span>Likes</span><span className="hidden md:block">Comments</span><span className="hidden md:block">Engagement</span><span className="hidden md:block">Media value</span><span>Cost</span>
+        <span /><span className="text-left">Creator</span><span className="hidden md:block">Views</span><span>Likes</span><span className="hidden md:block">Comments</span><span className="hidden md:block">Eng. on followers</span><span className="hidden md:block">Media value</span><span>Cost</span>
       </div>
       <ul>
         {c.posts.map((p) => (
@@ -147,9 +153,9 @@ function Utm({ name, creators }: { name: string; creators: string[] }) {
     <section className="card-surface p-5" aria-labelledby="utm-h">
       <h3 id="utm-h" className="text-lead font-semibold text-ink">Tracking links</h3>
       <p className="mt-0.5 text-ui text-muted-foreground">One UTM link per creator in this campaign, for Google Analytics.</p>
-      <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (url.trim()) make.mutate(); }}>
-        <input className={field} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Landing page, like yourbrand.in/diwali" aria-label="Landing page" required />
-        <button className={cn(btn.secondary, "h-10")}><Link2 aria-hidden />Make links</button>
+      <form className="mt-4 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (url.trim()) make.mutate(); }}>
+        <input className={cn(field, "min-w-0 flex-1")} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Landing page, like yourbrand.in/diwali" aria-label="Landing page" required />
+        <button className={cn(btn.secondary, "h-10 shrink-0")}><Link2 aria-hidden />Make links</button>
       </form>
       {!!links.length && (
         <ul className="mt-4 divide-y divide-line rounded-lg border border-line">

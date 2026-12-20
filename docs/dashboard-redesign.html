@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowingo dashboard redesign</title>
+<meta name="claude:search" content="A full audit and redesign plan for the Flowingo Instagram dashboard. It ranks every problem found on the live screens, then specifies each screen's question, numbers, problem rules, layout options, tokens, components, motion and phases. Clean light page in cobalt and slate with wireframes, a token table and small live motion demos.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--page:light-dark(#F7F8FC,#0B0E1A);--card:light-dark(#fff,#12162A);--soft:light-dark(#F1F3F8,#1A1F36);
+--ink:light-dark(#0F1426,#EEF0F7);--ink2:light-dark(#363E54,#C3C8D9);--muted:light-dark(#5A627A,#8E95AD);
+--line:light-dark(rgb(15 20 38/.08),rgb(255 255 255/.09));--line2:light-dark(rgb(15 20 38/.14),rgb(255 255 255/.16));
+--brand:light-dark(#1B36D1,#7B8FFF);--brandink:light-dark(#122596,#A9B6FF);--brandsoft:light-dark(#EEF1FD,#1B2350);
+--money:light-dark(#0F7F57,#34C48B);--down:light-dark(#D23F45,#FF6B70);--warn:light-dark(#B45309,#F6B100);--warnsoft:light-dark(#FEF3E2,#3A2A0E);
+--tip:light-dark(#0F1426,#2A3354)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 Geist,ui-sans-serif,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.tnum,td.n,.fig b{font-variant-numeric:tabular-nums}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.035em;font-weight:600;margin:0 0 14px}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.025em;font-weight:600;margin:0 0 6px}
+h3{font-size:17px;letter-spacing:-.01em;font-weight:600;margin:22px 0 8px}
+p{margin:0 0 10px;max-width:72ch}
+.lede{font-size:17px;color:var(--ink2);max-width:66ch}
+.sub{color:var(--muted);font-size:14px;margin-bottom:18px}
+a{color:var(--brandink)}
+.hero{background:#1B36D1;color:#fff}
+.hero .lede{color:rgb(255 255 255/.86)}
+.hero .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:rgb(255 255 255/.2);border-radius:14px;overflow:hidden;margin-top:26px}
+.hero .fig{background:#1B36D1;padding:16px 18px}
+.hero .fig b{display:block;font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.1}
+.hero .fig span{font-size:13px;color:rgb(255 255 255/.8)}
+.do{margin-top:22px;display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.do div{background:rgb(255 255 255/.1);border-radius:12px;padding:12px 14px;font-size:14px}
+.do b{display:block;font-weight:600;margin-bottom:2px}
+nav.scroll{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--page) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;gap:4px;padding:8px max(5vw,16px);white-space:nowrap}
+nav.scroll a{flex:none;text-decoration:none;color:var(--ink2);font-size:13px;padding:6px 10px;border-radius:999px}
+nav.scroll a:hover{background:var(--soft);color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.grid2{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))}
+.grid3{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.scrollx{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:500;color:var(--muted);font-size:12.5px;padding:8px 10px;border-bottom:1px solid var(--line2)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{text-align:right;white-space:nowrap}
+.chip{display:inline-block;font-size:12px;font-weight:500;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--ink2);white-space:nowrap}
+.chip.h{background:var(--warnsoft);color:var(--warn)}
+.chip.b{background:var(--brandsoft);color:var(--brandink)}
+.chip.d{background:color-mix(in srgb,var(--down) 12%,transparent);color:var(--down)}
+.chip.g{background:color-mix(in srgb,var(--money) 12%,transparent);color:var(--money)}
+.find{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 16px;padding:14px 0;border-bottom:1px solid var(--line)}
+.find:last-child{border:0}
+.find .w{font-weight:600}
+.find .s{color:var(--ink2)}
+.find .f::before{content:"Fix  ";color:var(--money);font-weight:600}
+@media(max-width:640px){.find{grid-template-columns:1fr}}
+.bars .r{display:grid;grid-template-columns:150px minmax(0,1fr) 44px;gap:10px;align-items:center;font-size:14px;margin:6px 0}
+.bars .t{height:8px;border-radius:99px;background:var(--soft);overflow:hidden}
+.bars .t i{display:block;height:100%;border-radius:99px;background:var(--brand)}
+.bars .t i.h{background:var(--warn)}
+.spec{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));margin-top:10px}
+.spec dl{margin:0;display:grid;align-content:start;grid-template-columns:110px minmax(0,1fr);gap:6px 14px;font-size:14px}
+.spec dt{color:var(--muted)}.spec dd{margin:0}
+.wf{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;background:var(--soft);padding:8px;border-radius:12px;margin-top:8px}
+.wf div{background:var(--card);border:1px solid var(--line);border-radius:7px;font-size:11.5px;line-height:1.25;color:var(--muted);padding:6px 7px;display:flex;align-items:flex-start}
+.wf .k{min-height:42px}.wf .c{min-height:110px}.wf .l{min-height:76px}.wf .t{min-height:24px;background:transparent;border-style:dashed}
+.wf .a{background:var(--warnsoft);color:var(--warn);border-color:transparent;font-weight:500}
+.wf .x{background:var(--brandsoft);color:var(--brandink);border-color:transparent;font-weight:500}
+.opt{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--card)}
+.opt h4{margin:0 0 2px;font-size:14px;font-weight:600}
+.opt p{font-size:13px;color:var(--muted);margin:0}
+.opt.rec{border-color:color-mix(in srgb,var(--brand) 35%,transparent);background:color-mix(in srgb,var(--brand) 4%,var(--card))}
+.opt.rec h4::after{content:" · recommended";color:var(--brandink);font-weight:500}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px;border:1px solid var(--line2)}
+code{font-family:"Geist Mono",ui-monospace,monospace;font-size:12.5px;background:var(--soft);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.demo{position:relative;overflow:hidden;min-height:220px}
+.demo h4{margin:0 0 2px;font-size:14px}.demo .job{font-size:12.5px;color:var(--muted);margin-bottom:12px}
+button.b{font:inherit;font-size:13px;font-weight:500;min-height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line2);background:var(--card);color:var(--ink);cursor:pointer;transition:background .14s ease-out,transform .08s ease-out}
+button.b:hover{background:var(--soft)}button.b:active{transform:scale(.97)}
+button.b.p{background:var(--brand);color:#fff;border-color:transparent}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.scrub{display:flex;align-items:flex-end;gap:3px;height:96px;touch-action:pan-y}
+.scrub button{flex:1;border:0;padding:0;border-radius:4px 4px 0 0;background:color-mix(in srgb,var(--brand) 30%,transparent);transition:background .14s ease-out;cursor:pointer}
+.scrub.on button{background:color-mix(in srgb,var(--brand) 14%,transparent)}
+.scrub button.sel{background:var(--brand)}
+.head small{display:block;color:var(--muted);font-size:13px}.head b{font-size:28px;font-weight:600;letter-spacing:-.03em}
+.roll{display:inline-flex;font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.2;font-variant-numeric:tabular-nums}
+.roll .d{display:inline-block;height:1.2em;overflow:hidden}
+.roll .d span{display:flex;flex-direction:column;transition:transform .4s ease-out}
+.morph{display:flex;align-items:flex-end;gap:4px;height:110px;border-bottom:1px solid var(--line2)}
+.morph i{flex:1;background:color-mix(in srgb,var(--brand) 22%,transparent);border-top:3px solid var(--brand);border-radius:4px 4px 0 0;transition:height .4s cubic-bezier(.65,0,.35,1)}
+.drawer{position:absolute;inset:0 0 0 auto;width:62%;background:var(--card);border-left:1px solid var(--line2);box-shadow:-12px 0 32px -12px rgb(0 0 0/.2);padding:14px;transform:translateX(102%);transition:transform .28s cubic-bezier(.2,.8,.2,1);font-size:13px}
+.drawer.open{transform:none}
+.feed div{padding:7px 10px;border-bottom:1px solid var(--line);font-size:13px;display:flex;justify-content:space-between;gap:8px}
+.feed div.new{animation:tint 1.4s linear}
+@keyframes tint{from{background:color-mix(in srgb,var(--brand) 16%,transparent)}to{background:transparent}}
+.bulk{position:absolute;left:50%;bottom:12px;translate:-50% 10px;opacity:0;pointer-events:none;background:var(--tip);color:#fff;border-radius:12px;padding:8px 12px;font-size:13px;display:flex;gap:12px;align-items:center;transition:translate .2s ease-in,opacity .2s ease-in;white-space:nowrap}
+.bulk.on{translate:-50% 0;opacity:1;pointer-events:auto;transition-timing-function:ease-out}
+.rows label{display:flex;gap:10px;align-items:center;padding:6px 0;font-size:13px;border-bottom:1px solid var(--line)}
+.rows input{width:16px;height:16px;accent-color:var(--brand)}
+.status{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;align-items:center}
+.status svg{width:18px;height:18px;vertical-align:-4px;margin-right:4px}
+ol.ph{counter-reset:p;list-style:none;padding:0;margin:0;display:grid;gap:14px}
+ol.ph>li{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+ol.ph h3{margin:0 0 6px}
+ol.ph ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+ol.ph li li{margin:3px 0}
+.done{font-size:13.5px;color:var(--ink2);margin-top:8px;padding-top:8px;border-top:1px dashed var(--line2)}
+.done b{color:var(--money)}
+.note{border-left:3px solid var(--warn);background:var(--warnsoft);padding:10px 14px;border-radius:0 10px 10px 0;font-size:14px;margin:12px 0}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:1ms!important;animation:none!important}}
+@media(max-width:600px){.bars .r{grid-template-columns:100px minmax(0,1fr) 40px}.spec dl{grid-template-columns:1fr}.spec dt{margin-top:6px}}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+<div class="wrap">
+<p style="font-size:13px;opacity:.8;margin-bottom:10px">Flowingo studio · audit of the live app on localhost, 21 Dec 2026 · dashboard-design skill</p>
+<h1>The dashboard looks finished but gives four different answers, and nothing tells you what needs you today</h1>
+<p class="lede">Verdict: clean, not good yet. Phase 1's kit made the look consistent. But the same account shows three engagement numbers. One competitor stat is wrong by 14 posts a week. The brightest mark on Home is a healthy 100/100. The plan below fixes the numbers first, then gives every screen one question and puts problems where the eye lands.</p>
+<div class="figs">
+<div class="fig"><b>4</b><span>honesty bugs, fixed before any styling</span></div>
+<div class="fig"><b>45</b><span>findings, ranked by harm</span></div>
+<div class="fig"><b>57</b><span>sentences on screen, about (target 0)</span></div>
+<div class="fig"><b>4,293 px</b><span>Automations on a phone, 5½ screens</span></div>
+<div class="fig"><b>5</b><span>phases, replacing old Phases 2–5</span></div>
+</div>
+<div class="do">
+<div><b>You decide</b>Pick layout A or B for each screen (section 6). Recommended options are marked. Say "go" to use all of them.</div>
+<div><b>Changed from the old plan</b>No count-up numbers and no card lift. Numbers are final on load and roll only when they change later.</div>
+<div><b>Kept from you</b>Cobalt #1B36D1, Geist, slate page. These replace the skill's default blue.</div>
+</div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#honesty">1 Honesty</a><a href="#findings">2 Findings</a><a href="#screens">3 Screen verdicts</a><a href="#states">4 States &amp; motion today</a><a href="#words">5 Word list</a><a href="#layouts">6 Screens</a><a href="#chrome">7 App chrome</a><a href="#tokens">8 Tokens</a><a href="#components">9 Components</a><a href="#motion">10 Motion</a><a href="#a11y">11 Access</a><a href="#fixture">12 Fixture</a><a href="#phases">13 Phases</a>
+</nav>
+
+<section class="band" id="honesty"><div class="wrap">
+<h2>1. Four numbers that disagree</h2>
+<p class="sub">Found on @monoshiri.ai (39 followers, 2 posts on 29–30 Sept) and checked against the API. These come first. A pretty screen with two answers to one question is not good.</p>
+<div class="grid2" id="hon"></div>
+</div></section>
+
+<section class="band" id="findings" style="background:var(--card)"><div class="wrap">
+<h2>2. All findings, ranked by harm</h2>
+<p class="sub">Order: honesty → salience → hierarchy → words → component smells → phone → motion → polish. Each one names the element, what you see, and the fix.</p>
+<div class="bars card" id="sevbars" style="margin-bottom:18px"></div>
+<div id="flist"></div>
+</div></section>
+
+<section class="band" id="screens"><div class="wrap">
+<h2>3. Screen by screen: where the eye lands</h2>
+<p class="sub">Salience test on 1523 × 784 screenshots. Sentences are counted outside tooltips and empty states, roughly.</p>
+<div class="card scrollx"><table id="vt"><thead><tr><th>Screen</th><th>Verdict</th><th>Eye lands first</th><th>Should land on</th><th class="n" style="text-align:right">Sentences</th><th class="n" style="text-align:right">Phone height</th></tr></thead><tbody></tbody></table></div>
+<h3>What works, keep it</h3>
+<ul id="works" style="font-size:14px;color:var(--ink2);padding-left:18px"></ul>
+</div></section>
+
+<section class="band" id="states" style="background:var(--card)"><div class="wrap">
+<h2>4. States and motion today</h2>
+<p class="sub">Each panel should be seen in each state: loading, stale, error, empty, tiny data and sample data. ✓ means good, ~ partly, ✗ missing or wrong.</p>
+<div class="scrollx"><table id="st"><thead><tr><th>Screen</th><th>Loading</th><th>Stale</th><th>Error</th><th>Empty</th><th>Tiny data</th><th>Sample</th><th>Dark</th></tr></thead><tbody></tbody></table></div>
+<h3>Motion today</h3>
+<div class="grid2" id="mnow" style="font-size:14px"></div>
+</div></section>
+
+<section class="band" id="words"><div class="wrap">
+<h2>5. One word per thing</h2>
+<p class="sub">This list kills honesty bugs 1 and 4. Every label, tooltip, export header and MCP tool uses these words.</p>
+<div class="card scrollx"><table id="wl"><thead><tr><th>Word</th><th>Means exactly</th><th>Used on</th><th>Never call it</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band" id="layouts" style="background:var(--card)"><div class="wrap">
+<h2>6. Every screen: question, numbers, problems, layout</h2>
+<p class="sub">Built from the skill's playbooks: social analytics (web analytics + product), ops (DMs), CRM (creators). Problem rules are numbers. Each problem has its action beside it. Two layouts per screen. Warm boxes are where problems show. Blue boxes are the main view.</p>
+<div id="scr"></div>
+</div></section>
+
+<section class="band" id="chrome"><div class="wrap">
+<h2>7. App chrome</h2>
+<p class="sub">The frame around every screen. Today every page header repeats "Sample data" and the account picker. Both move up into one top bar.</p>
+<div class="grid2">
+<div class="card"><h3 style="margin-top:0">Desktop</h3>
+<div class="wf">
+<div class="k" style="grid-column:span 2;grid-row:span 4;min-height:220px">Sidebar 232px · collapses to 64px icons ([ key) · groups: Home · Analytics · Planner · Competitors · Messages · Creators ▸ Discover, Shortlists, Pipeline, Campaigns · Settings</div>
+<div class="t" style="grid-column:span 10">Top bar 56px: page title · account switcher · ⌘K · bell (count) · avatar menu</div>
+<div class="k" style="grid-column:span 10">Page toolbar: range pill · compare · filter · "Updated 02:10" pill (green dot, red when stale)</div>
+<div class="c" style="grid-column:span 10">Page body: max 1240px; analytics pages widen to 1640px from 1800px viewport</div>
+</div>
+<ul style="font-size:14px;padding-left:18px;margin-top:12px">
+<li><b>Bell</b> opens a panel from <code>GET /api/attention</code> (new, read-only). It groups: DM errors in the last 24 h, plan items waiting over 48 h, missed planned posts, unseen competitor alerts, lookups over 80%, account disconnected or token problem. Each row has its action button. The count is the same number the Home "Needs you" list shows.</li>
+<li><b>Avatar menu</b>: name and role, workspace switcher, Sample data toggle (moves here from every header), Keyboard shortcuts (?), Privacy &amp; AI notice, Sign out. Fixes the cut-off "Signed in with the dashboa…" label.</li>
+<li><b>Sample data</b> on: one SAMPLE ribbon under the top bar with "Hide sample". Never mixed with real numbers.</li>
+<li><b>Suggestions and Add creators</b> leave the sidebar. They become a tab and a button inside Discover. That makes 7 top-level items instead of 11.</li>
+</ul></div>
+<div class="card"><h3 style="margin-top:0">Phone (375 px)</h3>
+<div class="wf" style="max-width:260px">
+<div class="t" style="grid-column:span 12">Logo · account · bell · ⌘K</div>
+<div class="c" style="grid-column:span 12;min-height:160px">Page</div>
+<div class="k" style="grid-column:span 12">Bottom nav: Home · Analytics · Planner · Messages · More</div>
+</div>
+<ul style="font-size:14px;padding-left:18px;margin-top:12px">
+<li><b>More</b> opens a 3-column grid of the other pages (icon over label). It closes on tap, Escape, outside tap and route change. It replaces the hamburger.</li>
+<li>Bottom nav is 56px plus the safe area, and every target is 44px or bigger.</li>
+<li>The KPI strip is 2 columns. An odd last tile spans both columns, or gets dropped into a tooltip, so no tile sits alone half empty.</li>
+<li>No sideways page scroll. Pipeline and Campaigns overflow today (scrollWidth 390 vs 375).</li>
+</ul></div>
+</div>
+<div class="card" style="margin-top:16px"><h3 style="margin-top:0">Keyboard</h3>
+<p style="font-size:14px"><code>⌘K</code> palette · <code>?</code> shortcut sheet · <code>g h</code> Home, <code>g a</code> Analytics, <code>g p</code> Planner, <code>g m</code> Messages, <code>g c</code> Discover · <code>n</code> new (post, rule or list, depending on the page) · <code>[</code> collapse sidebar · on the range menu: <code>t</code> today, <code>w</code> 7 days, <code>m</code> 30 days, <code>c</code> compare. Shortcuts are off while typing in an input.</p></div>
+</div></section>
+
+<section class="band" id="tokens" style="background:var(--card)"><div class="wrap">
+<h2>8. Tokens, light and dark</h2>
+<p class="sub">Your Cobalt system wins over the skill's blue. Today <code>globals.css</code> has only light values, and pages use raw <code>emerald-700</code>, <code>amber-50</code> and <code>rose-700</code>. Every colour becomes a token with two values, and tints are token plus alpha.</p>
+<div class="scrollx"><table id="tk"><thead><tr><th>Token</th><th>Light</th><th>Dark</th><th>Job</th></tr></thead><tbody></tbody></table></div>
+<h3>Colour follows the entity</h3>
+<div class="grid3" id="ent" style="font-size:14px"></div>
+<div class="note"><b>Three intensities, three jobs.</b> Pale (7–20%) for tracks, healthy heatmap tiers and other series. Medium (the token) for data. Bright or warm only for what needs action. Today a healthy "100/100" is the brightest green on two screens, and the two best-time cells are the brightest marks on Analytics.</div>
+<h3>Type and density (already in the Phase 1 scale)</h3>
+<p style="font-size:14px">Body 14 / dense tables 13 · labels 12–13 muted · KPI 28 at weight 600, tracking −0.03em, tabular · panel titles 15–16 at 600 · icons 16 with stroke 1.5 (1.2 in nav lists) · weights 400 and 500, 600 only for the page title and headline numbers · cards: radius 16, hairline, <code>shadow-card</code> only, padding 20–24 · rows 44–48 high. Remove the gradient card surface and the header glow on dashboard pages: flat backgrounds keep colours true (Few, rule 1).</p>
+</div></section>
+
+<section class="band" id="components"><div class="wrap">
+<h2>9. Components: what we have, what we build</h2>
+<p class="sub">Each new piece follows a pattern from the skill's components file. If a piece deviates, the deviation is noted in a comment at the top of its file.</p>
+<div class="card scrollx"><table id="cp"><thead><tr><th>Component</th><th>Status</th><th>Spec</th><th>Used on</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band" id="motion" style="background:var(--card)"><div class="wrap">
+<h2>10. Motion: every move has a job</h2>
+<p class="sub">Three jobs only: show what you point at, show that a value changed, show where something went. Nothing moves on load. Nothing loops on a settled screen except the "Live" dot. Reduced motion turns everything into instant changes. Try the demos below.</p>
+<div class="scrollx"><table id="mt"><thead><tr><th>What moves</th><th>Job</th><th>Duration</th><th>Easing</th><th>Token</th></tr></thead><tbody></tbody></table></div>
+<h3>Live demos</h3>
+<div class="grid3">
+<div class="card demo"><h4>Scrub the headline</h4><div class="job">Point at a day. The headline shows that day, and leaving the chart brings back the total. Arrow keys work too.</div>
+<div class="head" aria-live="polite"><small id="sl">Reach, 14 days</small><b id="sv" class="tnum">48,200</b></div><div class="scrub" id="scrub"></div></div>
+<div class="card demo"><h4>A number that changed</h4><div class="job">The digits roll in 400 ms when a new DM arrives. They never count up on page load.</div>
+<div class="roll" id="roll" aria-live="polite"></div><div style="margin-top:12px"><button class="b p" id="rollb" type="button">New DM sent</button></div></div>
+<div class="card demo"><h4>Morph, don't redraw</h4><div class="job">Changing the range moves each bar from its old height to its new one, so you see what changed.</div>
+<div class="morph" id="morph"></div><div style="margin-top:12px;display:flex;gap:6px"><button class="b" type="button" data-r="0">This week</button><button class="b" type="button" data-r="1">Last week</button></div></div>
+<div class="card demo"><h4>Row opens a panel</h4><div class="job">The panel slides in over the list in 280 ms. Closing it returns you to the same row.</div>
+<div class="feed" id="dl"></div><aside class="drawer" id="dr" aria-hidden="true"><b>Rule: Comment LINK</b><p style="margin:6px 0;color:var(--muted)">Funnel, last 30 days</p><div>420 comments → 260 taps → 180 follows → 64 leads</div><p style="margin-top:10px"><button class="b" type="button" id="drc">Close</button></p></aside></div>
+<div class="card demo"><h4>New row arrives politely</h4><div class="job">It slides in with a soft tint that fades over 1.4 s. While you hover the list, new rows wait behind a "1 new" pill.</div>
+<div class="feed" id="nf"></div><div style="margin-top:10px"><button class="b" type="button" id="nfb">Simulate a webhook</button></div></div>
+<div class="card demo"><h4>Bulk bar</h4><div class="job">Tick rows and a floating bar rises with the count and the actions. Escape clears the selection.</div>
+<div class="rows" id="rows"></div><div class="bulk" id="bulk"><span id="bc">0 selected</span><button class="b" type="button" style="min-height:28px">Add to list</button><button class="b" type="button" style="min-height:28px">Export</button></div></div>
+</div>
+<h3>Status by shape, not only colour</h3>
+<div class="card status" id="shapes"></div>
+<div class="note"><b>Conflict resolved.</b> The old Phase 5 asked for a page fade, a 2px card lift and count-up numbers. Per the skill: count-up is dropped. The route fade (<code>app/template.tsx</code>) and the staggered panel entrance on Home are dropped, because the first glance must not wait. The card lift becomes a hover fill, only on cards that open something. Button press feedback (scale 0.97, 80 ms) stays.</div>
+</div></section>
+
+<section class="band" id="a11y"><div class="wrap">
+<h2>11. Accessibility pass</h2>
+<div class="grid2" style="font-size:14px">
+<div class="card"><h3 style="margin-top:0">Must hold</h3><ul style="padding-left:18px;margin:0">
+<li>Muted text at least 4.5:1 on card, soft, hover and page, in both themes. The faint token #9299AD is for non-text only.</li>
+<li>Focus ring visible on every control: the inner fill of a selected tile, chart columns, heatmap cells, kanban cards.</li>
+<li>Taps of 44px or more on phones. Today the creator page has 39 targets under 36px, and Automations has 23.</li>
+<li>Red and green never carry meaning alone. Deltas get ▲ ▼. Risk dots get the word. The warm heatmap tier gets an underline.</li>
+</ul></div>
+<div class="card"><h3 style="margin-top:0">Charts and tables</h3><ul style="padding-left:18px;margin:0">
+<li>Each chart gets an <code>aria-label</code> summary (range, high, low, latest) and arrow-key focus on points.</li>
+<li>Values are spoken context first: "Tuesday 9 December, 2 accounts reached".</li>
+<li>Charts use <code>touch-pan-y</code>, so a vertical swipe still scrolls the page.</li>
+<li>Check with <code>prefers-contrast: more</code> and Windows high contrast: flags and focus stay visible. Run the colour-blindness emulation (deuteranopia, achromatopsia) on Home, Analytics and Automations.</li>
+</ul></div>
+</div>
+</div></section>
+
+<section class="band" id="fixture" style="background:var(--card)"><div class="wrap">
+<h2>12. Fixture and known totals, before any UI</h2>
+<p class="sub">Replace <code>lib/demo.ts</code>'s random sample with one fixed fixture, <code>lib/fixture.ts</code>, that triggers every problem rule. The expected answers are written here, outside the app's code. A Playwright test reads each tile, chart label, table footer and bell count, and fails on any mismatch.</p>
+<div class="grid2">
+<div class="card scrollx"><table id="fx1"><thead><tr><th>Input (30 days to 21 Dec)</th><th class="n" style="text-align:right">This period</th><th class="n" style="text-align:right">Before</th></tr></thead><tbody></tbody></table></div>
+<div class="card scrollx"><table id="fx2"><thead><tr><th>Expected on screen</th><th>Where it must appear, identically</th></tr></thead><tbody></tbody></table></div>
+</div>
+</div></section>
+
+<section class="band" id="phases"><div class="wrap">
+<h2>13. Phases (these replace old Phases 2–5)</h2>
+<p class="sub">One phase per "go". Each phase ends with a screenshot QA at 1440, 1024 and 375 px. Nothing is deployed or pushed unless you say so.</p>
+<ol class="ph" id="ph"></ol>
+</div></section>
+
+<footer class="band" style="background:var(--card);border-top:1px solid var(--line);font-size:13px;color:var(--muted)"><div class="wrap">Audit sources: live app at 127.0.0.1:8787 (Home, Analytics, Automations, Planner, Competitors, Discover, creator profile, Suggestions, Shortlists, Pipeline, Campaigns, Settings) at 1523 px and 390 px. API checks: <code>/api/competitors/benchmark</code>, <code>/api/metrics/posts</code>, <code>/api/automation/rules/stats</code>, <code>/api/automation/log</code>. Fixture numbers in section 12 are made up for the test. Every other number is from the live app.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const H=[
+ ["Engagement has three answers","Home: 7.00% (median post, on reach). Analytics table: 4.86% and 9.14% (per post, on reach). Competitors: 33.33% (median, on followers, \"small account\"). All three are labelled \"Engagement\".","Two named metrics from the word list. Own screens use Engagement on reach. Competitors and creators use Engagement on followers, including your own row in the benchmark. The label always says which."],
+ ["14 posts a week from 2 posts","Competitors shows @monoshiri.ai at 14 posts a week, above the 3–5 healthy range, and draws it as a full blue bar. The account's only posts are 29 and 30 Sept. The rate is worked out over the 1 day between them.","Posts a week = posts in the last 28 days ÷ 4, which gives 0 here. With no posts in the window, show the 0 in grey with \"last post 82 days ago\". Fix it on the server (competitors benchmark and creator stats) and add a unit test."],
+ ["The posts table ignores the range","Analytics is set to 30 days (22 Nov–21 Dec), but \"Posts · 2\" lists 29 and 30 Sept. Home's \"Top posts\" does the same. Best time to post is drawn from those 2 posts.","The table follows the page range, with a \"Show all posts\" link. Best time needs at least 8 posts. Below that, it shows a setup state (\"Post 6 more to see your best times\"), not two bright cells."],
+ ["DMs are counted three ways","Home and Automations: \"DMs sent, 30 days 17\" (DMs + private replies). Rule rows: \"sent\", which includes public replies (5+2+2+5 = 14 across the 4 rules listed). A deleted rule holds 8 more. The log has 22 sends.","Messages = DMs + private replies. Public replies are counted separately. Deleted rules show as one \"Removed rules\" row, so the rule list adds up to the KPI. Add a test that the list total equals the tile."]
+];
+$('hon').innerHTML=H.map(([t,s,f])=>`<div class="card"><span class="chip d">Honesty</span><h3 style="margin:10px 0 6px">${t}</h3><p style="font-size:14px;color:var(--ink2)">${s}</p><p style="font-size:14px;margin:0"><b style="color:var(--money)">Fix </b>${f}</p></div>`).join('');
+
+const F=[
+ ["Honesty","Discover strip","\"Low risk 107 of 182\" sits next to \"Creators 187\". The 5 creators without data are never mentioned.","Say \"107 of 182 with data\" in the tooltip. Count creators without data separately: \"5 not checked\"."],
+ ["Honesty","Discover \"Budget, one reel each\"","₹1.2Cr–3.7Cr is the sum across all 187 creators. Nobody books all of them, so the number means nothing.","Replace it with the median cost per reel for the current filter, and show the selection's total only when rows are ticked."],
+ ["Honesty","Discover while loading","\"Creators 0\" flashes while the sidebar already says 187.","Skeletons until data lands. Never flash a zero."],
+ ["Honesty","KPI delta pills (stat.tsx)","Green when up and red when down. There's no check for a tiny base, and no flip for metrics where lower is better.","Delta badge rules: a base under 5 reads \"was 1\" in grey. Cost-type metrics flip colour. Neutral metrics (posts, spend) stay grey. ▲ ▼ next to the colour."],
+ ["Honesty","Reach on Home","\"14\" appears twice, in the KPI and in the chart header. Daily reach of 0–2 sits next to posts with 186–288 reach, and a sentence explains why.","Say it once: the chart header becomes the selected tile. Unique and per-post reach get two names (word list), and the why moves into a tooltip."],
+ ["Salience","Home, first glance","The eye goes to the greeting, then to four equal KPIs. Nothing on the screen says what needs you.","Home becomes a Control center with a \"Needs you\" list: the bell items, each with its action."],
+ ["Salience","Health 100/100","A healthy score is the brightest, greenest number on Home and on Automations. That's inverted salience.","Healthy is quiet ink, with a small check shape. The number turns warm only when it's below 80, and then it carries the fix."],
+ ["Salience","Best-time heatmap","Two solid cobalt cells from 2 posts are the loudest marks on Analytics and Home.","Gate it at 8 posts. Use pale-to-medium tiers for the good slots. Warm is never used here, because no slot is a problem."],
+ ["Salience","Competitor bars","Single-row bars always fill 100% in brand blue, even 14 posts a week, which is out of range.","Bullet graph per row: grey healthy band (3–5), a target tick, and the bar. Out of range turns warm with ▲."],
+ ["Salience","Pipeline","The sidebar says 1, but every visible column shows 0. The 1 is in Declined, off-screen to the right.","Compact columns that fit 1440 px, or collapse empty stages into one narrow \"Empty: 6\" rail."],
+ ["Hierarchy","Automations order","9 template cards sit above \"Your rules\", so the things you manage start below the fold.","Order: status banner → rules (List and detail) → activity. Templates move into the \"New rule\" dialog."],
+ ["Hierarchy","Automations testers","AI Comment Shield and Collab Triage testers sit on a monitoring page.","Move them into the rule editor as a \"Try it\" tab, and into Settings → Labs."],
+ ["Hierarchy","Settings","The payout calculator and the opt-in link generator are workspace settings, next to Team and MCP.","Move them to Creators: payout on a campaign deliverable, opt-in on the creator profile."],
+ ["Hierarchy","Shortlists and Campaigns","The create form sits on top of the list, and the right panel says \"Pick or create\". Half the screen is a hole.","Open the first item by default. \"New\" becomes a button and dialog. The empty state appears only when there are zero items."],
+ ["Hierarchy","Planner header","7 buttons sit in one row (review link, CSV, check live, AI ideas, new, sample, account).","Primary: New post. AI ideas is a secondary button. The rest go in a ⋯ menu. Sample and account move to the top bar."],
+ ["Hierarchy","Planner default","An empty board with five tiny dashed columns, and 400px of blank page under it.","Default to a week calendar, with festival chips on the days and a \"stuck\" rail. Board stays one click away."],
+ ["Hierarchy","Creator profile CTA","\"Declined\" is the solid primary button, so a pipeline stage looks like the main action.","Primary is \"Add to list\" or \"Brief\". The stage is a quiet status pill with a menu."],
+ ["Words","KPI sub-lines","\"Likes, comments, saves, shares ÷ post reach\" under every tile. A row of tiles reads as a paragraph.","Sub-line = delta + one-word baseline (\"▲ 18% vs prior 30d\"). The definition goes in the (i) tooltip."],
+ ["Words","Weekly brief banner","A full-width sentence banner on Home and Analytics, saying there isn't enough data.","No data is a setup step, not news. With data, the brief is a button (\"Summarize my week\") that opens a panel."],
+ ["Words","Page subtitles","Every page has a sentence under its title (\"Reach, views and engagement from Meta, saved every night.\").","Remove them. The freshness goes in an \"Updated 02:10\" pill, whose tooltip states the job schedule."],
+ ["Words","Footers and notes","\"Flowingo writes only to people who…\", \"Official API only…\", \"Accounts reached counts each account once…\"","One trust line in Settings → Messages. Remove them from monitoring screens."],
+ ["Words","Creator cost estimate","A paragraph of the formula ending \"Rates in config.json cost_model\". That's developer text shown to a customer.","A range plus a \"How it's worked out\" tooltip that lists the factors. No file names."],
+ ["Words","Template cards","9 cards each with a description sentence.","Inside the New rule dialog, each card has a title, a trigger chip and an outcome chip. The sentence moves into the preview."],
+ ["Smell","Smoothed line on 0–2 counts","Reach per day draws waves through 0, 1 and 2. They look like big swings.","Use bars for daily counts under ~20 a day. Otherwise a straight line with 4–5 round ticks, the previous period dashed in grey, and a dotted tail for today."],
+ ["Smell","KPI tiles don't drive anything","Analytics tiles only report, and the chart is always reach.","Classic strip: selecting a tile (soft fill, faint ring, aria-pressed) changes the main chart."],
+ ["Smell","Health breakdown","Seven mini-cards of \"15/15\" in monospace: a wall of identical numbers.","One segmented bar of the 7 factors. When everything is healthy it's grey with a check. A factor below max turns warm and names its fix. Detail lives in the tooltip."],
+ ["Smell","Recent activity","A box that scrolls inside the page, green dots on every row, and full DM sentences.","Table with time, person, rule, kind chip and a status shape. One line each, with the full text in the row's panel."],
+ ["Smell","Native select","\"Usual ▾\" in Comment Shield, and a native select in the payout calculator.","Use the kit's dropdown menu."],
+ ["Smell","Range control","Only 7, 14 and 30 days. No custom range and no compare.","Range pill with a popover calendar and \"Compare to previous period\"."],
+ ["Smell","Risk dots","Low and Medium are told apart only by a green or orange dot.","Shape plus word: ● Low, ▲ Medium, ■ High."],
+ ["Smell","Mixed fonts","Tagged media likes and mini stats are in monospace, inside regular text.","Geist with tabular numbers everywhere. Mono only for codes and handles in tables."],
+ ["Smell","Gradient surfaces","Card gradient and header glow on every page.","Flat card and page colours on dashboards. A glow at most on empty states and login."],
+ ["Phone","Automations","4,293 px tall: health boxes, then 9 templates, then rules.","Status banner, then rules list. Everything else is one tap away."],
+ ["Phone","Pipeline and Campaigns","Horizontal page overflow (scrollWidth 390 vs 375).","Kanban becomes a stage list with a segmented stage picker. Campaign form goes into a sheet."],
+ ["Phone","Odd KPI tile","On Analytics and Automations, the 5th tile sits alone across the full width.","Span both columns with a short sparkline, or fold the number into a neighbour's tooltip."],
+ ["Phone","KPI labels wrap","\"Accounts reached, 30 days\" and \"Profile visits, 30 days\" take two lines.","The range lives in the toolbar once. Labels are \"Reach\" and \"Profile visits\"."],
+ ["Phone","Tap targets","Creator page has 39 controls under 36px tall. Automations has 23.","At least 44px on touch through a pointer:coarse variant."],
+ ["Motion","Load animations","Home panels fade and rise with a stagger, and every route fades. The first glance waits about 0.5 s.","Remove both. Show final values on load."],
+ ["Motion","Card hover lift","Every Home panel lifts 1px on hover, even ones that do nothing.","Hover fill only on things that open something."],
+ ["Polish","Sidebar footer","\"Signed in with the dashboa…\" is cut off.","The avatar menu holds this. The footer shows name and role only."],
+ ["Polish","Sidebar counts","Discover 187 and Suggestions 96 make the sidebar a second dashboard.","Counts only where action is waiting (Planner reviews, unseen alerts), using the same numbers as the bell."]
+];
+const order=["Honesty","Salience","Hierarchy","Words","Smell","Phone","Motion","Polish"];
+const cnt=order.map(o=>[o,F.filter(f=>f[0]===o).length+(o==="Honesty"?H.length:0)]);
+const mx=Math.max(...cnt.map(c=>c[1]));
+$('sevbars').innerHTML=cnt.map(([o,n],i)=>`<div class="r"><span>${o}</span><span class="t"><i class="${i<2?'h':''}" style="width:${n/mx*100}%"></i></span><span class="tnum" style="text-align:right">${n}</span></div>`).join('');
+const tone={Honesty:'d',Salience:'h',Hierarchy:'b',Words:'',Smell:'',Phone:'',Motion:'',Polish:''};
+$('flist').innerHTML=F.map(([s,w,x,f])=>`<div class="find"><div><span class="chip ${tone[s]}">${s}</span></div><div><div class="w">${w}</div><div class="s">${x}</div><div class="f">${f}</div></div></div>`).join('');
+
+const V=[
+ ["Home","Pretty, not useful yet","Greeting, then 4 equal KPIs","What needs you (count + actions)","8","3,175 px"],
+ ["Analytics","Honest-ish, a report","Wavy reach chart","Selected metric vs previous period","6","2,593 px"],
+ ["Automations","Busy, inverted","Green 100/100, template grid","A failing rule, or the rules list","16","4,293 px"],
+ ["Planner","Empty tool","Toolbar of 7 buttons","This week's slots and what's stuck","1","1,299 px"],
+ ["Competitors","Wrong number shown proud","A full blue bar of 33%","Who moved, and where you rank","2","1,050 px"],
+ ["Discover","Good table, bad strip","Budget ₹1.2Cr–3.7Cr","Search, then the first rows","5","1,303 px"],
+ ["Creator profile","Rich, wordy","Wavy chart + Declined button","Cost per reel, ER, fit","8","3,675 px"],
+ ["Shortlists / Campaigns","Half-empty","Create form","The open list or campaign","2","800 px"],
+ ["Pipeline","Hides its only card","Empty columns","The one card in Declined","1","overflows"],
+ ["Settings","Mixed bag","Payout calculator","Accounts and their status","8","1,864 px"]
+];
+$('vt').querySelector('tbody').innerHTML=V.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td class="n">${r[4]}</td><td class="n">${r[5]}</td></tr>`).join('');
+$('works').innerHTML=["Phase 1 type scale and the createCn merger: sizes are consistent everywhere.","Discover's table: tabular, right-aligned numbers, avatars, a sortable header, and a Hinglish search that feels like magic.","Dash for no data, and honest empty states (\"Meta reports daily new followers only for 100+\").","Follower meter \"39 of 100\" on Audience: the meter-with-cap pattern, already right.","Health score with grouped Meta errors and plain-language fixes is a real differentiator. It only needs quieter styling.","Ctrl+K palette, confirm dialogs instead of browser prompts, and the rule editor drawer."].map(x=>`<li>${x}</li>`).join('');
+
+const S=[["Home","✓","✗","~","~","✗","~","✗"],["Analytics","✓","~","~","✓","✗","~","✗"],["Automations","~","✗","✓","~","~","~","✗"],["Planner","~","✗","~","✗","✓","✓","✗"],["Competitors","~","✗","~","~","✗","✓","✗"],["Discover","✓","✗","~","✓","—","—","✗"],["Creator","~","✗","~","~","~","—","✗"],["Campaigns","~","✗","~","✗","~","—","✗"]];
+$('st').querySelector('tbody').innerHTML=S.map(r=>`<tr>${r.map((c,i)=>i?`<td style="color:${c==='✗'?'var(--down)':c==='✓'?'var(--money)':'var(--muted)'}">${c}</td>`:`<td><b>${c}</b></td>`).join('')}</tr>`).join('');
+$('mnow').innerHTML=[["Route fade on every page","app/template.tsx","Drop"],["Staggered panel rise on Home","app/page.tsx Panel","Drop"],["Card hover lift (−1px + shadow)","Home panels","Fill only on clickable cards"],["Skeleton pulse","StatCard, charts","Keep (sized like the content)"],["Drawer slide","rule editor, competitor drawer","Keep, retime to 280 ms"],["Charts redraw on range change","viz.tsx AreaChart","Morph, keyed by date"],["No rolling numbers","all KPIs","Add for live changes only"],["Reduced motion","globals.css","Keep; extend to Motion's own animations (useReducedMotion)"]].map(([a,b,c])=>`<div class="card" style="padding:14px"><b>${a}</b><div style="color:var(--muted);font-size:13px">${b}</div><div style="margin-top:4px">→ ${c}</div></div>`).join('');
+
+const W=[["Reach","Unique accounts that saw anything in the period (Meta de-duplicates)","Analytics, Home","Accounts reached (unique), Reach (unique)"],["Post reach","Accounts that saw one post, over its life","Posts table, top posts","Reach (on a post row it's always \"post reach\")"],["Engagement on reach","(likes + comments + saves + shares) ÷ post reach, median post","Own account: Home, Analytics","Engagement, ER"],["Engagement on followers","(likes + comments) ÷ followers, median of recent posts","Competitors, Discover, creator","Engagement, ER"],["Posts a week","Posts in the last 28 days ÷ 4","Competitors, creator","—"],["Messages","DMs + private replies sent by Flowingo","Automations, Home","DMs sent"],["Public replies","Replies posted under comments","Automations","Sent (mixed)"],["Leads","People who shared an email or phone and didn't delete it","Automations","Leads captured"],["Lookups","New creator fetches charged to the monthly 300","Discover, Settings","Credits"],["Cost per reel","Estimated fee range for one reel, before agency fee","Discover, creator, campaigns","Budget, Rate"]];
+$('wl').querySelector('tbody').innerHTML=W.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td style="color:var(--muted)">${r[3]}</td></tr>`).join('');
+
+// screens: name, question, numbers, problems, actions, forms, A, B, rec
+const SC=[
+ {n:"Home",q:"What needs me today, and is the account growing?",
+  nums:"Followers (▲ vs 30 days ago) · Reach · Engagement on reach · Messages sent · Leads",
+  prob:["DM send failed in the last 24 h (any code but 2534001)","Planned post for today/yesterday not live by +6 h IST","Plan item in review or changes > 48 h","Competitor alert unseen","Lookups ≥ 80% of 300 before the 25th","Account token error or Connected tools off"],
+  act:"Each row in Needs you: Fix connection · Open post · Nudge reviewer · Open alert · Raise limit / wait. After acting, the row's icon becomes a check and a one-line toast confirms.",
+  form:"KPIs = number + delta + 7-day sparkline (history). Needs you = list with status shapes. This week = 7 day-cells with planned format chips (dashed = not done yet, warm = missed). Setup checklist (connect → Connected tools → first rule → first planned post) replaces Needs you until done.",
+  A:["Control center","KPI cards on top. Left 8 columns: \"Needs you\" list, then This week strip. Right 4 columns: Messages funnel mini plus competitor movers.",[[12,'k','Toolbar: range · Updated'],[3,'k','Followers'],[3,'k','Reach'],[3,'k','Eng. on reach'],[3,'k','Messages'],[8,'a','Needs you: 6 · each row with its action'],[4,'l','Messages funnel (mini)'],[8,'l','This week: 7 day cells'],[4,'l','Competitor movers (3 rows)']]],
+  B:["Classic strip + attention row","KPI strip that drives one chart. An attention row of up to 3 items sits above it. Plan and DMs below in pairs.",[[12,'a','Attention: 3 items · noun + number + action'],[3,'k','Followers'],[3,'k','Reach'],[3,'k','Eng.'],[3,'k','Messages'],[12,'x','Chart of the selected tile'],[6,'l','This week'],[6,'l','Messages']]],rec:'A'},
+ {n:"Analytics",q:"Is the account growing, and what's driving it?",
+  nums:"Reach · Views · Interactions · Profile visits · Follows (when ≥100 followers) · Website taps",
+  prob:["Reach ▼ > 30% vs previous same-length period on a base ≥ 100","No post in 14 days","A post's engagement on reach < 0.5× the account median (settled, > 48 h)","Daily job missed (data older than 30 h)"],
+  act:"Plan a post · Open the post · Retry data refresh",
+  form:"Selectable tile drives the main chart (bars under ~20/day, else a line; previous period dashed grey; today dotted). Ranked lists with 3px share bars: formats, audience (follower/non), top posts. Best times = heatmap gated at 8 posts. Posts = DataTable following the range.",
+  A:["Classic strip","Selectable KPI strip and main chart in one card, then ranked lists in pairs, then the posts table.",[[12,'k','Range pill · Compare · Updated'],[2,'k','Reach'],[2,'k','Views'],[2,'k','Interactions'],[2,'k','Profile visits'],[2,'k','Follows'],[2,'k','Web taps'],[12,'x','Main chart: selected metric · previous dashed'],[6,'l','Views by format (ranked)'],[6,'l','Followers vs non-followers'],[6,'l','Best times (≥ 8 posts)'],[6,'l','Top posts (ranked)'],[12,'l','Posts table (range-aware)']]],
+  B:["Control center","Each metric is its own card with a small chart and a \"from X\" baseline. A right column shows what moved.",[[4,'c','Reach + chart'],[4,'c','Views + chart'],[4,'l','What moved: top posts by Δ'],[4,'c','Interactions + chart'],[4,'c','Profile visits + chart'],[4,'l','Audience']]],rec:'A'},
+ {n:"Messages (Automations)",q:"Are my DM rules working, and is anything blocked?",
+  nums:"Messages sent · Leads · Health (quiet unless < 80) · This hour (meter of the cap) · Rules live",
+  prob:["Any failed send in 24 h → grouped by reason","Account paused (code 368) → banner with the time left","Rule with ≥ 20 comments and 0 taps in 7 days","Follow → lead drop worse than 1.5× its own 30-day normal","This hour ≥ 80% of the cap"],
+  act:"Open the error's fix · Edit rule · Pause rule · Rewind 7 days · Export leads",
+  form:"Status banner (one line, by shape). Rules = list rows with 14-day send bars, a status shape and messages/leads. Selected rule = funnel (comment → tap → follow → lead) with a grey ghost of the previous period, plus a condensed run bar per conversation. Hour meter = value of cap.",
+  A:["List and detail","Rules list on the left. The selected rule's funnel and conversations on the right. Status banner on top.",[[12,'a','Status: ● Sending · 1 failed today · Fix'],[3,'k','Messages'],[3,'k','Leads'],[3,'k','This hour 12 of 500'],[3,'k','Rules live'],[5,'l','Rules: shape · name · 14-day bars · msgs · leads'],[7,'x','Selected rule: funnel + conversations'],[12,'l','Activity table (time · person · rule · kind · status)']]],
+  B:["Status board","One row of daily send bars per rule. Only bad days are coloured. The open problem sits on top.",[[12,'a','Open problem: #200 Connected tools off · since 16 Dec'],[12,'l','Rule A ▮▮▮▮▮▮▮▮▮▮▮▮▮▮ 98%'],[12,'l','Rule B ▮▮▮▮▮▮▮▮▮▮▮▮▮▮ 100%'],[12,'l','Activity']]],rec:'A'},
+ {n:"Planner",q:"What's going out this week, and what's stuck?",
+  nums:"Planned · Posted · Missed · On plan % · Waiting for review",
+  prob:["Planned slot passed with nothing live (+6 h)","Item in review or changes > 48 h","Day with a festival chip and nothing planned (from 5 days before)"],
+  act:"Mark posted / skip · Nudge or open review link · Plan for festival (pre-filled)",
+  form:"Week calendar is the main view: day columns with item cards (format chip, status shape). Missed = warm dashed card. Stuck rail on the right. Adherence = bullet graph (posted vs planned, target 80%).",
+  A:["Week calendar + stuck rail","A 7-day grid fills the screen, with a 3-column rail of stuck items. Board and month are one click away.",[[12,'k','‹ This week › · Planned 6 · Posted 3 · Missed 1 · On plan 75% (bullet)'],[9,'x','Mon … Sun cards'],[3,'a','Stuck: 2 · nudge']]],
+  B:["Board first","The kanban stays as it is, with compact columns and the stuck items flagged inside.",[[12,'k','Stats'],[3,'l','Ideas'],[3,'l','In review (flagged)'],[3,'l','Approved'],[3,'l','Posted']]],rec:'A'},
+ {n:"Competitors",q:"Who is moving, and where do I rank?",
+  nums:"Your rank on engagement on followers · Followers Δ 7d · Posts a week · Reel views (median)",
+  prob:["Rival post spike (≥ 2.5× ER or ≥ 3× views)","Follower spike","Paid collab spotted","You below the tier benchmark"],
+  act:"Open post · Save hook to Planner idea · Track the brand in Discover",
+  form:"Leaderboard rows (you highlighted with a soft fill): rank, avatar, handle, value, delta pill, 12-week sparkline. Alerts as chips on the row they belong to. Benchmarks as bullet graphs with the tier band.",
+  A:["Leaderboard","Ranked rows with sparklines and alert chips. The metric is picked with a segmented control.",[[12,'k','Metric: Eng. on followers · Followers · Posts/wk · Views'],[8,'x','1 ◉ rival · 4.1% ▲ · spark · ⚑ spike'],[4,'l','Benchmarks (bullets)'],[8,'l','… you (tinted row)'],[4,'a','Alerts: 2']]],
+  B:["Monitor grid","Accounts × 8 weeks heatmap of engagement. Warm tier = below benchmark.",[[12,'k','KPIs'],[9,'x','Accounts × weeks heatmap'],[3,'a','Needs attention']]],rec:'A'},
+ {n:"Creators: Discover",q:"Which creators fit this brief, at what cost?",
+  nums:"Results · Median cost per reel · Median engagement on followers · Lookups (meter of 300)",
+  prob:["Fake-follower risk High","Engagement on followers < tier floor","Lookups ≥ 80%"],
+  act:"Add to list · Open profile · Brief",
+  form:"DataTable (search, chips, sort, pages of 50). The ticked rows bring up the bulk bar. Hover preview card. Row opens a side panel (List and detail). Lookup meter shows its cap and its action.",
+  A:["List and detail","Table on the left, selected creator panel on the right (keeps your place).",[[12,'k','Search (Hinglish) · filter chips · Lookups 14 of 300'],[7,'x','Table: creator · niche · followers · eng. · views · cost · risk'],[5,'l','Panel: KPIs, last 9 posts, cost, actions']]],
+  B:["Table only","Full-width table. The row opens the profile page.",[[12,'k','Search + chips'],[12,'x','Table']]],rec:'A'},
+ {n:"Creators: Campaigns",q:"Is this campaign delivering for its spend?",
+  nums:"Spend of budget · Views · CPV (lower better) · Engagements · Deliverables posted of planned",
+  prob:["Deliverable past due and not posted","CPV > 1.2× the India band for the tier","Spend > 100% of budget"],
+  act:"Nudge creator (copy message) · Mark posted · Open post",
+  form:"Budget = bullet graph with a target and the spent bar. Deliverables = rows with due date, a warm overdue chip and an action. Views per day = bars with deliverable annotations.",
+  A:["Control center","Campaign KPIs with budget bullet. Deliverables list is the main view.",[[3,'k','Spend of budget'],[3,'k','Views'],[3,'k','CPV'],[3,'k','Posted 4 of 6'],[8,'a','Deliverables: overdue first'],[4,'l','Views per day + annotations']]],
+  B:["List and detail","Campaign list on the left, the report on the right.",[[4,'l','Campaigns'],[8,'x','Report']]],rec:'A'}
+];
+const wf=rows=>`<div class="wf">${rows.map(([s,k,t])=>`<div class="${k}" style="grid-column:span ${s}">${t}</div>`).join('')}</div>`;
+$('scr').innerHTML=SC.map(s=>`<div style="padding:26px 0;border-top:1px solid var(--line)"><h3 style="margin-top:0;font-size:20px">${s.n}</h3><p style="font-size:17px;margin-bottom:12px">“${s.q}”</p>
+<div class="spec"><dl><dt>Numbers</dt><dd>${s.nums}</dd><dt>Problems</dt><dd><ul style="margin:0;padding-left:18px">${s.prob.map(p=>`<li>${p}</li>`).join('')}</ul></dd><dt>Actions</dt><dd>${s.act}</dd><dt>Forms</dt><dd>${s.form}</dd></dl>
+<div style="display:grid;gap:10px">${['A','B'].map(k=>`<div class="opt ${s.rec===k?'rec':''}"><h4>${k}. ${s[k][0]}</h4><p>${s[k][1]}</p>${wf(s[k][2])}</div>`).join('')}</div></div></div>`).join('')+
+`<div style="padding:26px 0;border-top:1px solid var(--line);font-size:14px"><h3 style="margin-top:0;font-size:20px">The rest</h3><ul style="padding-left:18px">
+<li><b>Creator profile</b>: Classic strip. A selectable KPI strip (followers, eng. on followers, median reel views, posts a week, cost per reel, sponsored share) drives the per-post chart, which is bars per post with the median line. The cost tooltip lists the factors. Actions: Add to list (primary), Brief, Rate card, then a stage pill.</li>
+<li><b>Shortlists</b>: List and detail, opening the first list. Rows are creator, cost and engagement, with the list's total cost range in the footer.</li>
+<li><b>Pipeline</b>: an admin tool, not a dashboard. Compact kanban that fits 1440 px, empty stages collapsed, a next-step line per card. On phones, a stage picker plus a list.</li>
+<li><b>Settings</b>: a content page capped at 1180 px. Tabs: Accounts · Team · Messages (limits, trust line) · Connectors (MCP) · Labs (Comment Shield, Collab triage) · Legal.</li>
+<li><b>Client review page</b> (<code>/review/?t=</code>): stays outside the app chrome. Cards with an image, caption and big Approve / Ask for changes buttons (44px), and a count of what's left at the top.</li>
+<li><b>Login</b>: the only place a brand glow and logo moment are allowed.</li></ul></div>`;
+
+const TK=[["--page","#F7F8FC","#0B0E1A","App background"],["--card","#FFFFFF","#12162A","Panels"],["--soft","#F1F3F8","#1A1F36","Hover, segmented track"],["--ink","#0F1426","#EEF0F7","Primary text"],["--ink-2","#363E54","#C3C8D9","Secondary text, unselected values"],["--muted","#5A627A","#8E95AD","Labels, axes (≥ 4.5:1)"],["--line","rgb(15 20 38 / .08)","rgb(255 255 255 / .09)","Hairlines, tracks"],["--brand","#1B36D1","#7B8FFF","People, reach, messages, selection, focus"],["--brand-ink","#122596","#A9B6FF","Brand text on light"],["--money","#0F7F57","#34C48B","Cost, budget, fees, EMV"],["--up","#0F7F57","#34C48B","Good change"],["--down","#D23F45","#FF6B70","Bad change on a real base"],["--warn","#B45309","#F6B100","Needs attention: overdue, below target"],["--tip","#0F1426","#2A3354","Tooltip surface"],["--live","#12A150","#34C48B","Live dot only"]];
+$('tk').querySelector('tbody').innerHTML=TK.map(([n,l,d,j])=>`<tr><td><code>${n}</code></td><td><span class="sw" style="background:${l}"></span><span class="tnum">${l}</span></td><td><span class="sw" style="background:${d}"></span><span class="tnum">${d}</span></td><td>${j}</td></tr>`).join('');
+$('ent').innerHTML=[["#1B36D1","Audience and messages","Followers, reach, views, interactions, messages, leads, the selected tile, focus."],["#0F7F57","Money","Cost per reel, budget, spend, CPV, EMV, fees. Lower-is-better money flips red and green."],["#B45309","Needs you","Overdue, missed, failed, out of range. The only warm hue, always with a shape or word."],["#9299AD","Everyone else","Rivals in charts, previous period, unselected tiles, healthy states."]].map(([c,t,d])=>`<div class="card" style="padding:14px"><span class="sw" style="background:${c}"></span><b>${t}</b><div style="color:var(--ink2);margin-top:4px">${d}</div></div>`).join('');
+
+const CP=[["StatGrid / StatCard","Have → change","Selectable (aria-pressed, soft fill + ring), delta badge rules, \"was N\", sparkline same window as chart, no sentence sub-line","All"],["DataTable","Have","Add sticky header, page size 50, row → side panel, bulk bar","Discover, posts, leads, log"],["Tabs / Segment","Have","Shrink and truncate, never scroll","All"],["Badge / Tip / InfoTip / Popover","Have","One dark tooltip: big value first, muted line under","All"],["PageHeader","Have → slim","Title + toolbar only. Account and sample move to the top bar","All"],["TopBar + Bell + UserMenu","New","Attention panel from /api/attention, count matches Home","Shell"],["BottomNav + MenuGrid","New","5 items, More = 3-column grid","Phone"],["DateRange (+ compare)","New","Presets, popover calendar Monday-first, band with end caps, ‹ › step, bottom sheet on phone","Analytics, Home, Messages, Competitors"],["TimeChart","Replace AreaChart","Bars or line by data, round ticks, dashed previous, dotted today, scrub headline, keyed morph, annotations from posts","Analytics, Home, creator"],["RankedList","New","3px share bar on the row's bottom edge, <0.1%, click filters","Analytics, Home"],["Heatmap","Change","Classed tiers (pale→medium), gate at 8 posts, focusable cells, IST","Analytics"],["BulletGraph","New","Bar, target tick, 3 grey ranges, projected segment","Competitors, Campaigns, Planner adherence"],["Meter","New","\"14 of 300\", warn past 80%, action on the meter","Lookups, hourly cap, audience 100"],["Funnel","New","Equal-height bars, % of step 1, drop chips, worst drop warm, ghost of previous","Messages"],["RunBar","New","One conversation's steps as a segmented bar ending on the result word","Messages log"],["StatusShape","New","Running arc, idle ring, done check, failed square, paused bars; 200 ms morph","Rules, plan items, jobs"],["AttentionList","New","Row: shape, noun + number, action button; after action it becomes a check + toast","Home, bell"],["SetupChecklist","New","4 steps with progress, hidden when done","Home"],["SidePanel","Have (drawer) → generalise","280 ms, returns to scroll position, URL keeps the selection","Rules, creators, competitors"],["BulkBar","Have (selection-bar) → restyle","Floating, Escape clears","Discover, leads"],["Rolling","New","Digit columns, 400 ms, live changes only","Messages, This hour, bell"],["Empty / Setup / Sample states","Have → extend","No data = setup step with one action; sample = ribbon","All"]];
+$('cp').querySelector('tbody').innerHTML=CP.map(r=>`<tr><td><b>${r[0]}</b></td><td><span class="chip ${r[1].startsWith('New')?'b':''}">${r[1]}</span></td><td>${r[2]}</td><td style="color:var(--muted)">${r[3]}</td></tr>`).join('');
+
+const MT=[["Hover highlight, selected fill, legend chip","Point at","140 ms","ease-out","--dur-1"],["Tooltip","Point at","100 ms fade; moves with no delay","ease-out","--dur-0"],["Headline on scrub","Point at","instant swap","none","—"],["Button press","Point at","80 ms, scale .97","ease-out","--dur-0"],["Number that changed (live, after action)","Changed","400 ms roll","ease-out","--dur-3"],["Chart morph on range/filter","Changed","400 ms","cubic-bezier(.65,0,.35,1)","--dur-3"],["Status shape change","Changed","200 ms","ease-in-out","--dur-2"],["New row tint → normal","Changed","1.4 s","linear","--dur-fade"],["Side panel / drawer","Went","280 ms","cubic-bezier(.2,.8,.2,1)","--dur-panel"],["Bulk bar in / out","Went","200 ms, slide 10px + fade","ease-out in, ease-in out","--dur-2"],["Dialog / popover","Went","160 ms, scale .98 → 1 + fade","ease-out","--dur-2"],["Menu grid (phone)","Went","200 ms fade + 8px rise","ease-out","--dur-2"],["Skeleton → content","Changed","swap, no fade over 120 ms","—","—"],["Page load / route change","—","none","—","—"]];
+$('mt').querySelector('tbody').innerHTML=MT.map(r=>`<tr>${r.map((c,i)=>`<td>${i===4&&c!=='—'?`<code>${c}</code>`:c}</td>`).join('')}</tr>`).join('');
+
+// demos
+const days=[1820,2140,2010,3220,2890,3410,4120,3880,3020,2710,3650,4980,5230,5130];
+const total=days.reduce((a,b)=>a+b,0);
+const sc=$('scrub'),mxd=Math.max(...days),fmt=n=>n.toLocaleString('en-IN');
+sc.innerHTML=days.map((v,i)=>`<button type="button" aria-label="${8+i} December, ${fmt(v)} accounts reached" style="height:${v/mxd*100}%" data-i="${i}"></button>`).join('');
+const show=i=>{sc.classList.toggle('on',i!=null);[...sc.children].forEach((b,k)=>b.classList.toggle('sel',k===i));$('sl').textContent=i==null?'Reach, 14 days':`${8+i} December`;$('sv').textContent=fmt(i==null?total:days[i]);};
+show(null);
+sc.addEventListener('pointerover',e=>{const i=e.target.dataset.i;if(i!=null)show(+i)});
+sc.addEventListener('focusin',e=>{const i=e.target.dataset.i;if(i!=null)show(+i)});
+sc.addEventListener('pointerleave',()=>show(null));
+sc.addEventListener('focusout',()=>show(null));
+sc.addEventListener('keydown',e=>{const i=+(e.target.dataset.i||0);const j=e.key==='ArrowRight'?i+1:e.key==='ArrowLeft'?i-1:null;if(j!=null&&sc.children[j]){e.preventDefault();sc.children[j].focus()}});
+let dm=1184;
+const roll=$('roll');
+const draw=()=>{const t=fmt(dm);roll.setAttribute('aria-label',t);if(roll.children.length!==t.length){roll.innerHTML=[...t].map(c=>/\d/.test(c)?`<span class="d"><span>${'0123456789'.split('').map(n=>`<span>${n}</span>`).join('')}</span></span>`:`<span>${c}</span>`).join('')}[...t].forEach((c,k)=>{const col=roll.children[k].firstElementChild;if(col&&/\d/.test(c))col.style.transform=`translateY(${-Number(c)*1.2}em)`})};
+draw();$('rollb').addEventListener('click',()=>{dm+=1;draw()});
+const sets=[[3,5,4,7,6,8,9],[5,4,6,3,7,5,4]];
+const mo=$('morph');mo.innerHTML=sets[0].map(()=> '<i></i>').join('');
+const setm=r=>[...mo.children].forEach((b,k)=>b.style.height=sets[r][k]/9*100+'%');setm(0);
+document.querySelectorAll('[data-r]').forEach(b=>b.addEventListener('click',()=>setm(+b.dataset.r)));
+const dl=$('dl'),dr=$('dr');
+dl.innerHTML=['Comment LINK · 64 leads','DM PRICE · 12 leads','Story reply · 0 leads','Freebie · 9 leads'].map(t=>`<div><button class="b" type="button" style="min-height:30px;width:100%;text-align:left;border:0">${t}</button></div>`).join('');
+let last=null;
+dl.addEventListener('click',e=>{if(e.target.closest('button')){last=e.target.closest('button');dr.classList.add('open');dr.setAttribute('aria-hidden','false');$('drc').focus()}});
+$('drc').addEventListener('click',()=>{dr.classList.remove('open');dr.setAttribute('aria-hidden','true');last?.focus()});
+const nf=$('nf');let hov=false,queued=0,nn=0;
+const names=['@riya.k','@dev_bakes','@mumbai.eats','@stylebyanu','@karan.fit'];
+const row=t=>`<div class="new"><span>${t}</span><span class="tnum" style="color:var(--muted)">now</span></div>`;
+nf.innerHTML=['@asha.m · DM sent','@neel · lead saved','@tanvi · tap'].map(t=>`<div><span>${t}</span><span style="color:var(--muted)">2m</span></div>`).join('');
+nf.addEventListener('pointerenter',()=>hov=true);
+nf.addEventListener('pointerleave',()=>{hov=false;if(queued){const p=nf.querySelector('.pill');p&&p.remove();for(;queued>0;queued--)nf.insertAdjacentHTML('afterbegin',row(names[nn++%5]+' · DM sent'))}});
+$('nfb').addEventListener('click',()=>{if(hov){queued++;let p=nf.querySelector('.pill');if(!p){nf.insertAdjacentHTML('afterbegin','<div class="pill" style="justify-content:center"><span class="chip b"></span></div>');p=nf.querySelector('.pill')}p.querySelector('.chip').textContent=queued+' new'}else nf.insertAdjacentHTML('afterbegin',row(names[nn++%5]+' · DM sent'));while(nf.children.length>6)nf.lastElementChild.remove()});
+const rows=$('rows'),bulk=$('bulk');
+rows.innerHTML=['Kusha Kapila','Prajakta Koli','Komal Pandey','Naveen Singh'].map((n,i)=>`<label><input type="checkbox" id="c${i}">${n}</label>`).join('');
+const upd=()=>{const n=rows.querySelectorAll('input:checked').length;$('bc').textContent=n+' selected';bulk.classList.toggle('on',n>0)};
+rows.addEventListener('change',upd);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){rows.querySelectorAll('input').forEach(x=>x.checked=false);upd();if(dr.classList.contains('open'))$('drc').click()}});
+const SH=[["Running",'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="var(--line2)" stroke-width="2"/><path d="M10 3a7 7 0 0 1 7 7" fill="none" stroke="var(--brand)" stroke-width="2" stroke-linecap="round"/></svg>'],["Idle / off",'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/></svg>'],["Live / done",'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="var(--brand)"/><path d="M6.5 10.2l2.3 2.3 4.7-4.9" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'],["Needs you",'<svg viewBox="0 0 20 20"><path d="M10 2.5l8 14.5H2z" fill="var(--warn)"/><path d="M10 8v4M10 14.2v.1" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>'],["Failed / blocked",'<svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="3" fill="var(--down)"/><path d="M7 7l6 6M13 7l-6 6" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>'],["Paused",'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--ink2)" stroke-width="1.5"/><path d="M8 7v6M12 7v6" stroke="var(--ink2)" stroke-width="1.8" stroke-linecap="round"/></svg>'],["Planned (not yet)",'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="2.5 2.5"/></svg>']];
+$('shapes').innerHTML=SH.map(([t,s])=>`<span>${s}${t}</span>`).join('');
+
+const FX1=[["Followers (end)","12,480","11,902"],["Reach (unique)","48,200","41,000"],["Profile visits","1,930","2,140"],["Posts in range","9","7"],["Median engagement on reach","6.1%","5.4%"],["Comments on Comment-LINK rule","420","380"],["→ opener taps","260","—"],["→ follow confirmed","180","—"],["→ leads","64","—"],["Lookups used / limit","262 / 300","—"],["Failed DM (#200) at 21 Dec 10:12","1","—"],["Planned reel Tue 16 Dec, nothing live","1","—"],["Items in review > 48 h","2","—"],["Unseen competitor post spike","1","—"],["Story reply rule: comments → messages","3 → 3","was 1"]];
+$('fx1').querySelector('tbody').innerHTML=FX1.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n" style="color:var(--muted)">${r[2]}</td></tr>`).join('');
+const FX2=[["Followers 12,480 · ▲ 4.9%","Home tile, Analytics tile tooltip, Competitors \"you\" row"],["Reach 48.2K · ▲ 17.6%","Home tile, Analytics tile, chart tooltip total (sum of days in the chart ≠ unique: the tooltip says so)"],["Profile visits 1,930 · ▼ 9.8% (red)","Analytics tile only"],["Engagement on reach 6.1% · ▲ 0.7 pt","Home, Analytics. Never on Competitors"],["Funnel 420 → 260 (62%) → 180 (43%) → 64 (15%)","Rule panel funnel and rule row (64 leads)"],["Drops −38% · −31% · −64%; the last is warm","Funnel chips"],["Lookups 262 of 300 · meter warm (87%)","Discover meter, Settings, bell row"],["Bell = 6 (DM error, missed reel, 2 reviews, spike, lookups)","Bell badge = Home \"Needs you\" count = sum of rows"],["Missed reel on Tue 16 Dec is warm dashed","Planner week, Home This week"],["Story rule shows \"was 1\" in grey, no %","Rule row delta"],["No count-up: first capture after load shows final values","Every tile"]];
+$('fx2').querySelector('tbody').innerHTML=FX2.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('');
+
+const P=[
+ ["Phase 2 · Truth and the frame","Make every number right, then build the chrome every page shares.",["Fix honesty 1–4 and Discover's base/budget/zero flash (server: competitors benchmark posts-a-week; metrics posts range; automation stats split messages/public, removed-rules row). Unit tests for each.","Word list applied everywhere: labels, tooltips, CSV headers, MCP tool descriptions.","Tokens: light + dark values in globals.css (dark ships hidden behind data-theme until Phase 6), entity colours, remove raw emerald/amber/rose classes, flat surfaces on dashboard pages.","lib/fixture.ts + Playwright known-totals test (section 12), wired to the Sample data switch.","TopBar (title, account switcher, ⌘K, bell, avatar menu), GET /api/attention (read-only aggregate), SidebarCollapse, 7-item IA, phone BottomNav + MenuGrid, ? shortcut sheet.","Remove route fade, Home entrance stagger and card lift."],"Known-totals test passes. Bell count equals the sum of its rows. Sentence count on the chrome is 0. No horizontal scroll at 375 px on any page.","studio/app/globals.css, components/shell/*, lib/v2.ts, lib/fixture.ts, modules/competitors.py, modules/metrics.py, modules/automation.py, new modules/attention.py, e2e/known-totals.spec.ts"],
+ ["Phase 3 · Home and Analytics","The two screens people open daily.",["Home Control center (layout A unless you pick B): KPI cards, Needs you (AttentionList), This week strip, Messages funnel mini, competitor movers. SetupChecklist until the four steps are done.","Analytics Classic strip: selectable StatCards, TimeChart (bars or line by data, dashed previous period, dotted today, scrub headline, keyed morph, post annotations), RankedLists, gated Heatmap, range-aware posts DataTable.","DateRange picker with compare (popover calendar, bottom sheet on phone), global per page in the URL.","Weekly brief becomes a \"Summarize my week\" button that opens a panel."],"Salience: on the fixture, the eye lands on Needs you (Home) and on the selected tile + chart (Analytics). Sentences 0. Mid-scrub, range-change and dark screenshots look right.","app/page.tsx, app/analytics/page.tsx, components/charts/*, components/ui/stat.tsx, new date-range.tsx, ranked-list.tsx, attention-list.tsx, setup-checklist.tsx"],
+ ["Phase 4 · Messages, Planner, Competitors","Work screens: things to act on.",["Messages: status banner, rules List and detail, Funnel with ghost previous, RunBar per conversation, activity DataTable, hour Meter, StatusShape. Templates into the New rule dialog. Testers into the editor's Try it tab and Settings → Labs.","Planner: week calendar default with a stuck rail, festival chips, adherence BulletGraph, slim header with a ⋯ menu.","Competitors: Leaderboard with sparklines, engagement on followers for all rows, alert chips on rows, benchmark BulletGraphs."],"On the fixture: the failed DM, missed reel, 2 reviews and the spike are each the most salient mark in their card, each with its action beside it. Automations on a phone is under 2,000 px.","app/automations/*, components/app/rule-editor.tsx, app/planner/page.tsx, app/competitors/page.tsx, components/app/competitor-drawer.tsx, new funnel.tsx, bullet.tsx, meter.tsx, status-shape.tsx, run-bar.tsx"],
+ ["Phase 5 · Creators","Move the whole Creators area onto /api/influencers/* and the new kit.",["Discover List and detail: Hinglish search, filter chips, lookup Meter, median cost instead of total, risk by shape and word, side panel, BulkBar, pages of 50.","Creator profile: Classic strip with per-post bars, cost tooltip (no config.json), Add to list as primary, stage pill, opt-in link here.","Shortlists and Campaigns open the first item. Campaign Control center: budget BulletGraph, deliverables overdue-first, views per day with annotations, payout calculator per deliverable.","Pipeline compact, no overflow, phone stage picker. Suggestions becomes a Discover tab. Retire /account and lib/queries legacy routes."],"Discover strip matches the table (base stated). No page overflows at 375 px. All creator numbers come from /api/influencers/*.","app/discover, app/creator, app/lists, app/campaigns, app/pipeline, app/suggestions, app/add, components/discover/*, lib/api.ts"],
+ ["Phase 6 · Motion, dark, access, QA","Polish that has a job, then prove it.",["Motion tokens (section 10) in globals.css, Rolling numbers on live values, keyed chart morphs, SidePanel 280 ms, BulkBar, new-row tint and hold-order pill, StatusShape morph, Motion's useReducedMotion everywhere.","Dark theme on (system + Settings toggle), muted contrast checked on every surface.","Accessibility pass (section 11): focus, 44px taps, chart keyboard and aria summaries, colour-blind emulation.","Full screenshot QA at 1440, 1024, 375 (+ 3440 ultrawide), each state per panel, then update the QA report artifact."],"QA smell table clean. First capture after load has final numbers. Reduced-motion run is instant. Dark and light pass contrast. QA report updated.","globals.css, every components/ui file, e2e/screens.spec.ts, QA artifact KCRfo2sW5wUtGR7TMrfwyj"]
+];
+$('ph').innerHTML=P.map(([t,s,items,done,files])=>`<li><h3>${t}</h3><p style="color:var(--ink2);font-size:14px;margin:0">${s}</p><ul>${items.map(i=>`<li>${i}</li>`).join('')}</ul><div class="done"><b>Done when</b> ${done}</div><div style="font-size:12.5px;color:var(--muted);margin-top:6px">Files: ${files}</div></li>`).join('');
+}
+</script>
+</body>
+</html>

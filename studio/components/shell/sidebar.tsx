@@ -1,68 +1,116 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { motion } from "motion/react";
-import { ChevronsUpDown, Search } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { NAV, type NavKey } from "./nav";
-import { setPalette } from "./palette";
-import { useAllCreators, useCampaigns, useLists, usePipeline, useSuggestions } from "@/lib/queries";
-import { useAlerts, useMe, usePlan, useRules, isoDay, addDays } from "@/lib/v2";
+import { toggleSidebar, useSidebarCollapsed } from "./shortcuts";
+import { useAttention, useDemo, useMe } from "@/lib/v2";
+import { demoAttention } from "@/lib/demo";
+import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 export function useCounts(): Partial<Record<NavKey, number>> {
-  const c = useAllCreators(), s = useSuggestions(), l = useLists(), p = usePipeline(), k = useCampaigns();
-  const today = new Date();
-  const plan = usePlan(isoDay(addDays(today, -7)), isoDay(addDays(today, 60)));
-  const alerts = useAlerts(), rules = useRules();
+  const demo = useDemo();
+  const att = useAttention(!demo);
+  const items = demo ? demoAttention.items : att.data?.items || [];
   return {
-    creators: c.data?.results.length, suggestions: s.data?.length, lists: l.data?.length, pipeline: p.data?.items.length, campaigns: k.data?.length,
-    review: plan.data?.counts.in_review, alerts: alerts.data?.alerts.filter((a) => !a.seen_at).length, rules: rules.data?.filter((r) => r.enabled).length,
+    review: items.find((i) => i.kind === "plan_stuck")?.count,
+    alerts: items.find((i) => i.kind === "alerts_unseen")?.count,
   };
 }
 
 export function Sidebar() {
   const path = usePathname();
+  const collapsed = useSidebarCollapsed();
   const counts = useCounts();
   const me = useMe();
-  const ws = me.data?.workspace;
+  const userName = me.data?.user?.name || "Owner";
+  const userRole = me.data?.workspace?.role || me.data?.role || "owner";
+
   return (
-    <aside className="sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-line bg-[linear-gradient(180deg,#F4F6FB_0%,#F7F8FC_100%)] px-3 py-5 md:flex print:hidden">
-      <Link href="/" className="flex h-8 items-center px-2.5" aria-label="Flowingo home"><Logo /></Link>
+    <aside
+      className={cn(
+        "sticky top-0 hidden h-dvh flex-col gap-4 overflow-y-auto border-r border-line bg-page py-4 md:flex print:hidden",
+        collapsed ? "w-16 items-center px-2" : "w-[232px] px-3"
+      )}
+    >
+      <div className={cn("flex h-9 items-center", collapsed ? "justify-center" : "justify-between px-2")}>
+        <Link href="/" className="flex items-center" aria-label="Flowingo home">
+          {collapsed ? (
+            <img src="/brand/flowingo-symbol-small.svg" alt="Flowingo" className="size-6" width={24} height={24} />
+          ) : (
+            <Logo />
+          )}
+        </Link>
+        {!collapsed && (
+          <Tip content="Collapse sidebar ([)" side="right">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Collapse sidebar"
+              className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-soft hover:text-ink"
+            >
+              <PanelLeftClose className="size-4" />
+            </button>
+          </Tip>
+        )}
+      </div>
 
-      <Link href="/settings/" className="group flex items-center gap-2.5 rounded-xl border border-line bg-white p-2 shadow-xs transition-shadow hover:shadow-sm">
-        <span className="grid size-8 place-items-center rounded-lg bg-[linear-gradient(135deg,#1B36D1,#0F2088)] font-display text-ui font-semibold text-white">{(ws?.name || "F").slice(0, 1)}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-ui font-medium text-ink">{ws?.name || "Workspace"}</span>
-          <span className="block truncate text-caption capitalize text-muted-foreground">{ws ? `${ws.persona || "team"} · ${ws.role}` : "Loading…"}</span>
-        </span>
-        <ChevronsUpDown className="size-3.5 text-faint" />
-      </Link>
-
-      <button type="button" onClick={() => setPalette(true)} className="group flex h-9 items-center gap-2 rounded-md border border-line bg-white px-2.5 text-ui text-muted-foreground shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-line-strong hover:shadow-sm">
-        <Search className="size-3.5" aria-hidden /> Jump to…
-        <kbd className="ml-auto rounded-sm border border-line bg-surface-2 px-1.5 font-mono text-micro leading-[18px] text-muted-foreground">Ctrl K</kbd>
-      </button>
+      {collapsed && (
+        <Tip content="Expand sidebar ([)" side="right">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label="Expand sidebar"
+            className="grid size-9 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-soft hover:text-ink"
+          >
+            <PanelLeftOpen className="size-4" />
+          </button>
+        </Tip>
+      )}
 
       {NAV.map((g, gi) => (
-        <nav key={g.label || gi} aria-label={g.label || "Home"}>
-          {g.label && <div className="px-2.5 pb-1.5 text-caption font-medium text-faint">{g.label}</div>}
+        <nav key={g.label || gi} aria-label={g.label || "Primary"} className={cn("w-full", gi > 0 && !g.label && "border-t border-line pt-3")}>
+          {g.label && !collapsed && <div className="px-2.5 pb-1.5 text-caption font-medium text-muted-foreground">{g.label}</div>}
+          {g.label && collapsed && <div className="mx-2 mb-2 border-t border-line" />}
           <ul className="space-y-0.5">
             {g.items.map((it) => {
               const on = it.match(path);
               const n = it.count ? counts[it.count] : undefined;
-              const dot = it.dot ? counts[it.dot] : 0;
+              const linkEl = (
+                <Link
+                  href={it.href}
+                  aria-current={on ? "page" : undefined}
+                  aria-label={collapsed ? it.label : undefined}
+                  className={cn(
+                    "relative flex h-9 items-center rounded-md text-body transition-colors duration-150",
+                    collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
+                    on ? "bg-card font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/.04),0_0_0_1px_var(--line)]" : "text-ink-2 hover:bg-soft hover:text-ink"
+                  )}
+                >
+                  <it.icon className={cn("size-4 shrink-0", on && "text-brand")} strokeWidth={1.5} aria-hidden />
+                  {!collapsed && <span className="truncate">{it.label}</span>}
+                  {!collapsed && !!n && (
+                    <span className="ml-auto rounded-full bg-warn/15 px-1.5 py-0.5 font-mono text-micro font-medium text-warn tnum">
+                      {n}
+                    </span>
+                  )}
+                  {collapsed && !!n && (
+                    <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-warn" aria-label={`${n} waiting`} />
+                  )}
+                </Link>
+              );
+
               return (
                 <li key={it.href}>
-                  <Link href={it.href} aria-current={on ? "page" : undefined}
-                    className={cn("relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-body transition-colors duration-150", on ? "text-ink" : "text-ink-2 hover:bg-black/[.035] hover:text-ink")}>
-                    {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgb(0_0_0/.05),0_0_0_1px_var(--line)]" transition={{ type: "spring", stiffness: 380, damping: 34 }} />}
-                    {on && <motion.span layoutId="nav-bar" className="absolute inset-y-1.5 -left-3 w-[3px] rounded-r-full bg-brand" />}
-                    <it.icon className={cn("relative size-4 shrink-0", on && "text-brand")} strokeWidth={1.6} aria-hidden />
-                    <span className="relative">{it.label}</span>
-                    {!!dot && <span className="relative ml-auto size-1.5 rounded-full bg-brand" aria-label={`${dot} new`} />}
-                    {!dot && !!n && <span className="relative ml-auto font-mono text-micro text-muted-foreground tnum">{n}</span>}
-                  </Link>
+                  {collapsed ? (
+                    <Tip content={n ? `${it.label} (${n})` : it.label} side="right">
+                      {linkEl}
+                    </Tip>
+                  ) : (
+                    linkEl
+                  )}
                 </li>
               );
             })}
@@ -70,12 +118,20 @@ export function Sidebar() {
         </nav>
       ))}
 
-      <div className="mt-auto flex items-center gap-2.5 border-t border-line px-1.5 pt-3">
-        {me.data?.user?.avatar ? <img src={me.data.user.avatar} alt="" className="size-7 rounded-full" /> : <span className="grid size-7 place-items-center rounded-full bg-surface-2 text-caption font-medium">{(me.data?.user?.name || "O").slice(0, 1)}</span>}
-        <div className="min-w-0 text-caption leading-4">
-          <div className="truncate font-medium text-ink">{me.data?.user?.name || "Owner"}</div>
-          <div className="truncate text-muted-foreground">{me.data?.user?.email || "Signed in with the dashboard key"}</div>
-        </div>
+      <div className={cn("mt-auto flex w-full items-center border-t border-line pt-3", collapsed ? "justify-center px-0" : "gap-2.5 px-2")}>
+        {me.data?.user?.avatar ? (
+          <img src={me.data.user.avatar} alt="" className="size-7 shrink-0 rounded-full object-cover" />
+        ) : (
+          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-soft text-caption font-medium text-ink">
+            {userName.slice(0, 1).toUpperCase()}
+          </span>
+        )}
+        {!collapsed && (
+          <div className="min-w-0 text-caption leading-4">
+            <div className="truncate font-medium text-ink">{userName}</div>
+            <div className="truncate capitalize text-muted-foreground">{userRole}</div>
+          </div>
+        )}
       </div>
     </aside>
   );

@@ -920,27 +920,140 @@ def test_rule(rid):
             'follow_gate': r['follow_gate'], 'sends_left_this_hour': max(cap() - sent_last_hour(g.ws, r['ig_user_id']), 0)}
 
 
+def _parse_dt_utc(v):
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)
+    dt = datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def aggregate_rule_stats(log_rows, lead_rows, active_rule_ids, days=30, now=None):
+    """Pure: per-rule stats (active rules only) + summary with removed_rules so active + removed == totals.
+    Messages = sent dms + private_replies in the last `days` days (matching studio dmsSent).
+    """
+    now_dt = _parse_dt_utc(now) or datetime.now(timezone.utc)
+    since = (now_dt - timedelta(days=days)) if days is not None else None
+    active = set(active_rule_ids or ())
+    out = {}
+    removed = {'messages': 0, 'public_replies': 0, 'leads': 0}
+
+    def slot(aid):
+        return out.setdefault(aid, {
+            'rule_id': aid, 'sent': 0, 'queued': 0, 'failed': 0,
+            'private_replies': 0, 'dms': 0, 'public_replies': 0, 'messages': 0, 'leads': 0,
+        })
+
+    for r in log_rows or ():
+        at = _parse_dt_utc(r.get('at'))
+        if since is not None and at is not None and at <= since:
+            continue
+        aid = r.get('automation_id')
+        status = r.get('status')
+        kind = r.get('kind')
+        n = int(r.get('n', 1) or 0)
+        if aid is not None and aid in active:
+            d = slot(aid)
+            if status in ('sent', 'queued', 'failed'):
+                d[status] += n
+            if status == 'sent':
+                if kind == 'private_reply':
+                    d['private_replies'] += n
+                    d['messages'] += n
+                elif kind == 'dm':
+                    d['dms'] += n
+                    d['messages'] += n
+                elif kind == 'public_reply':
+                    d['public_replies'] += n
+        else:
+            if status == 'sent':
+                if kind in ('private_reply', 'dm'):
+                    removed['messages'] += n
+                elif kind == 'public_reply':
+                    removed['public_replies'] += n
+
+    for l in lead_rows or ():
+        cap_at = _parse_dt_utc(l.get('captured_at'))
+        if since is not None and cap_at is not None and cap_at <= since:
+            continue
+        aid = l.get('automation_id')
+        n = int(l.get('n', 1) or 0)
+        if aid is not None and aid in active:
+            slot(aid)['leads'] += n
+        else:
+            removed['leads'] += n
+
+    rules_list = list(out.values())
+    active_messages = sum(d['messages'] for d in rules_list)
+    active_public = sum(d['public_replies'] for d in rules_list)
+    active_leads = sum(d['leads'] for d in rules_list)
+    summary = {
+        'days': days,
+        'messages': active_messages,
+        'public_replies': active_public,
+        'leads': active_leads,
+        'removed_rules': removed,
+        'total_messages': active_messages + removed['messages'],
+        'total_public_replies': active_public + removed['public_replies'],
+        'total_leads': active_leads + removed['leads'],
+    }
+    return rules_list, summary
+
+
+def _parse_stats_days():
+    raw = request.args.get('days')
+    if raw in (None, ''):
+        return 30, None
+    if str(raw).lower() == 'all':
+        return None, None
+    try:
+        d = int(raw)
+    except ValueError:
+        return None, (jsonify(error='days must be a positive integer or all'), 400)
+    if d < 1 or d > 730:
+        return None, (jsonify(error='days must be between 1 and 730'), 400)
+    return d, None
+
+
+def _load_rule_stats(ws, ig=None, days=30):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)) if days is not None else None
+    ig_sql = ' and ig_user_id = ?' if ig else ''
+    ig_arg = (ig,) if ig else ()
+    active_ids = {r['id'] for r in rows(f'select id from automations where workspace_id = ?{ig_sql}', (ws, *ig_arg))}
+    log_q = f"select automation_id, status, kind, count(*) as n from dm_log where workspace_id = ?{ig_sql}"
+    log_args = [ws, *ig_arg]
+    if since is not None:
+        log_q += ' and at > ?'
+        log_args.append(since)
+    log_q += ' group by automation_id, status, kind'
+    lead_q = f"select automation_id, count(*) as n from leads where workspace_id = ?{ig_sql}"
+    lead_args = [ws, *ig_arg]
+    if since is not None:
+        lead_q += ' and captured_at > ?'
+        lead_args.append(since)
+    lead_q += ' group by automation_id'
+    return aggregate_rule_stats(rows(log_q, tuple(log_args)), rows(lead_q, tuple(lead_args)), active_ids, days=days)
+
+
 @bp.get('/api/automation/rules/stats')
 def rules_stats():
-    """Per-rule DM automation results (sent, queued, failed, breakdown by kind, leads captured)."""
-    out = {}
-    for r in rows("select automation_id, status, kind, count(*) as n from dm_log where workspace_id = ? "
-                  "and automation_id is not null group by automation_id, status, kind", (g.ws,)):
-        aid = r['automation_id']
-        d = out.setdefault(aid, {'rule_id': aid, 'sent': 0, 'queued': 0, 'failed': 0,
-                                 'private_replies': 0, 'dms': 0, 'public_replies': 0, 'leads': 0})
-        if r['status'] in ('sent', 'queued', 'failed'):
-            d[r['status']] += r['n']
-        if r['status'] == 'sent':
-            k = {'private_reply': 'private_replies', 'dm': 'dms', 'public_reply': 'public_replies'}.get(r['kind'])
-            if k:
-                d[k] += r['n']
-    for l in rows("select automation_id, count(*) as n from leads where workspace_id = ? and automation_id is not null "
-                  "group by automation_id", (g.ws,)):
-        d = out.setdefault(l['automation_id'], {'rule_id': l['automation_id'], 'sent': 0, 'queued': 0, 'failed': 0,
-                                                'private_replies': 0, 'dms': 0, 'public_replies': 0, 'leads': 0})
-        d['leads'] = l['n']
-    return jsonify(list(out.values()))
+    """Per-rule DM automation results (sent, queued, failed, breakdown by kind, messages, leads captured)."""
+    days, err = _parse_stats_days()
+    if err:
+        return err
+    rules_list, _ = _load_rule_stats(g.ws, request.args.get('ig') or None, days=days)
+    return jsonify(rules_list)
+
+
+@bp.get('/api/automation/rules/stats/summary')
+def rules_stats_summary():
+    """Totals across active rules + removed_rules so rules + removed_rules == total_messages (last 30 days)."""
+    days, err = _parse_stats_days()
+    if err:
+        return err
+    _, summary = _load_rule_stats(g.ws, request.args.get('ig') or None, days=days)
+    return jsonify(summary)
 
 
 @bp.get('/api/automation/follow-ups')
@@ -1206,4 +1319,32 @@ if __name__ == '__main__':
     assert triage_collab_message('Paid reel collab for Rs 15000 next week')['bucket'] == 'most_relevant'
     assert triage_collab_message('Interested in a collab with your page')['bucket'] == 'waiting'
     assert triage_collab_message('Barter collab only', min_budget=1000)['bucket'] == 'less_relevant'
+    now_t = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+    recent_at = (now_t - timedelta(days=5)).isoformat()
+    old_at = (now_t - timedelta(days=35)).isoformat()
+    fx_logs = [
+        *[{'automation_id': 1, 'kind': 'private_reply', 'status': 'sent', 'at': recent_at} for _ in range(3)],
+        *[{'automation_id': 1, 'kind': 'dm', 'status': 'sent', 'at': recent_at} for _ in range(2)],
+        *[{'automation_id': 1, 'kind': 'public_reply', 'status': 'sent', 'at': recent_at} for _ in range(4)],
+        *[{'automation_id': 2, 'kind': 'private_reply', 'status': 'sent', 'at': recent_at} for _ in range(4)],
+        {'automation_id': 2, 'kind': 'dm', 'status': 'failed', 'at': recent_at},
+        *[{'automation_id': 99, 'kind': 'dm', 'status': 'sent', 'at': recent_at} for _ in range(8)],  # deleted rule
+        {'automation_id': 99, 'kind': 'public_reply', 'status': 'sent', 'at': recent_at},
+        {'automation_id': 1, 'kind': 'dm', 'status': 'sent', 'at': old_at},  # outside 30-day window
+    ]
+    fx_leads = [
+        {'automation_id': 1, 'captured_at': recent_at},
+        {'automation_id': 99, 'captured_at': recent_at},
+        {'automation_id': 1, 'captured_at': old_at},
+    ]
+    rs, sm = aggregate_rule_stats(fx_logs, fx_leads, active_rule_ids=[1, 2], days=30, now=now_t)
+    by_id = {x['rule_id']: x for x in rs}
+    assert by_id[1]['messages'] == 5 and by_id[1]['public_replies'] == 4 and by_id[1]['sent'] == 9 and by_id[1]['leads'] == 1
+    assert by_id[2]['messages'] == 4 and by_id[2]['failed'] == 1 and 99 not in by_id
+    assert sm['messages'] == 9 and sm['public_replies'] == 4 and sm['leads'] == 1
+    assert sm['removed_rules'] == {'messages': 8, 'public_replies': 1, 'leads': 1}
+    assert sm['total_messages'] == 17
+    assert sum(x['messages'] for x in rs) + sm['removed_rules']['messages'] == sm['total_messages']
+    dms_sent_compat = sum(1 for x in fx_logs if x['kind'] != 'public_reply' and x['status'] == 'sent' and _parse_dt_utc(x['at']) > now_t - timedelta(days=30))
+    assert sm['total_messages'] == dms_sent_compat
     print('automation self-check OK' if sys.argv[1:] == ['test'] else 'usage: python -m modules.automation test')

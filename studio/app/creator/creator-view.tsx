@@ -13,6 +13,7 @@ import { LineChart } from "@/components/charts/line-chart";
 import { Card, Empty, btn, field } from "@/components/ui/kit";
 import { AddToListMenu } from "@/components/app/add-to-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { InfoTip } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/toast";
 import { api, img } from "@/lib/api";
 import { qk, useAddToPipeline, useAllCreators, useFetchHandles, useNiches, usePipeline } from "@/lib/queries";
@@ -57,9 +58,7 @@ function Profile({ c }: { c: Creator }) {
       </button>
 
       <header className="flex flex-wrap items-start gap-5">
-        <motion.div initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 300, damping: 26 }}>
-          <Avatar src={img(c.profile_picture_url)} name={c.name || c.username} size={76} />
-        </motion.div>
+        <Avatar src={img(c.profile_picture_url)} name={c.name || c.username} size={76} />
         <div className="min-w-0 flex-1">
           <h1 className="text-kpi font-semibold leading-[34px] tracking-[-0.025em] text-ink">{c.name || c.username}</h1>
           <p className="mt-1 text-body text-muted-foreground">
@@ -97,7 +96,7 @@ function Profile({ c }: { c: Creator }) {
 
       <section aria-label="Key numbers" className="card-surface mt-8 grid grid-cols-2 divide-line md:grid-cols-6 md:divide-x">
         <Num label="Followers" value={compact(m.followers)} hint={m.growth_30d != null ? `${m.growth_30d >= 0 ? "+" : ""}${pct(m.growth_30d, 1)} in 30 days` : `${compact(m.total_posts)} posts · ${cap(m.tier || "")}`} />
-        <Num label="Engagement" value={pct(m.er_median)} hint={weak ? "Under 1K followers: unreliable" : `Median · average ${pct(m.er_avg)}`} muted={weak} />
+        <Num label="Engagement on followers" value={pct(m.er_median)} hint={weak ? "Under 1K followers: unreliable" : `Median · avg ${pct(m.er_avg)}`} muted={weak} />
         <Num label="Median reel views" value={compact(m.views_median)} hint="Reels and videos" />
         <Num label="Posts a week" value={m.posts_per_week ?? "–"} hint={"Last post " + ago(m.last_post)} />
         <Num label="Est. cost per reel" value={costRange(m.cost)} hint="Before agency fee" />
@@ -113,7 +112,7 @@ function Profile({ c }: { c: Creator }) {
                 <p className="text-ui text-muted-foreground">Hover a point to see the post. Arrow keys work too.</p>
               </div>
               <Segmented label="Metric" value={metric} onChange={setMetric}
-                options={[{ value: "er", label: "Engagement" }, ...(hasViews ? [{ value: "views" as Metric, label: "Views" }] : []), { value: "likes", label: "Likes" }, { value: "comments", label: "Comments" }]} />
+                options={[{ value: "er", label: "Eng. on followers" }, ...(hasViews ? [{ value: "views" as Metric, label: "Views" }] : []), { value: "likes", label: "Likes" }, { value: "comments", label: "Comments" }]} />
             </div>
             {posts.some((p) => p[metric] != null) ? (
               <LineChart label={`${metric} per post, oldest to newest`} height={250} format={fmt} xFormat={(d) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
@@ -125,20 +124,20 @@ function Profile({ c }: { c: Creator }) {
           <section aria-labelledby="posts-h">
             <div className="mb-3 flex items-baseline justify-between">
               <h2 id="posts-h" className="text-lead font-semibold text-ink">Recent posts</h2>
-              <span className="flex items-center gap-1 text-caption text-muted-foreground"><Star className="size-3 fill-ink text-ink" aria-hidden />Best by engagement · faded: under 48 h, still counting</span>
+              <span className="flex items-center gap-1 text-caption text-muted-foreground"><Star className="size-3 fill-ink text-ink" aria-hidden />Best by engagement on followers · faded: under 48 h</span>
             </div>
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {(m.posts || []).slice(0, 12).map((p, i) => {
+              {(m.posts || []).slice(0, 12).map((p) => {
                 const K = kindIcon[p.kind] || ImageIcon;
                 const fresh = p.age_h < 48;
                 return (
-                  <motion.li key={p.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.02 * i, duration: 0.3 }}>
-                    <a href={p.url} target="_blank" rel="noreferrer" className="group relative block aspect-[4/5] overflow-hidden rounded-lg bg-surface-2 ring-1 ring-line">
+                  <li key={p.id}>
+                    <a href={p.url} target="_blank" rel="noreferrer" className="group relative block aspect-[4/5] overflow-hidden rounded-lg bg-soft ring-1 ring-line">
                       {p.thumb && (
                         <img src={img(p.thumb)!} alt={p.caption?.slice(0, 80) || `Post from ${p.date}`} loading="lazy" className={cn("size-full object-cover transition-transform duration-500 ease-[cubic-bezier(.22,1,.36,1)] group-hover:scale-[1.03]", fresh && "opacity-60")} />
                       )}
                       <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-black/35 text-white backdrop-blur-sm"><K className="size-3" aria-hidden /></span>
-                      {p.id === m.best_post && <span className="absolute left-2 top-2 grid size-6 place-items-center rounded-full bg-white text-ink shadow-sm" title="Best post by engagement"><Star className="size-3 fill-ink" aria-hidden /></span>}
+                      {p.id === m.best_post && <span className="absolute left-2 top-2 grid size-6 place-items-center rounded-full bg-white text-ink shadow-sm" title="Best post by engagement on followers"><Star className="size-3 fill-ink" aria-hidden /></span>}
                       <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-2.5 pb-2 pt-7 text-caption font-medium text-white">
                         <span className="inline-flex items-center gap-1 tnum">
                           {p.views != null && <Play className="size-3 fill-white" aria-hidden />}
@@ -147,7 +146,7 @@ function Profile({ c }: { c: Creator }) {
                         <span className="text-white/85 tnum">{fresh ? "new" : pct(p.er, 1)}</span>
                       </span>
                     </a>
-                  </motion.li>
+                  </li>
                 );
               })}
             </ul>
@@ -162,9 +161,19 @@ function Profile({ c }: { c: Creator }) {
             <ul className="mt-2 space-y-1.5 text-ui text-ink-2">{(m.risk?.reasons || []).map((r) => <li key={r}>{r}</li>)}</ul>
             <p className="mt-3 text-caption text-muted-foreground">Signals from public numbers, not proof. Audience data needs the creator&apos;s own login.</p>
           </Card>
-          <Card title="Cost estimate">
+          <Card
+            title="Cost estimate"
+            aside={
+              <span className="inline-flex items-center gap-1">
+                How it is worked out
+                <InfoTip label="How it is worked out">
+                  Based on median reel views (or follower tier), primary niche, engagement on followers vs tier benchmark, city tier, and regional language. Before agency fee; usage rights, whitelisting, and exclusivity extra.
+                </InfoTip>
+              </span>
+            }
+          >
             <div className="text-h3 font-semibold tracking-[-0.02em] text-ink tnum">{costRange(m.cost)}<span className="ml-1 text-ui font-normal text-muted-foreground">per reel</span></div>
-            {m.cost && <p className="mt-2 text-ui leading-5 text-muted-foreground">{m.cost.basis}. {m.cost.note}</p>}
+            {m.cost?.basis && <p className="mt-2 text-ui leading-5 text-muted-foreground">{m.cost.basis}</p>}
           </Card>
           <Card title="Profile">
             <dl className="grid grid-cols-[104px_1fr] gap-y-2 text-ui">
@@ -176,7 +185,7 @@ function Profile({ c }: { c: Creator }) {
               {c.website && <><dt className="text-muted-foreground">Website</dt><dd className="truncate"><a className="text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink" href={c.website} target="_blank" rel="noreferrer">{c.website.replace(/^https?:\/\/(www\.)?/, "")}</a></dd></>}
             </dl>
           </Card>
-          <Card title="By format" aside="Engagement · views">
+          <Card title="By format" aside="Eng. on followers · views">
             <ul className="space-y-2 text-ui">
               {Object.entries(m.by_kind || {}).sort((a, b) => (b[1].er ?? 0) - (a[1].er ?? 0)).map(([k, v]) => (
                 <li key={k} className="flex items-baseline justify-between"><span className="text-ink-2">{cap(k)}s · {v.posts}</span>

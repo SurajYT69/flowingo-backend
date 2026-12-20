@@ -1,14 +1,14 @@
 import { cn } from "@/lib/utils";
 
 const TONES = {
-  neutral: "bg-surface-2 text-ink-2",
-  muted: "bg-surface-2 text-muted-foreground",
+  neutral: "bg-soft text-ink-2",
+  muted: "bg-soft text-muted-foreground",
   brand: "bg-brand-soft text-brand-ink",
-  good: "bg-emerald-50 text-emerald-700",
-  warn: "bg-amber-50 text-amber-800",
-  bad: "bg-rose-50 text-rose-700",
-  dark: "bg-ink text-white",
-  outline: "border border-line-strong bg-white text-ink-2",
+  good: "bg-up/10 text-up",
+  warn: "bg-warn/15 text-warn",
+  bad: "bg-down/10 text-down",
+  dark: "bg-ink text-card",
+  outline: "border border-line-strong bg-card text-ink-2",
 } as const;
 export type Tone = keyof typeof TONES;
 

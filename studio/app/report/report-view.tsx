@@ -13,7 +13,7 @@ import type { PdfCreator, PdfDoc } from "@/lib/pdf";
 
 function useTitle(t?: string) { useEffect(() => { if (t) document.title = t; }, [t]); }
 
-const SORTS = { er: "Engagement", followers: "Followers", views: "Median views", cost: "Est. cost (low first)" } as const;
+const SORTS = { er: "Engagement on followers", followers: "Followers", views: "Median views", cost: "Est. cost (low first)" } as const;
 type Sort = keyof typeof SORTS;
 
 const today = () => new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -92,8 +92,8 @@ function block(c: Full) {
     name: c.name || c.username,
     sub: `@${c.username} · ${(m.niches || []).join(", ") || "–"}${m.languages?.length ? " · " + m.languages.join(", ") : ""}`,
     avatar: img(c.profile_picture_url),
-    stats: [["Followers", compact(m.followers)], ["Engagement", pct(m.er_median)], ["Median views", compact(m.views_median)], ["Est. cost", costRange(m.cost)]] as [string, string][],
-    note: (m.by_kind?.reel ? `Reels: ${pct(m.by_kind.reel.er)} engagement. ` : "") + (m.posts_per_week ? `Posts ${m.posts_per_week}× a week. ` : "")
+    stats: [["Followers", compact(m.followers)], ["Eng. on followers", pct(m.er_median)], ["Median views", compact(m.views_median)], ["Est. cost", costRange(m.cost)]] as [string, string][],
+    note: (m.by_kind?.reel ? `Reels: ${pct(m.by_kind.reel.er)} eng. on followers. ` : "") + (m.posts_per_week ? `Posts ${m.posts_per_week}× a week. ` : "")
       + `Authenticity: ${m.risk?.band || "unknown"}${m.risk?.band === "low" ? ", no warning signs" : m.risk?.reasons?.[0] ? " · " + m.risk.reasons[0] : ""}.`
       + (spons.length ? " Recent sponsored work: " + spons.map((x) => "@" + x.handle).join(", ") + "." : ""),
     thumbs: top.map((x) => img(x.thumb)),
@@ -123,7 +123,7 @@ function ListReport({ id, sort, onDoc }: { id: number; sort: Sort; onDoc: (d: Pd
     const cover = { kicker: `Creator shortlist${l?.client ? " · for " + l.client : ""}`, title: l?.name || "Shortlist", meta: `${rows.length} creators · ${today()}` };
     const figs: [string, string][] = [
       ["Combined followers", compact(sum((r) => r.followers))], ["Est. views, one post each", compact(sum((r) => r.views_median))],
-      ["Median engagement", pct(median(rows.map((r) => r.er_median)))], ["Est. budget", `${inr(sum((r) => r.cost?.low))}–${lakh(sum((r) => r.cost?.high))}`],
+      ["Median eng. on followers", pct(median(rows.map((r) => r.er_median)))], ["Est. budget", `${inr(sum((r) => r.cost?.low))}–${lakh(sum((r) => r.cost?.high))}`],
     ];
     const creators: PdfCreator[] = blocks.map(({ name, sub, avatar, stats, note, thumbs }) => ({ name, sub, avatar, stats, note, thumbs }));
     return { cover, figs, blocks, doc: { file: `${cover.title} creator shortlist`, ...cover, figs, creators, footer: footer() } as PdfDoc };
@@ -153,7 +153,7 @@ function ListReport({ id, sort, onDoc }: { id: number; sort: Sort; onDoc: (d: Pd
   );
 }
 
-const HEAD = ["Creator", "Post", "Views", "Likes", "Comments", "Engagement", "Media value", "Cost"];
+const HEAD = ["Creator", "Post", "Views", "Likes", "Comments", "Eng. on followers", "Media value", "Cost"];
 
 function CampaignReport({ id, onDoc }: { id: number; onDoc: (d: PdfDoc | null) => void }) {
   const q = useQuery({ queryKey: ["campaign", id], queryFn: () => api.campaign(id) });

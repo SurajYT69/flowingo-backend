@@ -3,15 +3,15 @@ import { cn } from "@/lib/utils";
 /** One button family: primary (ink), secondary (white + hairline), ghost. Press scales to .98. */
 const base = "inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3.5 text-ui font-medium outline-none transition-[background-color,box-shadow,transform,color] duration-150 active:scale-[.98] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0";
 export const btn = {
-  primary: cn(base, "bg-brand text-white shadow-[0_1px_2px_rgb(15_20_38/.08),0_6px_16px_-8px_rgb(27_54_209/.55)] hover:bg-[#1428A3]"),
-  dark: cn(base, "bg-ink text-white shadow-sm hover:bg-ink/88"),
-  secondary: cn(base, "border border-line-strong bg-white text-ink shadow-xs hover:shadow-sm"),
-  ghost: cn(base, "text-ink-2 hover:bg-black/[.045] hover:text-ink"),
-  icon: "inline-grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors disabled:pointer-events-none disabled:opacity-40 hover:bg-black/[.05] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4",
+  primary: cn(base, "bg-brand text-white shadow-[0_1px_2px_rgb(15_20_38/.08),0_6px_16px_-8px_rgb(27_54_209/.55)] hover:bg-brand-ink"),
+  dark: cn(base, "bg-ink text-card shadow-sm hover:bg-ink/88"),
+  secondary: cn(base, "border border-line-strong bg-card text-ink shadow-xs hover:bg-soft"),
+  ghost: cn(base, "text-ink-2 hover:bg-soft hover:text-ink"),
+  icon: "inline-grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors disabled:pointer-events-none disabled:opacity-40 hover:bg-soft hover:text-ink focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4",
   sm: "h-8 px-3",
 };
 
-export const field = "h-10 w-full rounded-md border border-line-strong bg-white px-3 text-body text-ink shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-brand/60 focus:shadow-[0_0_0_3px_rgb(27_54_209/.12)]";
+export const field = "h-10 w-full rounded-md border border-line-strong bg-card px-3 text-body text-ink shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-brand/60 focus:shadow-[0_0_0_3px_rgb(27_54_209/.12)]";
 
 export function Card({ title, aside, children, className, pad = true }: { title?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode; className?: string; pad?: boolean }) {
   return (
@@ -30,7 +30,7 @@ export function Card({ title, aside, children, className, pad = true }: { title?
 /** Empty state: what this place is for, and the one thing to do next. `bare` drops the card (inside another card). */
 export function Empty({ title, children, action, icon: Icon, bare, className }: { title: string; children?: React.ReactNode; action?: React.ReactNode; icon?: React.ElementType; bare?: boolean; className?: string }) {
   return (
-    <div className={cn(!bare && "card-surface", "flex flex-col items-center px-6 py-12 text-center", className)}>
+    <div className={cn(!bare && "card-surface glow", "flex flex-col items-center px-6 py-12 text-center", className)}>
       {Icon && <span className="mb-3 grid size-11 place-items-center rounded-xl bg-brand-soft text-brand"><Icon className="size-5" /></span>}
       <div className="text-lead font-medium text-ink">{title}</div>
       {children && <p className="mt-1 max-w-[46ch] text-ui text-muted-foreground">{children}</p>}

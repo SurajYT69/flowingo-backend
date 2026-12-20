@@ -80,17 +80,58 @@ def overview():
             'history': series(a['ig_user_id'], days)}
 
 
+def filter_posts(ps, days=None, sort=None, now=None):
+    """Pure: filter posts to the last `days` IST days (when given) and optionally sort."""
+    out = list(ps)
+    if days is not None:
+        ref = (now or datetime.now(IST)).astimezone(IST).date()
+        cutoff = ref - timedelta(days=days)
+        kept = []
+        for p in out:
+            ts = p.get('timestamp')
+            if ts:
+                d = datetime.fromisoformat(ts.replace('Z', '+00:00')).astimezone(IST).date()
+            elif p.get('date'):
+                d = date.fromisoformat(p['date'][:10])
+            else:
+                continue
+            if cutoff < d <= ref:
+                kept.append(p)
+        out = kept
+    if sort in ('views', 'reach', 'likes', 'comments', 'shares', 'saves', 'interactions', 'engagement_on_reach'):
+        out = sorted(out, key=lambda p: -(p.get(sort) or 0))
+    return out
+
+
+def posts_payload(all_ps, days=None, sort=None, now=None):
+    """Pure: build /api/metrics/posts response payload (minus account)."""
+    ps = filter_posts(all_ps, days=days, sort=sort, now=now)
+    return {
+        'posts': ps,
+        'summary': account.summary(ps),
+        'best_times': account.best_times(ps),
+        'range_days': days,
+        'total_posts_all_time': len(all_ps),
+    }
+
+
 @bp.get('/api/metrics/posts')
 def posts():
     a, err = pick()
     if err:
         return err
-    ps = account.posts(25, a['ig_user_id'], acct(g.ws, a['ig_user_id']))
-    save_posts(g.ws, a['ig_user_id'], ps)
-    key = request.args.get('sort')
-    if key in ('views', 'reach', 'likes', 'comments', 'shares', 'saves', 'interactions', 'engagement_on_reach'):
-        ps = sorted(ps, key=lambda p: -(p.get(key) or 0))
-    return {'account': a, 'posts': ps, 'summary': account.summary(ps), 'best_times': account.best_times(ps)}
+    raw_days = request.args.get('days')
+    days = None
+    if raw_days not in (None, ''):
+        try:
+            days = int(raw_days)
+        except ValueError:
+            return jsonify(error='days must be a positive integer'), 400
+        if days < 1 or days > 730:
+            return jsonify(error='days must be between 1 and 730'), 400
+    all_ps = account.posts(25, a['ig_user_id'], acct(g.ws, a['ig_user_id']))
+    save_posts(g.ws, a['ig_user_id'], all_ps)
+    return {'account': a, **posts_payload(all_ps, days=days, sort=request.args.get('sort'))}
 
 
 @bp.get('/api/metrics/best-times')
@@ -351,4 +392,20 @@ def snapshot_audience(ws, ig):
 
 if __name__ == '__main__':  # self-check, no network
     assert pct(120, 100) == 0.2 and pct(5, 0) is None and pct(None, 3) is None
+    now = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    sample = [
+        {'id': '1', 'timestamp': '2026-09-29T10:00:00+0000', 'reach': 186, 'views': 250, 'likes': 7, 'comments': 2, 'interactions': 9, 'engagement_on_reach': round(9 / 186, 4), 'watch_s': None},
+        {'id': '2', 'timestamp': '2026-09-30T10:00:00+0000', 'reach': 288, 'views': 400, 'likes': 20, 'comments': 6, 'interactions': 26, 'engagement_on_reach': round(26 / 288, 4), 'watch_s': None},
+    ]
+    p_all = posts_payload(sample, now=now)
+    assert p_all['range_days'] is None and p_all['total_posts_all_time'] == 2 and len(p_all['posts']) == 2
+    assert not p_all['best_times']['enough'] and p_all['best_times']['posts_used'] == 2
+    p_30 = posts_payload(sample, days=30, now=now)
+    assert p_30['range_days'] == 30 and p_30['total_posts_all_time'] == 2 and p_30['posts'] == []
+    assert p_30['summary']['posts'] == 0 and p_30['summary']['median_reach'] is None
+    assert not p_30['best_times']['enough'] and p_30['best_times']['posts_used'] == 0
+    recent = [{'id': str(i), 'timestamp': f'2026-12-{10+i:02d}T12:00:00+0000', 'reach': 100 + i * 10, 'views': 200, 'interactions': 10 + i, 'engagement_on_reach': 0.1, 'watch_s': 4.0} for i in range(8)]
+    p_8 = posts_payload(sample + recent, days=30, now=now)
+    assert len(p_8['posts']) == 8 and p_8['total_posts_all_time'] == 10
+    assert p_8['best_times']['enough'] is True and p_8['best_times']['posts_used'] == 8
     print('metrics self-check OK' if sys.argv[1:] == ['test'] else 'usage: python -m modules.metrics test')

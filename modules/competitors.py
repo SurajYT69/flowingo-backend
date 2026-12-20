@@ -185,8 +185,17 @@ def change(u, days):
 
 
 def card(u):
+    import engine
     d = row('select * from competitor_daily where username = ? order by date desc limit 1', (u,))
-    return {'username': u, **(plain(d) or {}), 'followers_7d': change(u, 7), 'followers_30d': change(u, 30),
+    ps = rows('select posted_at from competitor_posts where username = ? order by posted_at desc limit 100', (u,))
+    if ps:
+        ppw, days_ago = engine.posting_rate([p['posted_at'] for p in ps])
+    elif d:
+        ppw, days_ago = 0.0, None
+    else:
+        ppw, days_ago = None, None
+    return {'username': u, **(plain(d) or {}), 'posts_per_week': ppw, 'last_post_days_ago': days_ago,
+            'followers_7d': change(u, 7), 'followers_30d': change(u, 30),
             'er_median_pct': round(d['er_median'] * 100, 2) if d and d['er_median'] is not None else None}
 
 
@@ -286,13 +295,14 @@ def benchmark():
             m = engine.metrics(raw)
             n = len(m['posts']) or 1
             rows_.append({'username': a['username'], 'own': True, 'followers': m['followers'], 'er_median_pct': audit.pct(m['er_median']),
-                          'views_median': m['views_median'], 'posts_per_week': m['posts_per_week'],
+                          'views_median': m['views_median'], 'posts_per_week': m['posts_per_week'], 'last_post_days_ago': m.get('last_post_days_ago'),
                           'reel_share': round(sum(p['kind'] == 'reel' for p in m['posts']) / n, 2), 'brand': audit.is_brand(raw)})
     for c in rows('select username from competitors where workspace_id = ? order by added_at', (g.ws,)):
         d = card(c['username'])
         if d.get('followers') is not None:
             rows_.append({'username': c['username'], 'own': False, 'followers': d['followers'], 'er_median_pct': d['er_median_pct'],
-                          'views_median': d.get('views_median'), 'posts_per_week': d.get('posts_per_week'), 'reel_share': d.get('reel_share')})
+                          'views_median': d.get('views_median'), 'posts_per_week': d.get('posts_per_week'),
+                          'last_post_days_ago': d.get('last_post_days_ago'), 'reel_share': d.get('reel_share')})
     A = audit.A
     own = next((r for r in rows_ if r['own']), None)
     tier = features.tier(own['followers']) if own else None
@@ -387,6 +397,9 @@ def _test():
     assert follower_spike(s) is None
     assert follower_spike(s + [{'date': d0 + timedelta(days=10), 'followers': 10180 + 400}]) == (400, 1)
     assert follower_spike(s + [{'date': d0 + timedelta(days=10), 'followers': 10180 + 90}]) is None
+    import engine
+    assert engine.posting_rate(['2026-09-29', '2026-09-30'], today='2026-12-21') == (0.0, 82)
+    assert engine.posting_rate(['2026-12-20', '2026-12-15', '2026-12-08', '2026-12-01'], today='2026-12-21') == (1.0, 1)
     print('competitors self-check OK')
 
 

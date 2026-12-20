@@ -27,6 +27,7 @@ export default function Suggestions() {
   return (
     <>
       <PageHeader title="Suggestions" sub="Accounts your saved creators tag in their captions. Fetch them to see if they are creators or brands.">
+        <Link href="/discover/" className={btn.secondary}>Back to Discover</Link>
         <button type="button" className={btn.primary} onClick={fetchSel} disabled={f.isPending}><Plus aria-hidden />{f.isPending ? "Fetching…" : sel.size ? `Fetch ${sel.size}` : "Fetch selected"}</button>
       </PageHeader>
       {s.isError ? <ErrorNote error={s.error} /> : !s.data ? <Skeleton className="h-[480px] rounded-xl" /> : !s.data.length ? (

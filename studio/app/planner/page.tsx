@@ -2,20 +2,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CalendarDays, CheckCheck, ChevronLeft, ChevronRight, Columns3, Copy, Download, Link2, MessageCircle, PartyPopper, Plus, Send, Sparkles, Trash2, X } from "lucide-react";
-import { AccountBar, SampleBadge } from "@/components/shell/account-bar";
 import { addDays, dmCodes, isoDay, monthKey, startOfWeek, stripDm, useAccount, useDemo, useFestivals, usePlan, usePlanItem, usePlanMutations, usePlanSummary, useRules, type Festival, type PlanItem, type PlanStatus } from "@/lib/v2";
 import { demoPlan } from "@/lib/demo";
 import { btn, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Segment } from "@/components/ui/tabs";
+import { Tip } from "@/components/ui/tooltip";
 import { confirmAsk, textAsk } from "@/components/app/ask";
 import { toast } from "@/components/ui/toast";
 
 const COLS: { s: PlanStatus; l: string }[] = [{ s: "idea", l: "Ideas" }, { s: "draft", l: "Drafts" }, { s: "in_review", l: "In review" }, { s: "approved", l: "Approved" }, { s: "posted", l: "Posted" }];
 const NEXT: Partial<Record<PlanStatus, PlanStatus>> = { idea: "draft", draft: "in_review", changes: "in_review", in_review: "approved", approved: "posted" };
 const NEXT_LABEL: Partial<Record<PlanStatus, string>> = { idea: "Start a draft", draft: "Send for review", changes: "Send for review", in_review: "Approve", approved: "Mark posted" };
-const TONE: Record<PlanStatus, string> = { idea: "bg-surface-2 text-muted-foreground", draft: "bg-surface-2 text-ink-2", in_review: "bg-amber-50 text-amber-800", changes: "bg-amber-50 text-amber-800", approved: "bg-emerald-50 text-emerald-700", posted: "bg-ink text-white", skipped: "bg-surface-2 text-faint" };
+const TONE: Record<PlanStatus, string> = { idea: "bg-soft text-muted-foreground", draft: "bg-soft text-ink-2", in_review: "bg-warn/15 text-warn", changes: "bg-warn/15 text-warn", approved: "bg-good/10 text-good", posted: "bg-ink text-card", skipped: "bg-soft text-faint" };
 const FORMATS = ["reel", "carousel", "photo", "story"];
 
 export default function Planner() {
@@ -42,19 +42,30 @@ export default function Planner() {
     return () => clearTimeout(t);
   }, []);
 
+  useEffect(() => {
+    const onNew = () => setOpen("new");
+    window.addEventListener("fg:new", onNew);
+    return () => window.removeEventListener("fg:new", onNew);
+  }, []);
+
   return (
     <div>
-      <PageHeader title="Planner" badge={demo && <SampleBadge />} sub="Plan posts, get them approved, and see what went live."
+      <PageHeader title="Planner"
         more={demo ? [] : [
           { label: m.reviewLink.isPending ? "Making link…" : "Client review link", icon: Link2, disabled: m.reviewLink.isPending, onClick: () => m.reviewLink.mutate({ ig, from: isoDay(month), to: isoDay(new Date(month.getFullYear(), month.getMonth() + 1, 0)), days: 7 }, { onSuccess: setReview }) },
           { label: "Export CSV", icon: Download, href: csv },
           { label: m.match.isPending ? "Checking…" : "Check what went live", icon: CheckCheck, disabled: m.match.isPending, onClick: () => m.match.mutate(ig) },
         ]}>
+        <Tip content="Planned posts are matched against live posts every hour.">
+          <span tabIndex={0} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-caption text-muted-foreground">
+            <span className="size-1.5 rounded-full bg-live" aria-hidden />
+            Updated
+          </span>
+        </Tip>
         <button type="button" className={btn.secondary} disabled={demo || m.ideas.isPending} onClick={() => m.ideas.mutate({ ig, from: isoDay(addDays(new Date(), 1)), to: isoDay(addDays(new Date(), 14)), count: 6, save: true })}>
           <Sparkles className="text-brand" />{m.ideas.isPending ? "Thinking…" : "6 ideas with AI"}
         </button>
         <button type="button" className={btn.primary} onClick={() => setOpen("new")}><Plus />New post</button>
-        <AccountBar />
       </PageHeader>
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -105,8 +116,8 @@ export default function Planner() {
                 <div className="space-y-2">
                   {list.map((x) => (
                     <motion.button layout key={x.id} type="button" onClick={() => setOpen(x)}
-                      className={cn("w-full rounded-xl border border-line bg-white p-3 text-left shadow-xs transition-[box-shadow,transform] hover:-translate-y-px hover:shadow-sm", x.status === "changes" && "shadow-[inset_3px_0_0_var(--warn)]", x.late && "ring-1 ring-rose-400/50")}>
-                      <div className="flex items-center gap-1.5"><span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-micro font-medium capitalize text-ink-2">{x.format}</span>{x.late && <span className="text-micro font-medium text-rose-700">Late</span>}{x.status === "changes" && <span className="text-micro font-medium text-amber-800">Changes asked</span>}</div>
+                      className={cn("w-full rounded-xl border border-line bg-card p-3 text-left shadow-xs transition-colors hover:bg-soft/50", x.status === "changes" && "shadow-[inset_3px_0_0_var(--warn)]", x.late && "ring-1 ring-bad/50")}>
+                      <div className="flex items-center gap-1.5"><span className="rounded-md bg-soft px-1.5 py-0.5 text-micro font-medium capitalize text-ink-2">{x.format}</span>{x.late && <span className="text-micro font-medium text-bad">Missed</span>}{x.status === "changes" && <span className="text-micro font-medium text-warn">Changes asked</span>}</div>
                       <div className="mt-1.5 line-clamp-2 text-ui font-medium leading-snug text-ink">{x.title || x.hook || "Untitled"}</div>
                       <div className="mt-1.5 text-caption text-muted-foreground">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}{x.time_ist && ` · ${x.time_ist}`}</div>
                     </motion.button>

@@ -30,13 +30,13 @@ export function CompetitorDrawer({ u, onClose }: { u: string; onClose: () => voi
           </div>
         </div>
         <div className="flex-1 space-y-7 overflow-y-auto px-6 py-5">
-          {q.isError && <p className="text-ui text-rose-700">{(q.error as Error).message}</p>}
-          {q.isLoading && <div className="h-64 animate-pulse rounded-xl bg-surface-2" />}
+          {q.isError && <p className="text-ui text-bad">{(q.error as Error).message}</p>}
+          {q.isLoading && <div className="h-64 animate-pulse rounded-xl bg-soft" />}
           {d && (
             <>
               <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-line sm:grid-cols-4">
-                {[["Followers", compact(p?.followers)], ["30 days", p?.followers_30d != null ? (p.followers_30d > 0 ? "+" : "") + compact(p.followers_30d) : "–"], ["Engagement", p?.er_median_pct != null ? p.er_median_pct + "%" : "–"], ["Posts a week", p?.posts_per_week != null ? String(p.posts_per_week) : "–"]].map(([l, v]) => (
-                  <div key={l} className="bg-white p-3.5"><div className="text-caption text-muted-foreground">{l}</div><div className="mt-0.5 font-display text-h3 font-semibold tnum">{v}</div></div>
+                {[["Followers", compact(p?.followers)], ["30 days", p?.followers_30d != null ? (p.followers_30d > 0 ? "+" : "") + compact(p.followers_30d) : "–"], ["Engagement on followers", p?.er_median_pct != null ? p.er_median_pct + "%" : "–"], ["Posts a week", p?.posts_per_week != null ? String(p.posts_per_week) : "–"]].map(([l, v]) => (
+                  <div key={l} className="bg-card p-3.5"><div className="text-caption text-muted-foreground">{l}</div><div className="mt-0.5 font-display text-h3 font-semibold tnum">{v}</div></div>
                 ))}
               </div>
 
@@ -62,7 +62,7 @@ export function CompetitorDrawer({ u, onClose }: { u: string; onClose: () => voi
               </div>
 
               <section>
-                <h3 className="mb-3 text-ui font-semibold">Best posts, by engagement</h3>
+                <h3 className="mb-3 text-ui font-semibold">Best posts, by engagement on followers</h3>
                 {d.top_posts.length ? (
                   <div className="grid grid-cols-3 gap-3">
                     {d.top_posts.map((x) => (
@@ -82,7 +82,7 @@ export function CompetitorDrawer({ u, onClose }: { u: string; onClose: () => voi
                 <h3 className="mb-2 text-ui font-semibold">Brands and creators they tag</h3>
                 {d.collabs.length ? (
                   <ul className="divide-y divide-line text-ui">
-                    {d.collabs.map((c) => <li key={c.handle} className="flex items-center justify-between py-2"><span>@{c.handle}{c.sponsored > 0 && <span className="ml-2 rounded-full bg-amber-50 px-1.5 py-0.5 text-micro text-amber-800">paid</span>}</span><span className="text-muted-foreground tnum">{c.posts} post{c.posts > 1 ? "s" : ""} · last {new Date(c.last + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span></li>)}
+                    {d.collabs.map((c) => <li key={c.handle} className="flex items-center justify-between py-2"><span>@{c.handle}{c.sponsored > 0 && <span className="ml-2 rounded-full bg-warn/15 px-1.5 py-0.5 text-micro text-warn">paid</span>}</span><span className="text-muted-foreground tnum">{c.posts} post{c.posts > 1 ? "s" : ""} · last {new Date(c.last + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span></li>)}
                   </ul>
                 ) : <p className="text-ui text-muted-foreground">No tags in recent posts.</p>}
               </section>
