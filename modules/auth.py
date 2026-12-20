@@ -85,11 +85,25 @@ def legacy_login():
     return r
 
 
+_FACE = {}
+
+
+def legacy_face():
+    """Name and photo for the dashboard-key session: the workspace owner's own (read once), not a generic label."""
+    if 'v' not in _FACE:
+        try:
+            m = row("select name, avatar from members where workspace_id = 1 and role = 'owner' order by joined_at limit 1") or {}
+        except Exception:
+            m = {}
+        _FACE['v'] = {'name': m.get('name') or 'Owner', 'avatar': m.get('avatar') or ''}
+    return _FACE['v']
+
+
 def gate():
     """Run before every protected request. Sets g.user, g.ws, g.role. Returns a response to stop, or None."""
     user = verify(token_from_request()) if enabled() else None
     if not user and legacy_ok():
-        g.user, g.ws, g.role = {'id': 'legacy-owner', 'email': '', 'name': 'Owner (dashboard key)', 'avatar': ''}, 1, 'owner'
+        g.user, g.ws, g.role = {'id': 'legacy-owner', 'email': '', **legacy_face()}, 1, 'owner'
         g.memberships = [{'workspace_id': 1, 'role': 'owner', 'name': 'Flowingo', 'persona': 'agency'}]
         return None
     if not user:

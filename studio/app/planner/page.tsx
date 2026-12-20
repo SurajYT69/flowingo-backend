@@ -7,6 +7,8 @@ import { addDays, isoDay, monthKey, startOfWeek, useAccount, useDemo, usePlan, u
 import { demoPlan } from "@/lib/demo";
 import { btn, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
+import { confirmAsk, textAsk } from "@/components/app/ask";
+import { toast } from "@/components/ui/toast";
 
 const COLS: { s: PlanStatus; l: string }[] = [{ s: "idea", l: "Ideas" }, { s: "draft", l: "Drafts" }, { s: "in_review", l: "In review" }, { s: "approved", l: "Approved" }, { s: "posted", l: "Posted" }];
 const NEXT: Partial<Record<PlanStatus, PlanStatus>> = { idea: "draft", draft: "in_review", changes: "in_review", in_review: "approved", approved: "posted" };
@@ -109,10 +111,10 @@ function Calendar({ month, items, onOpen, onNew }: { month: Date; items: PlanIte
           const k = isoDay(d), inMonth = d.getMonth() === month.getMonth();
           const list = items.filter((x) => x.date === k);
           return (
-            <div key={k} className={cn("group min-h-28 border-b border-r border-line p-1.5 [&:nth-child(7n)]:border-r-0", !inMonth && "bg-surface-2/50")}>
+            <div key={k} onClick={(e) => { if (e.target === e.currentTarget) onNew(k); }} className={cn("group min-h-28 cursor-pointer border-b border-r border-line p-1.5 [&:nth-child(7n)]:border-r-0 hover:bg-brand-soft/30", !inMonth && "bg-surface-2/50")}>
               <div className="flex items-center justify-between px-1">
                 <span className={cn("grid size-6 place-items-center rounded-full text-[12px] tnum", k === today ? "bg-brand font-medium text-white" : inMonth ? "text-ink-2" : "text-faint")}>{d.getDate()}</span>
-                <button type="button" aria-label={`Plan a post on ${k}`} onClick={() => onNew(k)} className="grid size-6 place-items-center rounded-md text-faint opacity-0 hover:bg-surface-2 hover:text-ink group-hover:opacity-100"><Plus className="size-3.5" /></button>
+                <button type="button" aria-label={`Plan a post on ${k}`} onClick={() => onNew(k)} className="grid size-6 place-items-center rounded-md text-faint opacity-40 hover:bg-surface-2 hover:text-ink group-hover:opacity-100"><Plus className="size-3.5" /></button>
               </div>
               <div className="mt-1 space-y-1">
                 {list.map((x) => (
@@ -129,8 +131,10 @@ function Calendar({ month, items, onOpen, onNew }: { month: Date; items: PlanIte
 
 function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: boolean; ig?: string; demo: boolean; onClose: () => void; m: ReturnType<typeof usePlanMutations> }) {
   const [f, setF] = useState(item);
+  const [hooks, setHooks] = useState<string[]>([]);
   const set = (k: keyof PlanItem) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const save = () => {
+    if (!f.title.trim() && !f.hook.trim()) { toast("Give it a title or a hook first"); return; }
     const body = { date: f.date, time_ist: f.time_ist, format: f.format, title: f.title, hook: f.hook, caption: f.caption, hashtags: f.hashtags, cta: f.cta, brief: f.brief, notes: f.notes };
     if (isNew) m.create.mutate({ ...body, ig }, { onSuccess: onClose }); else m.update.mutate({ id: f.id, ...body }, { onSuccess: onClose });
   };
@@ -155,17 +159,28 @@ function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: 
           ))}
           <label className="block text-[12px] text-muted-foreground">Caption<textarea rows={6} className={cn(field, "mt-1 h-auto py-2 leading-relaxed")} value={f.caption} onChange={set("caption")} /></label>
           <label className="block text-[12px] text-muted-foreground">Shot list / brief<textarea rows={3} className={cn(field, "mt-1 h-auto py-2")} value={f.brief} onChange={set("brief")} /></label>
-          {!isNew && !demo && (
-            <button type="button" className={cn(btn.secondary, "w-full")} disabled={m.write.isPending} onClick={() => m.write.mutate({ item_id: f.id, apply: true }, { onSuccess: (r) => setF({ ...f, hook: f.hook || r.draft.hooks[0] || "", caption: f.caption || r.draft.caption, hashtags: f.hashtags || r.draft.hashtags, cta: f.cta || r.draft.cta, brief: f.brief || r.draft.brief }) })}>
-              <Sparkles className="text-brand" />{m.write.isPending ? "Writing…" : "Fill empty fields with AI"}
-            </button>
+          {!demo && (
+            <div>
+              <button type="button" className={cn(btn.secondary, "w-full")} disabled={m.write.isPending || !(f.title.trim() || f.hook.trim())}
+                onClick={() => m.write.mutate({ ...(isNew ? {} : { item_id: f.id }), topic: f.title.trim() || f.hook.trim(), format: f.format, ig },
+                  { onSuccess: (r) => { setHooks(r.draft.hooks || []); setF((cur) => ({ ...cur, hook: cur.hook || r.draft.hooks[0] || "", caption: cur.caption || r.draft.caption, hashtags: cur.hashtags || r.draft.hashtags, cta: cur.cta || r.draft.cta, brief: cur.brief || r.draft.brief })); } })}>
+                <Sparkles className="text-brand" />{m.write.isPending ? "Writing… (about 10 s)" : f.title.trim() || f.hook.trim() ? "Fill empty fields with AI" : "Type a title to use AI"}
+              </button>
+              {hooks.length > 1 && (
+                <div className="mt-3 space-y-1.5">
+                  <div className="text-[12px] text-muted-foreground">Other hooks, tap one to use it</div>
+                  {hooks.map((h) => <button key={h} type="button" onClick={() => setF({ ...f, hook: h })} className={cn("block w-full rounded-lg border px-3 py-2 text-left text-[12.5px]", f.hook === h ? "border-brand bg-brand-soft text-brand-ink" : "border-line hover:bg-surface-2")}>{h}</button>)}
+                </div>
+              )}
+              <p className="mt-2 text-[11.5px] text-muted-foreground">AI fills only empty fields. Save to keep the result.</p>
+            </div>
           )}
         </div>
         <div className="flex items-center gap-2 border-t border-line px-5 py-4">
-          {!isNew && !demo && <button type="button" className={btn.icon} aria-label="Delete" onClick={() => m.remove.mutate(f.id, { onSuccess: onClose })}><Trash2 /></button>}
-          {!isNew && !demo && f.status === "in_review" && <button type="button" className={btn.ghost} onClick={() => { const note = prompt("What should change?"); if (note) m.status.mutate({ id: f.id, status: "changes", note }, { onSuccess: onClose }); }}>Ask for changes</button>}
+          {!isNew && !demo && <button type="button" className={btn.icon} aria-label="Delete" onClick={async () => { if (await confirmAsk({ title: "Delete this post?", body: "It leaves the plan, with its comments and history." })) m.remove.mutate(f.id, { onSuccess: onClose }); }}><Trash2 /></button>}
+          {!isNew && !demo && f.status === "in_review" && <button type="button" className={btn.ghost} onClick={async () => { const note = await textAsk({ title: "Ask for changes", label: "What should change?", placeholder: "Shorter hook, add the price in the caption", confirm: "Send back" }); if (note) m.status.mutate({ id: f.id, status: "changes", note }, { onSuccess: onClose }); }}>Ask for changes</button>}
           <div className="ml-auto flex gap-2">
-            {!isNew && !demo && next && <button type="button" className={btn.secondary} onClick={() => m.status.mutate({ id: f.id, status: next }, { onSuccess: onClose })}>{NEXT_LABEL[f.status]}</button>}
+            {!isNew && !demo && next && <button type="button" className={btn.secondary} onClick={() => m.status.mutate({ id: f.id, status: next }, { onSuccess: (r) => setF((cur) => ({ ...cur, status: r?.status || next })) })}>{NEXT_LABEL[f.status]}</button>}
             <button type="button" className={btn.primary} disabled={demo || m.create.isPending || m.update.isPending} onClick={save}>{isNew ? "Add to plan" : "Save"}</button>
           </div>
         </div>

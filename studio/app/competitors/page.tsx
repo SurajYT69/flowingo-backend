@@ -1,5 +1,8 @@
 "use client";
 import { useState } from "react";
+import { AnimatePresence } from "motion/react";
+import { confirmAsk } from "@/components/app/ask";
+import { CompetitorDrawer } from "@/components/app/competitor-drawer";
 import { motion } from "motion/react";
 import { ArrowUpRight, AtSign, Plus, TrendingUp, X } from "lucide-react";
 import { AccountBar, IgAvatar, SampleBadge } from "@/components/shell/account-bar";
@@ -17,6 +20,8 @@ export default function Competitors() {
   const cs = useCompetitors(), bm = useBenchmark(ig), al = useAlerts();
   const m = useCompetitorMutations();
   const [handles, setHandles] = useState("");
+  const [failed, setFailed] = useState<{ username: string; error: string }[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
   const list = demo ? demoCompetitors : cs.data?.competitors || [];
   const bench = demo ? demoBenchmark : bm.data;
   const alerts = demo ? demoAlerts : al.data?.alerts || [];
@@ -32,12 +37,19 @@ export default function Competitors() {
         <AccountBar />
       </header>
 
-      <form onSubmit={(e) => { e.preventDefault(); if (handles.trim()) m.add.mutate({ handles, ig }, { onSuccess: () => setHandles("") }); }}
+      <form onSubmit={(e) => { e.preventDefault(); if (handles.trim()) m.add.mutate({ handles, ig }, { onSuccess: (r) => { setFailed(r.errors); setHandles(r.errors.map((x) => x.username).join(" ")); } }); }}
         className="card-surface mb-4 flex flex-col gap-2 p-3 sm:flex-row">
         <input className={cn(field, "flex-1")} placeholder="Add handles, like rivalchai bluebrew.in" value={handles} onChange={(e) => setHandles(e.target.value)} disabled={demo} aria-label="Competitor handles" />
         <button type="submit" className={btn.primary} disabled={demo || m.add.isPending}><Plus />{m.add.isPending ? "Adding…" : "Track"}</button>
-        <span className="self-center px-2 text-[12px] text-muted-foreground">{list.length} of {cs.data?.limit ?? 10}</span>
+        <span className="self-center px-2 text-[12px] text-muted-foreground">{m.add.isPending ? "Reading public profiles, about 5 s each" : `${list.length} of ${cs.data?.limit ?? 10}`}</span>
       </form>
+      {failed.length > 0 && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+          <b className="font-medium">Not added:</b>
+          <ul className="mt-1 list-disc pl-5">{failed.map((x) => <li key={x.username}>@{x.username}: {x.error}</li>)}</ul>
+          <p className="mt-1 text-[12px]">Only Business and Creator accounts can be tracked. Check the spelling, then try again.</p>
+        </div>
+      )}
 
       <div className="space-y-5">
         <Card title="You against them" aside={bench ? `Benchmark ${bench.benchmark.er_pct}% for ${bench.benchmark.er_basis}` : ""} pad={false}>
@@ -49,13 +61,13 @@ export default function Competitors() {
                   const c = list.find((x) => x.username === r.username);
                   return (
                     <tr key={r.username} className={cn("border-b border-line last:border-0", r.own && "bg-brand/[.04]")}>
-                      <td className="px-5 py-3"><span className="flex items-center gap-2.5">{r.own && <span className="h-6 w-[3px] rounded-full bg-brand" />}<IgAvatar name={r.username} className="size-7" /><b className="font-medium">@{r.username}</b>{r.own && <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10.5px] font-medium text-brand-ink">You</span>}</span></td>
+                      <td className="px-5 py-3"><span role={r.own ? undefined : "button"} tabIndex={r.own || demo ? undefined : 0} onClick={() => !r.own && !demo && setOpen(r.username)} onKeyDown={(e) => e.key === "Enter" && !r.own && !demo && setOpen(r.username)} className={cn("flex items-center gap-2.5", !r.own && !demo && "cursor-pointer hover:text-brand-ink")}>{r.own && <span className="h-6 w-[3px] rounded-full bg-brand" />}<IgAvatar name={r.username} className="size-7" /><b className="font-medium">@{r.username}</b>{r.own && <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10.5px] font-medium text-brand-ink">You</span>}</span></td>
                       <td className="px-5">{compact(r.followers)}</td>
-                      <td className={cn("px-5", (c?.followers_7d ?? 0) > 0 ? "text-emerald-700" : (c?.followers_7d ?? 0) < 0 ? "text-rose-700" : "text-muted-foreground")}>{c?.followers_7d != null ? (c.followers_7d > 0 ? "+" : "") + compact(c.followers_7d) : "–"}</td>
-                      <td className="px-5 font-medium">{r.er_median_pct != null ? r.er_median_pct + "%" : "–"}</td>
+                      <td title={c?.followers_7d == null ? "Needs a week of daily snapshots" : undefined} className={cn("px-5", (c?.followers_7d ?? 0) > 0 ? "text-emerald-700" : (c?.followers_7d ?? 0) < 0 ? "text-rose-700" : "text-muted-foreground")}>{c?.followers_7d != null ? (c.followers_7d > 0 ? "+" : "") + compact(c.followers_7d) : "–"}</td>
+                      <td className="px-5 font-medium">{r.er_median_pct != null ? r.er_median_pct + "%" : "–"}{r.own && r.followers < 1000 && <span className="ml-1 text-[11px] font-normal text-muted-foreground" title="Small accounts get much higher engagement rates; compare with accounts of a similar size.">small account</span>}</td>
                       <td className="px-5">{compact(r.views_median)}</td>
                       <td className="px-5">{r.posts_per_week ?? "–"}</td>
-                      <td className="px-5 text-right">{!r.own && !demo && <button type="button" className={btn.icon} aria-label={`Stop tracking ${r.username}`} onClick={() => m.remove.mutate(r.username)}><X /></button>}</td>
+                      <td className="px-5 text-right">{!r.own && !demo && <button type="button" className={btn.icon} aria-label={`Stop tracking ${r.username}`} onClick={async () => { if (await confirmAsk({ title: `Stop tracking @${r.username}?`, body: "They leave your comparison and alerts. History is kept, so adding them back later picks up where it left off.", confirm: "Stop tracking" })) m.remove.mutate(r.username); }}><X /></button>}</td>
                     </tr>
                   );
                 })}
@@ -91,6 +103,7 @@ export default function Competitors() {
           </div>
         </Card>
       </div>
+      <AnimatePresence>{open && <CompetitorDrawer u={open} onClose={() => setOpen(null)} />}</AnimatePresence>
     </div>
   );
 }

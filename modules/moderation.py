@@ -17,7 +17,8 @@ bp = Blueprint('moderation', __name__)
 RULES = {
     'abuse_en': ('fuck', 'shit', 'bitch', 'asshole', 'idiot', 'moron', 'loser', 'kill yourself', 'die', 'stupid'),
     'abuse_hi': ('chutiya', 'madarchod', 'bhenchod', 'bhosdike', 'harami', 'kamina', 'gandu', 'bakwas', 'ghatiya', 'ullu', 'pagal', 'nalayak'),
-    'spam_scam': ('scam', 'fraud', 'dhoka', 'thug', 'fake giveaway', 'guaranteed return', 'double your money', 'dm for crypto', 'earn daily'),
+    'spam_scam': ('scam', 'fraud', 'dhoka', 'thug', 'fake giveaway', 'guaranteed return', 'double your money', 'dm for crypto', 'earn daily',
+                  'paise double', 'paisa double', 'double paise', 'double karo', 'daily kamao', 'ghar baithe kamao', 'work from home earn', 'investment plan', 'profit guaranteed', 'loan approved'),
     'gambling_crypto': ('betting', 'satta', 'aviator', '1xbet', 'dream11 trick', 'usdt', 'bitcoin profit', 'forex signal', 'telegram group'),
     'promo_links': ('whatsapp me at', 'check my bio for', 'click my profile', 'free followers', 'buy followers', 'promote it on'),
 }
@@ -100,6 +101,7 @@ def unhide_comment(comment_id):
 if __name__ == '__main__':
     assert classify_comment('Nice reel bhai!')['action'] == 'keep'
     assert classify_comment('chutiya scammer')['action'] == 'hide'
+    assert 'spam_scam' in classify_comment('bhai paise double karo, join kar t.me/fastcash')['categories']
     assert classify_comment('join my telegram group t.me/abc')['action'] == 'hide'
     assert classify_comment('https://example.com', 'less')['action'] == 'keep'
     assert classify_comment('https://example.com', 'more')['action'] == 'hide'

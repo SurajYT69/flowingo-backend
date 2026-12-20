@@ -64,5 +64,5 @@ export const demoBenchmark: Benchmark = {
   benchmark: { er_pct: 1.5, er_basis: "micro creators", posts_per_week: [3, 5] }, own_rank: { er_median_pct: "1 of 4", followers: "2 of 4" },
 };
 export const demoHealth: Health[] = [{ ig_user_id: "demo", username: "chaiandcode", status: "active", sent_last_hour: 14, hourly_cap: 90, paused_until: null, queued: 0, rules: 5 }];
-export const demoLog = (): LogRow[] => Array.from({ length: 1284 }, (_, i) => ({ id: i, kind: i % 9 === 0 ? "public_reply" : "dm", target: "t" + i, status: "sent", created_at: addDays(new Date(), -Math.floor(i / 43)).toISOString() }));
+export const demoLog = (): LogRow[] => Array.from({ length: 1284 }, (_, i) => ({ id: i, kind: i % 9 === 0 ? "public_reply" : "dm", target: "t" + i, status: "sent", at: addDays(new Date(), -Math.floor(i / 43)).toISOString() }));
 export const demoLeads = 312;

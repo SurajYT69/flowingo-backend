@@ -29,7 +29,7 @@ export interface Alert { id: number; kind: string; subject: string; title: strin
 export interface Benchmark { rows: { username: string; own: boolean; followers: number; er_median_pct: number | null; views_median: number | null; posts_per_week: number | null }[]; benchmark: { er_pct: number; er_basis: string; posts_per_week: number[] }; own_rank: Record<string, string> }
 export interface Rule { id: number; ig_user_id: string; name: string; trigger: string; keywords: string[]; enabled: boolean; dm_text: string; follow_gate: boolean; ask_contact: boolean; buttons: { title: string; url: string }[] | string; created_at: string }
 export interface Template { key: string; title: string; about: string; needs: string[] }
-export interface HealthError { code: number; subcode: number | null; count: number; last_at: string; category: string; reason: string; fix: string }
+export interface HealthError { code: number; subcode: number | null; count: number; last_at: string; category: string; reason: string; fix: string; resolved?: boolean }
 export interface HealthCheck { token_active: boolean; has_messages_scope: boolean | null; has_comments_scope: boolean | null; connected_tools_ok: boolean; routing_ok: boolean; warnings: string[] }
 export interface Health {
   ig_user_id: string; username: string; status: string;
@@ -43,7 +43,13 @@ export interface RewindPreview { rule_id: number; dry_run: boolean; posts_scanne
 export interface WeeklyBrief { summary: string; bullets: string[]; stories_7d: number; period_days: number }
 export interface ModerationResult { flag: boolean; categories: string[]; action: "hide" | "keep"; strictness: string; reason: string }
 export interface CollabTriageResult { bucket: "most_relevant" | "less_relevant" | "waiting"; is_collab: boolean; mentions_budget: boolean; budget_text: string | null; is_barter: boolean; has_deliverable: boolean; has_timeline: boolean; follow_up_questions: string[] }
-export interface LogRow { id: number; kind: string; target: string; username?: string; status: string; body?: string; error?: string; created_at: string; automation_id?: number }
+/** One row of dm_log (server column names). `body` is the JSON payload sent to Meta, not display text. */
+export interface LogRow { id: number; kind: string; target: string; recipient_username?: string | null; status: string; text?: string | null; reason?: string | null; error_code?: number | null; at: string; automation_id?: number }
+/** Private replies and DMs that went out in the last `days` days (public comment replies not counted). */
+export const dmsSent = (rows: LogRow[], days = 30) => {
+  const since = Date.now() - days * 864e5;
+  return rows.filter((r) => r.kind !== "public_reply" && r.status === "sent" && new Date(r.at).getTime() > since).length;
+};
 export interface Lead { id: number; username: string; email: string | null; phone: string | null; captured_at: string }
 export interface Member { user_id: string; email: string; role: string; name: string; avatar: string; joined_at: string }
 
@@ -87,8 +93,11 @@ export function useAccount() {
   const accts = useAccounts();
   const want = useSelectedIg();
   const list = accts.data || [];
-  const a = list.find((x) => x.ig_user_id === want) || list.find((x) => x.status === "active") || list[0];
-  useEffect(() => { if (a && a.ig_user_id !== want) localStorage.setItem(KEY, a.ig_user_id); }, [a, want]);
+  // No saved choice yet: start on the active account with the most followers (an empty account shows only zeros).
+  const best = [...list].sort((x, y) => Number(y.status === "active") - Number(x.status === "active") || (y.latest?.followers ?? -1) - (x.latest?.followers ?? -1))[0];
+  const a = list.find((x) => x.ig_user_id === want) || best;
+  // Save the pick only once the real list has loaded, so a cached or partial list can't overwrite the user's choice.
+  useEffect(() => { if (a && !want && accts.isFetchedAfterMount) setAccount(a.ig_user_id); }, [a, want, accts.isFetchedAfterMount]);
   return { account: a, accounts: list, loading: accts.isLoading, error: accts.error };
 }
 
@@ -113,11 +122,23 @@ export function usePlanMutations() {
     update: useMutation({ mutationFn: ({ id, ...b }: Partial<PlanItem> & { id: number }) => call<PlanItem>(`/api/planner/items/${id}`, { method: "PUT", body: b }), onSuccess: done("Saved"), onError: fail }),
     status: useMutation({ mutationFn: ({ id, status, note }: { id: number; status: PlanStatus; note?: string }) => call<PlanItem>(`/api/planner/items/${id}/status`, { method: "POST", body: { status, note } }), onSuccess: done(), onError: fail }),
     remove: useMutation({ mutationFn: (id: number) => call(`/api/planner/items/${id}`, { method: "DELETE" }), onSuccess: done("Deleted"), onError: fail }),
-    write: useMutation({ mutationFn: (b: { item_id: number; language?: string; apply?: boolean }) => call<{ draft: { hooks: string[]; caption: string; hashtags: string; cta: string; brief: string } }>("/api/planner/ai/write", { method: "POST", body: b }), onSuccess: done("Draft written"), onError: fail }),
+    write: useMutation({ mutationFn: (b: { item_id?: number; topic?: string; format?: string; ig?: string; language?: string; apply?: boolean }) => call<{ draft: { hooks: string[]; caption: string; hashtags: string; cta: string; brief: string } }>("/api/planner/ai/write", { method: "POST", body: b }), onSuccess: done("Draft written"), onError: fail }),
     ideas: useMutation({ mutationFn: (b: { ig?: string; from?: string; to?: string; count?: number; about?: string; save?: boolean }) => call<{ ideas: unknown[]; saved?: unknown[] }>("/api/planner/ai/ideas", { method: "POST", body: b }), onSuccess: done("Ideas added"), onError: fail }),
   };
 }
 
+export interface CompetitorDetail {
+  profile: Competitor & { views_median?: number | null };
+  series: { date: string; followers: number | null; er_median: number | null; views_median: number | null; posts_per_week: number | null }[];
+  posts_90d: number;
+  format_mix: { format: string; posts: number; share: number; er_median_pct: number | null; views_median: number | null }[];
+  posting_times_ist: { day: string; block_ist: string; posts: number }[];
+  top_posts: { media_id: string; posted_at: string; kind: string; likes: number | null; comments: number | null; views: number | null; er_pct: number; caption: string; url: string; thumb: string | null; sponsored: boolean }[];
+  collabs: { handle: string; posts: number; sponsored: number; last: string }[];
+  alerts: Alert[]; note: string;
+}
+export const useCompetitorDetail = (u?: string | null) =>
+  useQuery({ queryKey: ["competitor", u], queryFn: () => call<CompetitorDetail>(`/api/competitors/${encodeURIComponent(u || "")}`), enabled: !!u, staleTime: 300_000, retry: false });
 export const useCompetitors = () => useQuery({ queryKey: ["competitors"], queryFn: () => call<{ competitors: Competitor[]; limit: number }>("/api/competitors"), staleTime: 60_000 });
 export const useBenchmark = (ig?: string) => useQuery({ queryKey: ["benchmark", ig], queryFn: () => call<Benchmark>("/api/competitors/benchmark" + q({ ig })), staleTime: 300_000, retry: false });
 export const useAlerts = () => useQuery({ queryKey: ["alerts"], queryFn: () => call<{ alerts: Alert[] }>("/api/competitors/alerts"), staleTime: 60_000 });
@@ -126,8 +147,8 @@ export function useCompetitorMutations() {
   const done = () => { qc.invalidateQueries({ queryKey: ["competitors"] }); qc.invalidateQueries({ queryKey: ["benchmark"] }); qc.invalidateQueries({ queryKey: ["alerts"] }); };
   return {
     add: useMutation({ mutationFn: (b: { handles: string; ig?: string }) => call<{ added: Competitor[]; errors: { username: string; error: string }[] }>("/api/competitors", { method: "POST", body: b }),
-      onSuccess: (r) => { done(); toast(r.added.length ? `Tracking ${r.added.length} more` : r.errors[0]?.error || "Nothing added"); }, onError: (e) => toast(e.message) }),
-    remove: useMutation({ mutationFn: (u: string) => call(`/api/competitors/${encodeURIComponent(u)}`, { method: "DELETE" }), onSuccess: done, onError: (e) => toast(e.message) }),
+      onSuccess: (r) => { done(); toast(r.added.length ? `Tracking ${r.added.length} more${r.errors.length ? `, ${r.errors.length} could not be added` : ""}` : r.errors[0]?.error || "Nothing added"); }, onError: (e) => toast(e.message) }),
+    remove: useMutation({ mutationFn: (u: string) => call(`/api/competitors/${encodeURIComponent(u)}`, { method: "DELETE" }), onSuccess: () => { done(); toast("Stopped tracking"); }, onError: (e) => toast(e.message) }),
     seen: useMutation({ mutationFn: () => call("/api/competitors/alerts/seen", { method: "POST", body: { all: true } }), onSuccess: done }),
   };
 }

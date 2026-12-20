@@ -74,7 +74,7 @@ export function Sidebar() {
         {me.data?.user?.avatar ? <img src={me.data.user.avatar} alt="" className="size-7 rounded-full" /> : <span className="grid size-7 place-items-center rounded-full bg-surface-2 text-[12px] font-medium">{(me.data?.user?.name || "O").slice(0, 1)}</span>}
         <div className="min-w-0 text-[12px] leading-4">
           <div className="truncate font-medium text-ink">{me.data?.user?.name || "Owner"}</div>
-          <div className="truncate text-muted-foreground">{me.data?.user?.email || "Dashboard key"}</div>
+          <div className="truncate text-muted-foreground">{me.data?.user?.email || "Signed in with the dashboard key"}</div>
         </div>
       </div>
     </aside>

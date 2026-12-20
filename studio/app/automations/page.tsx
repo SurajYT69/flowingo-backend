@@ -3,14 +3,18 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, Briefcase, CheckCircle2, Download, History, MessageCircle, ShieldAlert, ShieldCheck, Trash2, UserCheck, X, Zap } from "lucide-react";
 import { AccountBar, SampleBadge } from "@/components/shell/account-bar";
-import { useAccount, useDemo, useDmLog, useHealth, useLeads, useRuleMutations, useRules, useRulesStats, useTemplates, type CollabTriageResult, type ModerationResult, type RewindPreview, type Template } from "@/lib/v2";
+import { useAccount, useDemo, useDmLog, useHealth, useLeads, useRuleMutations, useRules, useRulesStats, useTemplates, dmsSent, type CollabTriageResult, type ModerationResult, type RewindPreview, type Template } from "@/lib/v2";
 import { demoHealth, demoLeads, demoLog } from "@/lib/demo";
 import { call } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
+import { confirmAsk } from "@/components/app/ask";
 import { btn, Card, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
 
 const TRIGGER: Record<string, string> = { comment: "Comment", dm: "DM", story_reply: "Story reply", story_mention: "Story mention" };
+const FACTOR: Record<string, [string, number]> = { dm_success: ["Messages delivered", 15], automation_health: ["Inbox permissions", 15], velocity: ["Sending pace", 15], meta_api: ["Meta limits", 15], queue_backlog: ["Queue", 15], message_quality: ["Reply variety", 15], token_health: ["Connection", 10] };
+const BUCKET: Record<string, string> = { most_relevant: "Worth replying first", less_relevant: "Lower priority", waiting: "Needs more details" };
+const KIND: Record<string, string> = { public_reply: "Public reply", private_reply: "Reply to comment", dm: "DM" };
 const NEED: Record<string, string> = { link: "Link to send", price_link: "Price list link", file_link: "File or freebie link", code: "Discount code", shop_link: "Shop link", form_link: "Form link", rules_link: "Giveaway rules link", email: "Email for collabs", freebie: "Freebie name", brand: "Brand name" };
 
 export default function Automations() {
@@ -28,8 +32,7 @@ export default function Automations() {
 
   const hl = (demo ? demoHealth : health.data || []).find((h) => demo || h.ig_user_id === account?.ig_user_id);
   const logRows = demo ? demoLog() : log.data || [];
-  const month = Date.now() - 30 * 864e5;
-  const sent = logRows.filter((r) => r.kind === "dm" && r.status === "sent" && new Date(r.created_at).getTime() > month).length;
+  const sent = dmsSent(logRows);
   const myRules = (rules.data || []).filter((r) => !account || r.ig_user_id === account.ig_user_id);
   const statsMap = new Map((stats.data || []).map((s) => [s.rule_id, s]));
 
@@ -91,8 +94,8 @@ export default function Automations() {
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {Object.entries(hl.health.breakdown).filter(([k]) => k !== "webhook_penalty").map(([k, v]) => (
                   <div key={k} className="rounded-lg border border-line bg-background px-3 py-2">
-                    <div className="text-[11px] capitalize text-muted-foreground">{k.replace(/_/g, " ")}</div>
-                    <div className="font-mono text-[14px] font-semibold text-ink tnum">{v}</div>
+                    <div className="text-[11px] text-muted-foreground">{FACTOR[k]?.[0] || k.replace(/_/g, " ")}</div>
+                    <div className={cn("font-mono text-[14px] font-semibold tnum", FACTOR[k] && v < FACTOR[k][1] ? "text-amber-700" : "text-ink")}>{v}<span className="font-normal text-faint">/{FACTOR[k]?.[1] ?? 15}</span></div>
                   </div>
                 ))}
               </div>
@@ -112,20 +115,20 @@ export default function Automations() {
             )}
           </Card>
 
-          <Card title="Recent Meta errors (7 days)" aside={errs.length ? `${errs.length} type${errs.length > 1 ? "s" : ""}` : "Clean"}>
+          <Card title="Recent Meta errors (7 days)" aside={errs.filter((e) => !e.resolved).length ? `${errs.filter((e) => !e.resolved).length} open` : errs.length ? "All resolved" : "Clean"}>
             {errs.length ? (
               <ul className="divide-y divide-line">
                 {errs.slice(0, 5).map((e) => (
-                  <li key={`${e.code}-${e.subcode}`} className="py-2.5 text-[12.5px]">
+                  <li key={`${e.code}-${e.subcode}`} className={cn("py-2.5 text-[12.5px]", e.resolved && "opacity-60")}>
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-medium text-ink">
-                        <AlertTriangle className="size-3.5 text-amber-600" />
+                        {e.resolved ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <AlertTriangle className="size-3.5 text-amber-600" />}
                         <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px]">{e.code}{e.subcode ? `/${e.subcode}` : ""}</code>
                         <span>{e.reason}</span>
                       </span>
                       <span className="shrink-0 font-mono text-[11px] text-muted-foreground tnum">×{e.count}</span>
                     </div>
-                    <div className="mt-1 pl-5 text-[12px] text-muted-foreground">Fix: {e.fix}</div>
+                    <div className="mt-1 pl-5 text-[12px] text-muted-foreground">{e.resolved ? "Messages have gone out since, so this looks fixed." : `Fix: ${e.fix}`} Last seen {new Date(e.last_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.</div>
                   </li>
                 ))}
               </ul>
@@ -182,7 +185,7 @@ export default function Automations() {
                     className={cn("relative h-6 w-10 shrink-0 rounded-full transition-colors", r.enabled ? "bg-brand" : "bg-black/15")}>
                     <motion.span layout className={cn("absolute top-0.5 size-5 rounded-full bg-white shadow", r.enabled ? "right-0.5" : "left-0.5")} />
                   </button>
-                  <button type="button" className={btn.icon} aria-label={`Delete ${r.name}`} onClick={() => m.remove.mutate(r.id)}><Trash2 /></button>
+                  <button type="button" className={btn.icon} aria-label={`Delete ${r.name}`} onClick={async () => { if (await confirmAsk({ title: `Delete "${r.name}"?`, body: r.enabled ? "This rule is live. People who comment or DM after this get no reply. To stop it for now, switch it off instead." : "The rule and its settings are removed. Sent messages stay in the log." })) m.remove.mutate(r.id); }}><Trash2 /></button>
                 </li>
               );
             })}
@@ -195,8 +198,8 @@ export default function Automations() {
             {(demo ? [] : logRows).slice(0, 40).map((r) => (
               <li key={r.id} className="flex items-center gap-3 px-5 py-2.5 text-[12.5px]">
                 <span className={cn("size-1.5 shrink-0 rounded-full", r.status === "sent" ? "bg-emerald-500" : r.status === "failed" ? "bg-rose-500" : "bg-amber-400")} />
-                <span className="min-w-0 flex-1 truncate text-ink">{r.kind === "public_reply" ? "Public reply" : "DM"}{r.username ? ` to @${r.username}` : ""}{r.body ? `: ${r.body}` : ""}</span>
-                <span className="shrink-0 text-muted-foreground">{new Date(r.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
+                <span className="min-w-0 flex-1 truncate text-ink">{KIND[r.kind] || "DM"}{r.recipient_username ? ` to @${r.recipient_username}` : ""}{r.status === "failed" && r.reason ? ` failed: ${r.reason}` : r.text ? `: ${r.text}` : ""}</span>
+                <span className="shrink-0 text-muted-foreground">{new Date(r.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
               </li>
             ))}
             {(demo || !logRows.length) && <li className="px-5 py-10 text-center text-[13px] text-muted-foreground">{demo ? "Sample mode hides the log." : "Messages Flowingo sends show up here."}</li>}
@@ -232,7 +235,7 @@ export default function Automations() {
           </form>
           {collabRes && (
             <div className="mt-3 rounded-lg border border-line bg-background px-3.5 py-2.5 text-[12.5px] text-ink">
-              <div><b>Bucket:</b> <span className="font-mono text-brand-ink">{collabRes.bucket}</span>{collabRes.budget_text ? ` · Budget: ${collabRes.budget_text}` : ""}</div>
+              <div><b>{BUCKET[collabRes.bucket] || collabRes.bucket}</b>{collabRes.budget_text ? ` · Budget: ${collabRes.budget_text}` : ""}</div>
               {collabRes.follow_up_questions.length > 0 && (
                 <ul className="mt-1.5 list-disc pl-4 text-muted-foreground">
                   {collabRes.follow_up_questions.map((q) => <li key={q}>{q}</li>)}

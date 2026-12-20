@@ -42,6 +42,7 @@ ERROR_MAP = {
     (100, 2534037): ('routing', 'Another app owns this conversation.', 'In Meta Business Suite -> Inbox settings -> Conversation routing, set Flowingo as primary.'),
     (10, 2534022): ('window', 'Outside the 24-hour messaging window.', 'The person must message or tap a button before another DM can be sent.'),
     (200, 2534041): ('permission', 'Account owner disabled access to Instagram messages.', 'In Instagram app -> Settings -> Messages and story replies -> Message controls -> Connected tools, turn ON Allow access to messages.'),
+    200: ('permission', 'Instagram refused the message because of a permission setting (usually Connected tools is off).', 'In Instagram app -> Settings -> Messages and story replies -> Message controls -> Connected tools, turn ON Allow access to messages.'),
     551: ('recipient', 'Recipient is unavailable or has blocked messages from this account.', 'Skip this person; do not retry.'),
     190: ('auth', 'Instagram access token expired or account disconnected.', 'Reconnect the Instagram account in Settings.'),
 }
@@ -150,7 +151,7 @@ def account_checks(acct, errs):
     """Onboarding and permission diagnostics for a connected Instagram account."""
     scopes = set(acct.get('scopes') or []) if isinstance(acct.get('scopes'), list) else set(str(acct.get('scopes') or '').replace(',', ' ').split())
     err_pairs = {(e.get('code'), e.get('subcode')) for e in (errs or [])}
-    connected_tools_ok = (200, 2534041) not in err_pairs
+    connected_tools_ok = not any(c == 200 for c, _ in err_pairs)
     routing_ok = (100, 2534037) not in err_pairs
     warnings = []
     if acct.get('status') != 'active':
@@ -235,7 +236,7 @@ def compute_health_score(sent_24h, failed_24h, sent_last_hour, hourly_cap, queue
     err_pairs = set(err_pairs or [])
     total_24h = sent_24h + failed_24h
     dm_success = 15 if total_24h == 0 else round(15 * (sent_24h / total_24h))
-    auto_health = 0 if is_paused else (15 if (200, 2534041) not in err_pairs and (100, 2534037) not in err_pairs else 7)
+    auto_health = 0 if is_paused else (15 if not any(c == 200 for c, _ in err_pairs) and (100, 2534037) not in err_pairs else 7)
     vel_ratio = (sent_last_hour / max(hourly_cap, 1))
     velocity = 15 if vel_ratio < 0.7 else (10 if vel_ratio < 0.9 else 5)
     meta_api = 0 if any(c in (368,) for c, _ in err_pairs) else (8 if any(c in (613,) for c, _ in err_pairs) else 15)
@@ -1130,6 +1131,11 @@ def health():
             cat, reason, fix = explain_error({'code': e['error_code'], 'error_subcode': e['error_subcode'], 'message': e['sample_reason']})
             errs.append({'code': e['error_code'], 'subcode': e['error_subcode'], 'count': e['count'],
                          'last_at': e['last_at'], 'category': cat, 'reason': reason, 'fix': fix})
+        # An error counts against the account only if no message went out after it (e.g. Connected tools was turned on since).
+        last_ok = (row("select max(at) as t from dm_log where workspace_id = ? and ig_user_id = ? and status = 'sent'", (g.ws, ig)) or {}).get('t')
+        for e in errs:
+            e['resolved'] = bool(last_ok and e['last_at'] and last_ok > e['last_at'])
+        live = [e for e in errs if not e['resolved']]
         sent_1h = sent_last_hour(g.ws, ig)
         hc = cap()
         queued_n = (row("select count(*) as n from dm_log where workspace_id = ? and ig_user_id = ? and status = 'queued'", (g.ws, ig)) or {}).get('n') or 0
@@ -1139,7 +1145,7 @@ def health():
         has_var = bool(row("select 1 as x from automations where workspace_id = ? and ig_user_id = ? and array_length(public_replies, 1) > 1 limit 1", (g.ws, ig)))
         webhooks_on = 'webhooks:off' not in str(a.get('scopes') or '')
         hs = compute_health_score(sent_24h, failed_24h, sent_1h, hc, queued_n, bool(p), a.get('status') == 'active',
-                                  webhooks_on=webhooks_on, err_pairs=[(e['code'], e['subcode']) for e in errs], has_rule_variation=has_var)
+                                  webhooks_on=webhooks_on, err_pairs=[(e['code'], e['subcode']) for e in live], has_rule_variation=has_var)
         next_slot = 0
         if p and p.get('paused_until'):
             next_slot = max(0, int((p['paused_until'] - datetime.now(timezone.utc)).total_seconds()))
@@ -1156,7 +1162,7 @@ def health():
                     'health': hs,
                     'rules': rules_n,
                     'errors': errs,
-                    'checks': account_checks(a, errs)})
+                    'checks': account_checks(a, live)})
     return jsonify(out)
 
 
@@ -1176,7 +1182,8 @@ if __name__ == '__main__':
     assert explain_error({'code': 200, 'error_subcode': 2534041})[0] == 'permission'
     assert explain_error({'code': 10, 'error_subcode': 2534022})[0] == 'window'
     assert explain_error({'code': 100, 'error_subcode': 2534037})[0] == 'routing'
-    assert explain_error({'code': 551})[0] == 'recipient'
+    assert explain_error({'code': 551})[0] == 'recipient' and explain_error({'code': 200})[0] == 'permission'
+    assert not account_checks({'status': 'active'}, [{'code': 200, 'subcode': None}])['connected_tools_ok']
     assert cap() == 500
     assert is_negative_comment('This is a total scam!') and is_negative_comment('bakwas product') and not is_negative_comment('link please')
     assert should_public_reply(0) and should_public_reply(24) and not should_public_reply(100)

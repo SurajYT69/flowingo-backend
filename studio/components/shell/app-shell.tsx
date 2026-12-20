@@ -6,6 +6,7 @@ import { MobileBar } from "./mobile-bar";
 import { CommandPalette } from "./palette";
 import { Providers } from "@/components/providers";
 import { Toaster } from "@/components/ui/toast";
+import { Asker } from "@/components/app/ask";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -26,6 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
         <CommandPalette />
         <Toaster />
+        <Asker />
       </MotionConfig>
     </Providers>
   );
