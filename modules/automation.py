@@ -521,6 +521,13 @@ def handle_message(ws, ig, m):
     if (pb.get('payload') or '').startswith('follow:'):  # "I am following" button
         r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][7:]), ws, ig))
         return [follow_check(ws, ig, uid, mid, r) if r else 'follow button: rule gone']
+    if text.strip().lower() in ('delete', 'stop'):  # the consent line promises this at any time, also after the lead was saved
+        ld = row('select automation_id from leads where workspace_id = ? and ig_user_id = ? and user_id = ? order by id desc limit 1', (ws, ig, uid))
+        if ld:
+            run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
+            run('delete from leads where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
+            r = row('select * from automations where id = ?', (ld['automation_id'],))
+            return ['lead: deleted on request ' + send(ws, ig, r, 'dm', mid, uid, None, 'Done. Your details have been deleted.')]
     st = row('select automation_id, step from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ? and expires_at > now()', (ws, ig, uid))
     if st and st['step'] == 'open':
         r = row('select * from automations where id = ?', (st['automation_id'],))
