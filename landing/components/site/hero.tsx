@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, BarChart3, CalendarDays, MessageCircle, Swords } from "lucide-react";
 import { Dashboard } from "./dashboard";
 
@@ -27,7 +27,7 @@ export function Nav() {
         </nav>
         <div className="ml-auto flex items-center gap-4">
           <a href="https://flowingo-ten.vercel.app/login/" className={`hidden text-[14px] font-medium transition-colors sm:block ${solid ? "text-neutral-600 hover:text-ink" : "text-white/80 hover:text-white"}`}>Sign in</a>
-          <a href="#beta" className={`rounded-full px-4 py-2 text-[14px] font-medium transition-[background-color,color,transform] active:scale-[0.97] ${solid ? "bg-red text-white hover:bg-[#c11524]" : "bg-white text-ink hover:bg-white/90"}`}>Join the beta</a>
+          <a href="#beta" className={`rounded-full px-4 py-2 text-[14px] font-medium transition-[background-color,color,transform] active:scale-[0.97] ${solid ? "bg-red text-white hover:bg-[#142aa8]" : "bg-white text-ink hover:bg-white/90"}`}>Join the beta</a>
         </div>
       </div>
     </header>
@@ -35,17 +35,48 @@ export function Nav() {
 }
 
 function Pill() {
+  const calm = useReducedMotion();
+  const loop = (duration: number, delay = 0) => ({ duration, delay, repeat: Infinity, ease: "easeInOut" as const });
   return (
-    <span className="relative mx-2 inline-flex h-[0.82em] w-[1.9em] translate-y-[0.06em] overflow-hidden rounded-full bg-[#14121f] align-middle shadow-[inset_0_1px_0_rgba(255,255,255,.15)]">
+    <motion.span
+      className="relative mx-2 inline-flex h-[0.82em] w-[1.9em] translate-y-[0.06em] overflow-hidden rounded-full bg-[#0b0f2a] align-middle shadow-[inset_0_1px_0_rgba(255,255,255,.18),0_0.1em_0.5em_-0.1em_rgba(107,134,255,.55)]"
+      animate={calm ? undefined : { y: ["0em", "-0.035em", "0em"] }}
+      transition={loop(5)}
+    >
+      {/* deep glow under the horizon, breathing */}
       <motion.span
-        className="absolute left-1/2 top-[38%] h-[160%] w-[140%] -translate-x-1/2 rounded-[50%] border-t-[0.09em] border-[#ff4d5e] blur-[1px]"
-        style={{ boxShadow: "0 -0.08em 0.5em rgba(255,77,94,.65)" }}
-        animate={{ opacity: [0.75, 1, 0.75] }}
-        transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
+        className="absolute inset-0 bg-[radial-gradient(65%_55%_at_50%_100%,rgba(60,90,255,.75),transparent_72%)]"
+        animate={calm ? undefined : { opacity: [0.55, 1, 0.55], scale: [1, 1.08, 1] }}
+        transition={loop(4.5)}
+        style={{ transformOrigin: "50% 100%" }}
       />
-      <span className="absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_95%,rgba(27,54,209,.55),transparent_70%)]" />
-      <span className="absolute left-[18%] top-[22%] h-[0.12em] w-[0.12em] rounded-full bg-white/70" />
-    </span>
+      {/* main horizon arc, drifting side to side */}
+      <motion.span
+        className="absolute left-1/2 top-[38%] h-[160%] w-[140%] -translate-x-1/2 rounded-[50%] border-t-[0.09em] border-[#8aa0ff] blur-[1px]"
+        style={{ boxShadow: "0 -0.08em 0.5em rgba(107,134,255,.7)" }}
+        animate={calm ? undefined : { x: ["-6%", "6%", "-6%"], opacity: [0.7, 1, 0.7], rotate: [-2.5, 2.5, -2.5] }}
+        transition={loop(7)}
+      />
+      {/* thin second arc, out of phase */}
+      <motion.span
+        className="absolute left-1/2 top-[52%] h-[170%] w-[120%] -translate-x-1/2 rounded-[50%] border-t-[0.025em] border-white/50"
+        animate={calm ? undefined : { x: ["5%", "-5%", "5%"], opacity: [0.2, 0.7, 0.2] }}
+        transition={loop(7, 0.8)}
+      />
+      {/* light sweep passing across the pill */}
+      <motion.span
+        className="absolute inset-y-0 -left-1/3 w-1/3 -skew-x-[20deg] bg-gradient-to-r from-transparent via-white/35 to-transparent"
+        animate={calm ? undefined : { x: ["0%", "480%"] }}
+        transition={{ duration: 1.6, repeat: Infinity, repeatDelay: 4.4, ease: [0.4, 0, 0.2, 1] }}
+      />
+      {/* stars: one main, two tiny, twinkling at different speeds */}
+      <motion.span className="absolute left-[18%] top-[22%] h-[0.12em] w-[0.12em] rounded-full bg-white shadow-[0_0_0.3em_0.05em_rgba(255,255,255,.8)]"
+        animate={calm ? undefined : { opacity: [0.35, 1, 0.35], scale: [0.85, 1.25, 0.85], x: ["0em", "0.08em", "0em"] }} transition={loop(3)} />
+      <motion.span className="absolute left-[74%] top-[30%] h-[0.05em] w-[0.05em] rounded-full bg-white"
+        animate={calm ? undefined : { opacity: [0.1, 0.9, 0.1] }} transition={loop(2.4, 0.6)} />
+      <motion.span className="absolute left-[56%] top-[16%] h-[0.04em] w-[0.04em] rounded-full bg-white"
+        animate={calm ? undefined : { opacity: [0.9, 0.15, 0.9] }} transition={loop(3.4, 1.1)} />
+    </motion.span>
   );
 }
 
@@ -59,7 +90,7 @@ const features = [
 export function Hero() {
   return (
     <section id="top" className="relative">
-      <div className="absolute inset-x-0 top-0 h-[980px] bg-[linear-gradient(180deg,#9c9597_0%,#b45a62_32%,#9b1a26_58%,#2a0e14_86%,#14121f_100%)]" />
+      <div className="absolute inset-x-0 top-0 h-[980px] bg-[linear-gradient(180deg,#979cb6_0%,#5468d4_32%,#1a2fa6_58%,#0b1033_86%,#14121f_100%)]" />
       <div className="absolute inset-x-0 top-0 h-[980px] bg-[radial-gradient(70%_45%_at_50%_10%,rgba(255,255,255,.28),transparent_70%)]" />
       <div className="absolute inset-x-0 top-0 h-[980px] opacity-[0.35] [background-image:radial-gradient(rgba(255,255,255,.22)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:linear-gradient(180deg,#000_0%,transparent_70%)]" />
 

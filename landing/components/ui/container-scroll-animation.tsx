@@ -83,7 +83,7 @@ export const Card = ({
         rotateX: rotate,
         scale,
         boxShadow:
-          "0 0 0 1px rgb(20 18 31 / .06), 0 30px 60px -20px rgb(20 18 31 / .25), 0 80px 120px -40px rgb(219 26 43 / .25)",
+          "0 0 0 1px rgb(20 18 31 / .06), 0 30px 60px -20px rgb(20 18 31 / .25), 0 80px 120px -40px rgb(27 54 209 / .25)",
       }}
       className="max-w-6xl -mt-12 mx-auto h-[34rem] md:h-[42rem] w-full border border-white/70 p-2 md:p-3 bg-white/60 backdrop-blur-xl rounded-[28px]"
     >

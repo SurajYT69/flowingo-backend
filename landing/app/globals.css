@@ -72,7 +72,7 @@
   html { scroll-behavior: smooth; }
   body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-feature-settings: "ss01"; }
   .tnum { font-variant-numeric: tabular-nums; }
-  ::selection { background: rgb(219 26 43 / .18); }
+  ::selection { background: rgb(27 54 209 / .18); }
 }
 
 @media (prefers-reduced-motion: reduce) {

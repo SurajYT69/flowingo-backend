@@ -303,7 +303,7 @@ export function Setup() {
 const trust = [
   { icon: LogIn, t: "Meta's own login", d: "You pick the account in Meta's window. Flowingo never sees your password." },
   { icon: Ban, t: "Never posts", d: "Nothing is published, edited or deleted on your profile." },
-  { icon: MessageCircle, t: "90 DMs an hour, at most", d: "Only to people who commented or wrote first, for rules you switch on." },
+  { icon: MessageCircle, t: "Only people who wrote first", d: "DMs go only to people who commented or messaged first, within Instagram's hourly limits, for rules you switch on." },
   { icon: KeyRound, t: "Encrypted keys", d: "Access keys are encrypted before they are saved." },
   { icon: Server, t: "Hosted in Mumbai", d: "Your workspace is stored and processed in India." },
   { icon: Trash2, t: "Delete on request", d: "Ask and the workspace is deleted with its data." },
@@ -314,14 +314,14 @@ export function Trust() {
     <section className="bg-ink py-24 text-white md:py-36">
       <div className="mx-auto max-w-6xl px-5 md:px-8">
         <div className="max-w-2xl">
-          <div className="mb-4 flex items-center gap-2 text-[13px] font-medium text-[#ff6b78]"><ShieldCheck className="h-4 w-4" />Your account</div>
+          <div className="mb-4 flex items-center gap-2 text-[13px] font-medium text-[#7f95ff]"><ShieldCheck className="h-4 w-4" />Your account</div>
           <h2 className="font-display text-[34px] font-semibold leading-[1.04] tracking-[-0.035em] md:text-[52px]">How Flowingo treats your account</h2>
           <p className="mt-4 max-w-xl text-lg text-white/60">Meta reviews what an app may read and send. Flowingo asks for the least it needs.</p>
         </div>
         <div className="mt-14 grid gap-px overflow-hidden rounded-3xl bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
           {trust.map(({ icon: Icon, t, d }) => (
             <div key={t} className="group bg-ink p-7 transition-colors hover:bg-[#1c1a28]">
-              <Icon className="h-5 w-5 text-[#ff6b78]" strokeWidth={1.6} />
+              <Icon className="h-5 w-5 text-[#7f95ff]" strokeWidth={1.6} />
               <div className="mt-5 font-display text-xl font-semibold">{t}</div>
               <p className="mt-2 text-[15px] leading-relaxed text-white/60">{d}</p>
             </div>
@@ -351,7 +351,7 @@ export function Pricing() {
               <div className="flex items-center justify-between"><div className="font-display text-2xl font-semibold">{p.n}</div>{p.f && <span className="rounded-full bg-red/10 px-2.5 py-1 text-[12px] font-medium text-red">For most teams</span>}</div>
               <div className="mt-1 text-[14px] text-neutral-500">{p.w}</div>
               <div className="mt-6 font-display text-4xl font-semibold tracking-[-0.03em] text-neutral-400">Coming soon</div>
-              <a href="#beta" className={`mt-6 flex h-11 items-center justify-center rounded-xl text-[15px] font-medium transition-colors ${p.f ? "bg-red text-white hover:bg-[#c11524]" : "bg-neutral-100 text-ink hover:bg-neutral-200"}`}>Join the beta</a>
+              <a href="#beta" className={`mt-6 flex h-11 items-center justify-center rounded-xl text-[15px] font-medium transition-colors ${p.f ? "bg-red text-white hover:bg-[#142aa8]" : "bg-neutral-100 text-ink hover:bg-neutral-200"}`}>Join the beta</a>
               <ul className="mt-6 space-y-3 border-t border-black/[0.06] pt-6 text-[15px]">
                 {p.l.map((x) => <li key={x} className="flex gap-2.5"><Check className={`mt-0.5 h-4 w-4 shrink-0 ${p.f ? "text-red" : "text-neutral-400"}`} />{x}</li>)}
               </ul>
@@ -416,7 +416,7 @@ export function Footer() {
             <select id="role" name="role" required className="h-12 rounded-xl bg-white/10 px-3 text-[14px] text-white focus:outline-none [&>option]:text-ink">
               <option value="">I run Instagram for</option><option>A brand</option><option>Clients, as an agency</option><option>Myself, as a creator</option>
             </select>
-            <button type="submit" className="h-12 rounded-xl bg-red px-6 text-[15px] font-medium text-white transition-[background-color,transform] hover:bg-[#c11524] active:scale-[0.98]">Join the beta</button>
+            <button type="submit" className="h-12 rounded-xl bg-red px-6 text-[15px] font-medium text-white transition-[background-color,transform] hover:bg-[#142aa8] active:scale-[0.98]">Join the beta</button>
           </form>
         </div>
         <div className="mt-28 grid gap-10 border-t border-white/10 pt-12 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
