@@ -139,9 +139,12 @@ function Profile({ c }: { c: Creator }) {
                       )}
                       <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-black/35 text-white backdrop-blur-sm"><K className="size-3" aria-hidden /></span>
                       {p.id === m.best_post && <span className="absolute left-2 top-2 grid size-6 place-items-center rounded-full bg-white text-ink shadow-sm" title="Best post by engagement"><Star className="size-3 fill-ink" aria-hidden /></span>}
-                      <span className="absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-black/60 to-transparent px-2.5 pb-2 pt-8 text-[12px] text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
-                        <span className="tnum">{p.views != null ? compact(p.views) + " views" : compact(p.likes) + " likes"}</span>
-                        <span className="tnum">{fresh ? "new" : pct(p.er, 1)}</span>
+                      <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-2.5 pb-2 pt-7 text-[11.5px] font-medium text-white">
+                        <span className="inline-flex items-center gap-1 tnum">
+                          {p.views != null && <Play className="size-3 fill-white" aria-hidden />}
+                          {p.views != null ? compact(p.views) : `${compact(p.likes)} likes`}
+                        </span>
+                        <span className="text-white/85 tnum">{fresh ? "new" : pct(p.er, 1)}</span>
                       </span>
                     </a>
                   </motion.li>

@@ -29,7 +29,20 @@ export interface Alert { id: number; kind: string; subject: string; title: strin
 export interface Benchmark { rows: { username: string; own: boolean; followers: number; er_median_pct: number | null; views_median: number | null; posts_per_week: number | null }[]; benchmark: { er_pct: number; er_basis: string; posts_per_week: number[] }; own_rank: Record<string, string> }
 export interface Rule { id: number; ig_user_id: string; name: string; trigger: string; keywords: string[]; enabled: boolean; dm_text: string; follow_gate: boolean; ask_contact: boolean; buttons: { title: string; url: string }[] | string; created_at: string }
 export interface Template { key: string; title: string; about: string; needs: string[] }
-export interface Health { ig_user_id: string; username: string; status: string; sent_last_hour: number; hourly_cap: number; paused_until: string | null; queued: number; rules: number }
+export interface HealthError { code: number; subcode: number | null; count: number; last_at: string; category: string; reason: string; fix: string }
+export interface HealthCheck { token_active: boolean; has_messages_scope: boolean | null; has_comments_scope: boolean | null; connected_tools_ok: boolean; routing_ok: boolean; warnings: string[] }
+export interface Health {
+  ig_user_id: string; username: string; status: string;
+  sent_last_hour: number; hourly_cap: number; paused_until: string | null; pause_reason?: string | null;
+  queued: number; sent_24h?: number; failed_24h?: number; next_slot_in_seconds?: number; rules: number;
+  health?: { score: number; band: "healthy" | "watch" | "at_risk"; breakdown: Record<string, number> };
+  errors?: HealthError[]; checks?: HealthCheck;
+}
+export interface RuleStats { rule_id: number; sent: number; queued: number; failed: number; private_replies: number; dms: number; public_replies: number; leads: number }
+export interface RewindPreview { rule_id: number; dry_run: boolean; posts_scanned: number; total_comments_7d: number; matched: number; already_sent: number; runnable: number; queued_now: number; sends_left_this_hour: number; sample: { id: string; username?: string; text: string }[] }
+export interface WeeklyBrief { summary: string; bullets: string[]; stories_7d: number; period_days: number }
+export interface ModerationResult { flag: boolean; categories: string[]; action: "hide" | "keep"; strictness: string; reason: string }
+export interface CollabTriageResult { bucket: "most_relevant" | "less_relevant" | "waiting"; is_collab: boolean; mentions_budget: boolean; budget_text: string | null; is_barter: boolean; has_deliverable: boolean; has_timeline: boolean; follow_up_questions: string[] }
 export interface LogRow { id: number; kind: string; target: string; username?: string; status: string; body?: string; error?: string; created_at: string; automation_id?: number }
 export interface Lead { id: number; username: string; email: string | null; phone: string | null; captured_at: string }
 export interface Member { user_id: string; email: string; role: string; name: string; avatar: string; joined_at: string }
@@ -120,17 +133,20 @@ export function useCompetitorMutations() {
 }
 
 export const useRules = () => useQuery({ queryKey: ["rules"], queryFn: () => call<Rule[]>("/api/automation/rules"), staleTime: 30_000 });
+export const useRulesStats = () => useQuery({ queryKey: ["rules-stats"], queryFn: () => call<RuleStats[]>("/api/automation/rules/stats"), staleTime: 30_000, retry: false });
+export const useWeeklyBrief = (ig?: string) => useQuery({ queryKey: ["metrics-brief", ig], queryFn: () => call<WeeklyBrief>("/api/metrics/brief" + q({ ig })), enabled: !!ig, staleTime: 300_000, retry: false });
 export const useTemplates = () => useQuery({ queryKey: ["templates"], queryFn: () => call<Template[]>("/api/automation/templates"), staleTime: Infinity });
 export const useHealth = () => useQuery({ queryKey: ["auto-health"], queryFn: () => call<Health[]>("/api/automation/health"), staleTime: 30_000 });
 export const useDmLog = () => useQuery({ queryKey: ["dm-log"], queryFn: () => call<LogRow[]>("/api/automation/log?limit=200"), staleTime: 30_000 });
 export const useLeads = () => useQuery({ queryKey: ["leads"], queryFn: () => call<Lead[]>("/api/automation/leads"), staleTime: 60_000 });
 export function useRuleMutations() {
   const qc = useQueryClient();
-  const done = (m?: string) => () => { qc.invalidateQueries({ queryKey: ["rules"] }); qc.invalidateQueries({ queryKey: ["auto-health"] }); if (m) toast(m); };
+  const done = (m?: string) => () => { qc.invalidateQueries({ queryKey: ["rules"] }); qc.invalidateQueries({ queryKey: ["auto-health"] }); qc.invalidateQueries({ queryKey: ["rules-stats"] }); if (m) toast(m); };
   return {
     toggle: useMutation({ mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => call(`/api/automation/rules/${id}`, { method: "PUT", body: { enabled } }), onSuccess: done(), onError: (e) => toast(e.message) }),
     remove: useMutation({ mutationFn: (id: number) => call(`/api/automation/rules/${id}`, { method: "DELETE" }), onSuccess: done("Rule deleted"), onError: (e) => toast(e.message) }),
     fromTemplate: useMutation({ mutationFn: ({ key, ...b }: { key: string; ig?: string; vars: Record<string, string>; keywords?: string[] }) => call(`/api/automation/templates/${key}`, { method: "POST", body: b }), onSuccess: done("Rule created and live"), onError: (e) => toast(e.message) }),
+    rewind: useMutation({ mutationFn: ({ id, dry_run }: { id: number; dry_run: boolean }) => call<RewindPreview>(`/api/automation/rules/${id}/rewind`, { method: "POST", body: { dry_run } }), onError: (e) => toast(e.message) }),
   };
 }
 

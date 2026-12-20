@@ -39,8 +39,8 @@ export default function Competitors() {
         <span className="self-center px-2 text-[12px] text-muted-foreground">{list.length} of {cs.data?.limit ?? 10}</span>
       </form>
 
-      <div className="grid grid-cols-12 gap-4">
-        <Card title="You against them" aside={bench ? `Benchmark ${bench.benchmark.er_pct}% for ${bench.benchmark.er_basis}` : ""} className="col-span-12 xl:col-span-8" pad={false}>
+      <div className="space-y-5">
+        <Card title="You against them" aside={bench ? `Benchmark ${bench.benchmark.er_pct}% for ${bench.benchmark.er_basis}` : ""} pad={false}>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[620px] text-[13px] tnum">
               <thead><tr className="border-y border-line text-left text-[12px] text-muted-foreground">{["Account", "Followers", "7 days", "Engagement", "Reel views", "Posts a week", ""].map((h) => <th key={h} className="px-5 py-2.5 font-normal">{h}</th>)}</tr></thead>
@@ -48,10 +48,10 @@ export default function Competitors() {
                 {rows.map((r) => {
                   const c = list.find((x) => x.username === r.username);
                   return (
-                    <tr key={r.username} className={cn("border-b border-line last:border-0", r.own && "bg-red/[.03]")}>
-                      <td className="px-5 py-3"><span className="flex items-center gap-2.5">{r.own && <span className="h-6 w-[3px] rounded-full bg-red" />}<IgAvatar name={r.username} className="size-7" /><b className="font-medium">@{r.username}</b>{r.own && <span className="text-[11px] text-red-ink">You</span>}</span></td>
+                    <tr key={r.username} className={cn("border-b border-line last:border-0", r.own && "bg-brand/[.04]")}>
+                      <td className="px-5 py-3"><span className="flex items-center gap-2.5">{r.own && <span className="h-6 w-[3px] rounded-full bg-brand" />}<IgAvatar name={r.username} className="size-7" /><b className="font-medium">@{r.username}</b>{r.own && <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10.5px] font-medium text-brand-ink">You</span>}</span></td>
                       <td className="px-5">{compact(r.followers)}</td>
-                      <td className={cn("px-5", (c?.followers_7d ?? 0) > 0 ? "text-emerald-700" : (c?.followers_7d ?? 0) < 0 ? "text-red-ink" : "text-muted-foreground")}>{c?.followers_7d != null ? (c.followers_7d > 0 ? "+" : "") + compact(c.followers_7d) : "–"}</td>
+                      <td className={cn("px-5", (c?.followers_7d ?? 0) > 0 ? "text-emerald-700" : (c?.followers_7d ?? 0) < 0 ? "text-rose-700" : "text-muted-foreground")}>{c?.followers_7d != null ? (c.followers_7d > 0 ? "+" : "") + compact(c.followers_7d) : "–"}</td>
                       <td className="px-5 font-medium">{r.er_median_pct != null ? r.er_median_pct + "%" : "–"}</td>
                       <td className="px-5">{compact(r.views_median)}</td>
                       <td className="px-5">{r.posts_per_week ?? "–"}</td>
@@ -65,28 +65,30 @@ export default function Competitors() {
           </div>
         </Card>
 
-        <Card title="Alerts" aside={!demo && alerts.some((a) => !a.seen_at) ? <button type="button" className="text-red-ink" onClick={() => m.seen.mutate()}>Mark all seen</button> : `${alerts.length}`} className="col-span-12 md:col-span-6 xl:col-span-4">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <Card title="Engagement on followers">
+            <Bars rows={rows.filter((r) => r.er_median_pct != null).sort((a, b) => (b.er_median_pct || 0) - (a.er_median_pct || 0)).map((r) => ({ label: "@" + r.username, value: r.er_median_pct || 0, hi: r.own }))} format={(v) => v + "%"} />
+          </Card>
+          <Card title="Posts a week" aside={bench ? `Healthy range ${bench.benchmark.posts_per_week.join(" to ")}` : ""}>
+            <Bars rows={rows.filter((r) => r.posts_per_week != null).sort((a, b) => (b.posts_per_week || 0) - (a.posts_per_week || 0)).map((r) => ({ label: "@" + r.username, value: r.posts_per_week || 0, hi: r.own }))} format={(v) => String(v)} />
+          </Card>
+        </div>
+
+        <Card title="Alerts" aside={!demo && alerts.some((a) => !a.seen_at) ? <button type="button" className="font-medium text-brand-ink hover:underline" onClick={() => m.seen.mutate()}>Mark all seen</button> : `${alerts.length}`}>
           <div className="max-h-[420px] overflow-y-auto">
             {alerts.length ? alerts.map((a, k) => (
               <motion.a key={a.id} href={a.data?.url || undefined} target="_blank" rel="noreferrer" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: k * 0.04 }}
                 className={cn("flex gap-3 py-3", k && "border-t border-line")}>
-                <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", a.kind === "post_spike" ? "bg-red-soft text-red" : a.kind === "follower_spike" ? "bg-emerald-50 text-emerald-700" : "bg-surface-2 text-ink")}>
+                <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", a.kind === "post_spike" ? "bg-brand-soft text-brand" : a.kind === "follower_spike" ? "bg-emerald-50 text-emerald-700" : "bg-surface-2 text-ink")}>
                   {a.kind === "post_spike" ? <ArrowUpRight className="size-4" /> : a.kind === "follower_spike" ? <TrendingUp className="size-4" /> : <AtSign className="size-4" />}
                 </span>
                 <div className="min-w-0 text-[13px]">
-                  <div className="font-medium leading-snug text-ink">{a.title}{!a.seen_at && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-red align-middle" />}</div>
+                  <div className="font-medium leading-snug text-ink">{a.title}{!a.seen_at && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-brand align-middle" />}</div>
                   <div className="text-[12px] text-muted-foreground">{a.body.split(" https")[0]}</div>
                 </div>
               </motion.a>
             )) : <p className="py-6 text-[13px] text-muted-foreground">Spikes, follower jumps and paid partnerships show up here.</p>}
           </div>
-        </Card>
-
-        <Card title="Engagement on followers" className="col-span-12 md:col-span-6">
-          <Bars rows={rows.filter((r) => r.er_median_pct != null).sort((a, b) => (b.er_median_pct || 0) - (a.er_median_pct || 0)).map((r) => ({ label: "@" + r.username, value: r.er_median_pct || 0, hi: r.own }))} format={(v) => v + "%"} />
-        </Card>
-        <Card title="Posts a week" aside={bench ? `Healthy range ${bench.benchmark.posts_per_week.join(" to ")}` : ""} className="col-span-12 md:col-span-6">
-          <Bars rows={rows.filter((r) => r.posts_per_week != null).sort((a, b) => (b.posts_per_week || 0) - (a.posts_per_week || 0)).map((r) => ({ label: "@" + r.username, value: r.posts_per_week || 0, hi: r.own }))} format={(v) => String(v)} />
         </Card>
       </div>
     </div>

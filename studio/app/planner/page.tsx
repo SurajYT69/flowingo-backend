@@ -36,7 +36,7 @@ export default function Planner() {
         </div>
         <AccountBar>
           <button type="button" className={btn.secondary} disabled={demo || m.ideas.isPending} onClick={() => m.ideas.mutate({ ig, from: isoDay(addDays(new Date(), 1)), to: isoDay(addDays(new Date(), 14)), count: 6, save: true })}>
-            <Sparkles className="text-red" />{m.ideas.isPending ? "Thinking…" : "6 ideas with AI"}
+            <Sparkles className="text-brand" />{m.ideas.isPending ? "Thinking…" : "6 ideas with AI"}
           </button>
           <button type="button" className={btn.primary} onClick={() => setOpen("new")}><Plus />New post</button>
         </AccountBar>
@@ -74,8 +74,8 @@ export default function Planner() {
                 <div className="space-y-2">
                   {list.map((x) => (
                     <motion.button layout key={x.id} type="button" onClick={() => setOpen(x)}
-                      className={cn("w-full rounded-xl border border-line bg-white p-3 text-left shadow-xs transition-[box-shadow,transform] hover:-translate-y-px hover:shadow-sm", x.status === "changes" && "shadow-[inset_3px_0_0_var(--red)]", x.late && "ring-1 ring-red/40")}>
-                      <div className="flex items-center gap-1.5"><span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium capitalize text-ink-2">{x.format}</span>{x.late && <span className="text-[10.5px] font-medium text-red-ink">Late</span>}{x.status === "changes" && <span className="text-[10.5px] font-medium text-amber-800">Changes asked</span>}</div>
+                      className={cn("w-full rounded-xl border border-line bg-white p-3 text-left shadow-xs transition-[box-shadow,transform] hover:-translate-y-px hover:shadow-sm", x.status === "changes" && "shadow-[inset_3px_0_0_var(--warn)]", x.late && "ring-1 ring-rose-400/50")}>
+                      <div className="flex items-center gap-1.5"><span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium capitalize text-ink-2">{x.format}</span>{x.late && <span className="text-[10.5px] font-medium text-rose-700">Late</span>}{x.status === "changes" && <span className="text-[10.5px] font-medium text-amber-800">Changes asked</span>}</div>
                       <div className="mt-1.5 line-clamp-2 text-[13px] font-medium leading-snug text-ink">{x.title || x.hook || "Untitled"}</div>
                       <div className="mt-1.5 text-[11.5px] text-muted-foreground">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}{x.time_ist && ` · ${x.time_ist}`}</div>
                     </motion.button>
@@ -111,7 +111,7 @@ function Calendar({ month, items, onOpen, onNew }: { month: Date; items: PlanIte
           return (
             <div key={k} className={cn("group min-h-28 border-b border-r border-line p-1.5 [&:nth-child(7n)]:border-r-0", !inMonth && "bg-surface-2/50")}>
               <div className="flex items-center justify-between px-1">
-                <span className={cn("grid size-6 place-items-center rounded-full text-[12px] tnum", k === today ? "bg-red font-medium text-white" : inMonth ? "text-ink-2" : "text-faint")}>{d.getDate()}</span>
+                <span className={cn("grid size-6 place-items-center rounded-full text-[12px] tnum", k === today ? "bg-brand font-medium text-white" : inMonth ? "text-ink-2" : "text-faint")}>{d.getDate()}</span>
                 <button type="button" aria-label={`Plan a post on ${k}`} onClick={() => onNew(k)} className="grid size-6 place-items-center rounded-md text-faint opacity-0 hover:bg-surface-2 hover:text-ink group-hover:opacity-100"><Plus className="size-3.5" /></button>
               </div>
               <div className="mt-1 space-y-1">
@@ -157,7 +157,7 @@ function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: 
           <label className="block text-[12px] text-muted-foreground">Shot list / brief<textarea rows={3} className={cn(field, "mt-1 h-auto py-2")} value={f.brief} onChange={set("brief")} /></label>
           {!isNew && !demo && (
             <button type="button" className={cn(btn.secondary, "w-full")} disabled={m.write.isPending} onClick={() => m.write.mutate({ item_id: f.id, apply: true }, { onSuccess: (r) => setF({ ...f, hook: f.hook || r.draft.hooks[0] || "", caption: f.caption || r.draft.caption, hashtags: f.hashtags || r.draft.hashtags, cta: f.cta || r.draft.cta, brief: f.brief || r.draft.brief }) })}>
-              <Sparkles className="text-red" />{m.write.isPending ? "Writing…" : "Fill empty fields with AI"}
+              <Sparkles className="text-brand" />{m.write.isPending ? "Writing…" : "Fill empty fields with AI"}
             </button>
           )}
         </div>

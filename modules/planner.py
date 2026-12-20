@@ -20,7 +20,7 @@ POST   /api/planner/ai/write                       {item_id | topic+format, lang
 GET    /api/planner/export.csv?ig=&month=
 Gemini calls per workspace per day are capped by PLANNER_AI_DAILY (default 60).
 """
-import csv, io, json, re, statistics as st, sys, time, urllib.error, urllib.request
+import base64, csv, hashlib, hmac, io, json, re, statistics as st, sys, time, urllib.error, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
 from .common import env, row, rows, run
@@ -316,26 +316,87 @@ def ist_day(ts):
     return ts.astimezone(IST).date() if isinstance(ts, datetime) else datetime.fromisoformat(str(ts)).astimezone(IST).date()
 
 
+DM_CODE_RE = re.compile(r'\[DM:(\d+)\]')
+
+
+def extract_dm_codes(text):
+    """Find [DM:<rule_id>] codes inside a caption."""
+    return [int(m.group(1)) for m in DM_CODE_RE.finditer(text or '')]
+
+
+def arm_dm_rule(ws, ig, rule_id, media_id):
+    """Attach a newly matched live post to an automation rule and enable it."""
+    r = row('select id, media_ids, enabled, name from automations where id = ? and workspace_id = ? and ig_user_id = ?',
+            (rule_id, ws, ig))
+    if not r:
+        return None
+    mids = list(r.get('media_ids') or [])
+    if media_id not in mids:
+        mids.append(str(media_id))
+    run('update automations set media_ids = ?, enabled = true, updated_at = now() where id = ? and workspace_id = ?',
+        (mids, rule_id, ws))
+    return r.get('name') or f'rule {rule_id}'
+
+
+def _review_secret():
+    s = env('TOKEN_KEY') or env('DASHBOARD_KEY') or env('CRON_SECRET') or 'flowingo-dev-review-key'
+    return s.encode()
+
+
+def sign_review(payload):
+    """Create a URL-safe HMAC-SHA256 signed token for an external client review link."""
+    raw = json.dumps(payload, separators=(',', ':'), sort_keys=True).encode()
+    body = base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
+    sig = base64.urlsafe_b64encode(hmac.new(_review_secret(), body.encode(), hashlib.sha256).digest()).rstrip(b'=').decode()
+    return f'{body}.{sig}'
+
+
+def verify_review(token):
+    """Return payload dict if valid and unexpired, else None."""
+    try:
+        body, sig = str(token or '').split('.', 1)
+    except ValueError:
+        return None
+    expected = base64.urlsafe_b64encode(hmac.new(_review_secret(), body.encode(), hashlib.sha256).digest()).rstrip(b'=').decode()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        pad = '=' * (-len(body) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(body + pad).decode())
+    except Exception:
+        return None
+    if not payload.get('exp') or time.time() > float(payload['exp']):
+        return None
+    return payload
+
+
 def match_account(ws, ig, days=14):
     """Mark planned items posted when a live post of the same format went up within a day. Returns how many."""
     t = today()
-    items = rows(f"select id, date, format, status from plan_items where workspace_id = ? and ig_user_id = ? and media_id is null "
+    items = rows(f"select id, date, format, status, caption from plan_items where workspace_id = ? and ig_user_id = ? and media_id is null "
                  f"and status in ({', '.join('?' * len(MATCH_STATUSES))}) and date between ? and ?",
                  (ws, ig, *MATCH_STATUSES, t - timedelta(days=days), t + timedelta(days=1)))
     if not items:
         return 0
     posts = [{'media_id': p['media_id'], 'day': ist_day(p['posted_at']), 'kind': p['product_type'], 'permalink': p['permalink'],
-              'posted_at': p['posted_at']}
-             for p in rows('select media_id, posted_at, product_type, permalink from media_insights m where workspace_id = ? and ig_user_id = ? '
+              'posted_at': p['posted_at'], 'caption': p.get('caption') or ''}
+             for p in rows('select media_id, posted_at, product_type, permalink, caption from media_insights m where workspace_id = ? and ig_user_id = ? '
                            'and posted_at > ? and not exists (select 1 from plan_items i where i.workspace_id = m.workspace_id and i.media_id = m.media_id)',
                            (ws, ig, datetime.now(timezone.utc) - timedelta(days=days + 2)))]
     n = 0
     for i, p in pair(items, posts):
         run("update plan_items set status = 'posted', media_id = ?, permalink = ?, posted_at = ?, updated_at = now() where id = ? and media_id is null",
             (p['media_id'], p['permalink'], p['posted_at'], i['id']))
+        armed = []
+        for rule_id in dict.fromkeys(extract_dm_codes(i.get('caption')) + extract_dm_codes(p.get('caption'))):
+            name = arm_dm_rule(ws, ig, rule_id, p['media_id'])
+            if name:
+                armed.append(f"#{rule_id} ({name})")
+        note = (f"{i['status']} -> posted: matched to the live post {p['permalink']}"
+                + ('' if i['status'] == 'approved' else ' (it went live before approval)')
+                + (f"; armed DM rule(s): {', '.join(armed)}" if armed else ''))
         run('insert into plan_comments (item_id, workspace_id, author, author_name, kind, body) values (?, ?, ?, ?, ?, ?)',
-            (i['id'], ws, '', 'Flowingo', 'status', f"{i['status']} -> posted: matched to the live post {p['permalink']}"
-             + ('' if i['status'] == 'approved' else ' (it went live before approval)')))
+            (i['id'], ws, '', 'Flowingo', 'status', note))
         n += 1
     return n
 
@@ -352,6 +413,161 @@ def match_now():
     accts = [a] if a else rows("select ig_user_id, username from ig_accounts where workspace_id = ? and status = 'active'", (g.ws,))
     return {'matched': {x['username']: match_account(g.ws, x['ig_user_id']) for x in accts},
             'note': 'Uses posts saved by the metrics job (every 6 h). Stories cannot be checked through the API: mark them posted by hand.'}
+
+
+@bp.post('/api/planner/items/<int:iid>/arm-dm')
+def attach_dm_code(iid):
+    """Attach a [DM:<rule_id>] marker to a planned item so matching arms that rule when the post goes live."""
+    if g.role not in EDITORS:
+        return jsonify(error='Viewers cannot edit planned items.'), 403
+    it = row('select id, ig_user_id, caption from plan_items where id = ? and workspace_id = ?', (iid, g.ws))
+    if not it:
+        return jsonify(error='not found'), 404
+    b = request.get_json(silent=True) or {}
+    try:
+        rule_id = int(b.get('rule_id') or 0)
+    except (TypeError, ValueError):
+        return jsonify(error='rule_id must be a valid integer'), 400
+    r = row('select id, name from automations where id = ? and workspace_id = ? and ig_user_id = ?',
+            (rule_id, g.ws, it['ig_user_id']))
+    if not r:
+        return jsonify(error='automation rule not found for this account'), 404
+    marker = f'[DM:{rule_id}]'
+    cap_text = it.get('caption') or ''
+    if marker not in cap_text:
+        cap_text = (cap_text + ('\n' if cap_text else '') + marker).strip()
+        run('update plan_items set caption = ?, updated_at = now() where id = ? and workspace_id = ?', (cap_text, iid, g.ws))
+    return {'item_id': iid, 'rule_id': rule_id, 'rule_name': r.get('name'), 'marker': marker, 'caption': cap_text}
+
+
+INDIA_FESTIVALS = (
+    ('2026-12-25', 'Christmas', 'holiday', 'Year-end gifting, festive edits, recap reels.'),
+    ('2026-12-31', 'New Year Eve', 'occasion', '2026 rewind, best posts roundup, 2027 goals.'),
+    ('2027-01-01', 'New Year Day', 'occasion', 'Fresh start, resolutions, Q1 roadmap.'),
+    ('2027-01-14', 'Makar Sankranti / Pongal / Lohri', 'festival', 'Regional greetings, harvest recipes, festive outfits.'),
+    ('2027-01-26', 'Republic Day', 'national', 'Made-in-India spotlight, patriotic sales, founder story.'),
+    ('2027-02-14', 'Valentines Day', 'occasion', 'Gifting guide, couples/self-love bundles, last-minute ideas.'),
+    ('2027-03-08', 'Womens Day', 'occasion', 'Team/creator spotlights, community stories.'),
+    ('2027-03-22', 'Holi', 'festival', 'Color edits, skincare/care tips, festive offers.'),
+    ('2027-03-10', 'Eid ul-Fitr (approx)', 'festival', 'Festive wear, gifting, celebration reels.'),
+    ('2027-08-15', 'Independence Day', 'national', 'Made-in-India campaigns, Freedom Sale.'),
+    ('2027-08-17', 'Raksha Bandhan', 'festival', 'Sibling gifting reels, express delivery offers.'),
+    ('2027-09-04', 'Ganesh Chaturthi', 'festival', 'Regional festive content, decor & food.'),
+    ('2027-10-02', 'Gandhi Jayanti', 'national', 'Purpose-led story, sustainability highlight.'),
+    ('2027-10-10', 'Navratri Start (approx)', 'festival', '9-day outfit/recipe series, high daily reach.'),
+    ('2027-10-20', 'Dussehra', 'festival', 'Festive launch peak, countdown to Diwali.'),
+    ('2027-10-29', 'Diwali', 'festival', 'Peak India shopping season, gifting, festive reels.'),
+    ('2027-11-14', 'Childrens Day', 'occasion', 'Nostalgia reels, family/education brands.'),
+    ('2027-11-26', 'Black Friday', 'sale', 'Biggest D2C/tech discount push of Q4.'),
+)
+
+
+@bp.get('/api/planner/festivals')
+def festivals():
+    """Curated 2026-2027 Indian festivals, sales, and creator occasions (optional ?month=YYYY-MM)."""
+    m = (request.args.get('month') or '').strip()
+    items = [{'date': d, 'name': n, 'kind': k, 'angle': a} for d, n, k, a in INDIA_FESTIVALS
+             if not m or d.startswith(m)]
+    return {'month': m or 'all', 'festivals': items}
+
+
+@bp.post('/api/planner/review-link')
+def create_review_link():
+    """Create a signed, expiring external client review link (no login seat required)."""
+    if g.role not in EDITORS:
+        return jsonify(error='Viewers cannot create review links.'), 403
+    b = request.get_json(silent=True) or {}
+    try:
+        days = min(max(int(b.get('days') or 7), 1), 30)
+        item_ids = [int(x) for x in (b.get('item_ids') or [])] or None
+    except (TypeError, ValueError):
+        return jsonify(error='days and item_ids must be valid integers'), 400
+    exp = int(time.time()) + days * 86400
+    payload = {'ws': g.ws, 'ig': b.get('ig') or None, 'from': b.get('from') or None, 'to': b.get('to') or None,
+               'item_ids': item_ids, 'exp': exp}
+    tok = sign_review(payload)
+    base = (request.host_url or '').rstrip('/')
+    return {'token': tok, 'url': f'{base}/api/public/review/{tok}',
+            'expires_at': datetime.fromtimestamp(exp, tz=timezone.utc).isoformat()}
+
+
+def _review_items(p):
+    where, args = ['workspace_id = ?'], [p['ws']]
+    if p.get('ig'):
+        where.append('ig_user_id = ?')
+        args.append(p['ig'])
+    if p.get('item_ids'):
+        where.append('id = any(?)')
+        args.append(p['item_ids'])
+    if p.get('from'):
+        where.append('date >= ?')
+        args.append(p['from'])
+    if p.get('to'):
+        where.append('date <= ?')
+        args.append(p['to'])
+    return rows(f"select id, ig_user_id, date, time_ist, format, title, pillar, hook, caption, hashtags, cta, status, permalink "
+                f"from plan_items where {' and '.join(where)} order by date, time_ist nulls last, id", tuple(args))
+
+
+@bp.get('/api/public/review/<token>')
+def public_review(token):
+    p = verify_review(token)
+    if not p:
+        return jsonify(error='Invalid or expired review link.'), 404
+    items = _review_items(p)
+    ids = [i['id'] for i in items]
+    comments = {}
+    if ids:
+        for c in rows('select item_id, author_name, kind, body, at from plan_comments where workspace_id = ? and item_id = any(?) order by id',
+                      (p['ws'], ids)):
+            comments.setdefault(c['item_id'], []).append(c)
+    return {'expires_at': datetime.fromtimestamp(p['exp'], tz=timezone.utc).isoformat(),
+            'items': [{**plain(i), 'comments': comments.get(i['id'], [])} for i in items]}
+
+
+@bp.post('/api/public/review/<token>/items/<int:iid>/decision')
+def public_review_decision(token, iid):
+    p = verify_review(token)
+    if not p:
+        return jsonify(error='Invalid or expired review link.'), 404
+    allowed = {i['id']: i for i in _review_items(p)}
+    if iid not in allowed:
+        return jsonify(error='Item not found in this review link.'), 404
+    b = request.get_json(silent=True) or {}
+    decision = b.get('decision')
+    if decision not in ('approved', 'changes'):
+        return jsonify(error='decision must be approved or changes'), 400
+    note = str(b.get('note') or '').strip()[:1000]
+    if decision == 'changes' and not note:
+        return jsonify(error='A note is required when requesting changes.'), 400
+    name = str(b.get('name') or 'Client').strip()[:80]
+    old = allowed[iid]['status']
+    if decision == 'approved':
+        run("update plan_items set status = 'approved', approved_by = ?, approved_at = now(), updated_at = now() where id = ? and workspace_id = ?",
+            (f'client:{name}', iid, p['ws']))
+    else:
+        run("update plan_items set status = 'changes', updated_at = now() where id = ? and workspace_id = ?", (iid, p['ws']))
+    body = f'{old} -> {decision}' + (f': {note}' if note else ' (via client review link)')
+    run('insert into plan_comments (item_id, workspace_id, author, author_name, kind, body) values (?, ?, ?, ?, ?, ?)',
+        (iid, p['ws'], f'client:{name}', name, 'status', body))
+    return {'ok': True, 'item_id': iid, 'status': decision}
+
+
+@bp.post('/api/public/review/<token>/items/<int:iid>/comments')
+def public_review_comment(token, iid):
+    p = verify_review(token)
+    if not p:
+        return jsonify(error='Invalid or expired review link.'), 404
+    if iid not in {i['id'] for i in _review_items(p)}:
+        return jsonify(error='Item not found in this review link.'), 404
+    b = request.get_json(silent=True) or {}
+    body = str(b.get('body') or '').strip()[:1000]
+    if not body:
+        return jsonify(error='comment body is required'), 400
+    name = str(b.get('name') or 'Client').strip()[:80]
+    run('insert into plan_comments (item_id, workspace_id, author, author_name, kind, body) values (?, ?, ?, ?, ?, ?)',
+        (iid, p['ws'], f'client:{name}', name, 'comment', body))
+    return {'ok': True, 'item_id': iid}
 
 
 @bp.get('/api/planner/summary')
@@ -625,6 +841,13 @@ def _test():
     assert not late({'status': 'idea', 'date': d}, d + timedelta(days=9)) and not late({'status': 'draft', 'date': d}, d)
     assert all(set(v) <= set(STATUSES) for v in MEMBER_MOVES.values()) and set(MEMBER_MOVES) == set(STATUSES)
     assert 'approved' not in set().union(*MEMBER_MOVES.values()) and 'changes' not in set().union(*MEMBER_MOVES.values())
+    assert extract_dm_codes('Comment LINK [DM:7] for details [DM:12]') == [7, 12]
+    assert extract_dm_codes('No codes here') == []
+    tok = sign_review({'ws': 1, 'ig': '123', 'item_ids': [4, 5], 'exp': int(time.time()) + 3600})
+    vp = verify_review(tok)
+    assert vp and vp['ws'] == 1 and vp['item_ids'] == [4, 5]
+    assert verify_review(tok + 'x') is None
+    assert verify_review(sign_review({'ws': 1, 'exp': int(time.time()) - 10})) is None
     print('planner module self-check OK')
 
 

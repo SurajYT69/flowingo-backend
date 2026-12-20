@@ -126,6 +126,72 @@ def growth():
             'net': (s[-1]['followers'] - s[0]['followers']) if len(s) > 1 and s[0]['followers'] is not None and s[-1]['followers'] is not None else None}
 
 
+@bp.get('/api/metrics/stories')
+def stories():
+    """Archived Story insights saved before Meta's 24 h expiry."""
+    a, err = pick()
+    if err:
+        return err
+    days = min(max(int(request.args.get('days', 30) or 30), 1), 365)
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    ps = rows("select media_id, posted_at, permalink, thumbnail, views, reach, likes, comments, shares, saved, total_interactions, raw, updated_at "
+              "from media_insights where workspace_id = ? and ig_user_id = ? and product_type = 'STORY' and posted_at > ? "
+              "order by posted_at desc", (g.ws, a['ig_user_id'], since))
+    return {'account': a, 'days': days, 'stories': ps}
+
+
+@bp.get('/api/metrics/tags')
+def tags():
+    """Media where other accounts tagged this connected Instagram account (UGC / campaign capture)."""
+    import engine
+    a, err = pick()
+    if err:
+        return err
+    lim = min(max(int(request.args.get('limit', 25) or 25), 1), 50)
+    res = engine.graph(f"{a['ig_user_id']}/tags", acct(g.ws, a['ig_user_id']), limit=lim,
+                       fields='id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count,username')
+    if 'error' in res:
+        return jsonify(error=res['error'].get('message', 'Meta error')), 502
+    return {'account': a, 'tagged_media': res.get('data') or []}
+
+
+def build_weekly_brief(cur, prev, top_post=None, stories_count=0):
+    """Deterministic plain-English weekly brief (always works even without Gemini)."""
+    lines = []
+    for k, label in (('reach', 'Reach'), ('views', 'Views'), ('total_interactions', 'Interactions'), ('profile_views', 'Profile visits')):
+        c, p = cur.get(k), prev.get(k)
+        ch = pct(c, p)
+        if c is not None:
+            delta = f" ({'+' if ch >= 0 else ''}{round(ch * 100)}% vs prior 7d)" if ch is not None else ''
+            lines.append(f"{label}: {int(c):,}{delta}")
+    if top_post:
+        lines.append(f"Top post: {top_post.get('product_type') or 'post'} with {top_post.get('reach') or 0:,} reach and {top_post.get('total_interactions') or 0:,} interactions.")
+    if stories_count:
+        lines.append(f"Archived Stories (last 7d): {stories_count}.")
+    if not lines:
+        lines.append('Not enough saved daily metrics yet. Daily jobs run automatically after 02:00 IST.')
+    return {'summary': ' '.join(lines), 'bullets': lines}
+
+
+@bp.post('/api/metrics/brief')
+@bp.get('/api/metrics/brief')
+def weekly_brief():
+    """Weekly plain-English brief comparing last 7 days vs prior 7 days (optional Gemini polish)."""
+    a, err = pick()
+    if err:
+        return err
+    cur = saved_totals(a['ig_user_id'], 7, offset=0)
+    prev = saved_totals(a['ig_user_id'], 7, offset=7)
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    top = row("select media_id, product_type, reach, total_interactions, permalink from media_insights "
+              "where workspace_id = ? and ig_user_id = ? and product_type <> 'STORY' and posted_at > ? "
+              "order by total_interactions desc nulls last limit 1", (g.ws, a['ig_user_id'], since))
+    st_n = (row("select count(*) as n from media_insights where workspace_id = ? and ig_user_id = ? "
+                "and product_type = 'STORY' and posted_at > ?", (g.ws, a['ig_user_id'], since)) or {}).get('n') or 0
+    brief = build_weekly_brief(cur, prev, top, st_n)
+    return {'account': a, 'period_days': 7, 'current': cur, 'previous': prev, 'top_post': top, 'stories_7d': st_n, **brief}
+
+
 @bp.get('/api/metrics/report')
 def report():
     a, err = pick()
@@ -197,6 +263,7 @@ def snapshot_day(ws, ig, day=None):
     if 'error' in prof:
         return False, prof['error'].get('message')
     vals = {m: _insight_total(m, ig, t, since, until) for m in DAY_METRICS}
+    extra = {m: _insight_total(m, ig, t, since, until) for m in EXTRA_DAY_METRICS}
     fc = account._insight('follower_count', ig, t, period='day', since=since, until=until)
     change = sum(v.get('value') or 0 for v in (fc or {}).get('values', [])) if fc else None
     run('insert into account_daily (workspace_id, ig_user_id, date, followers, follows, media_count, ' + ', '.join(DAY_METRICS) +
@@ -205,7 +272,7 @@ def snapshot_day(ws, ig, day=None):
         'media_count = excluded.media_count, ' + ', '.join(f'{m} = excluded.{m}' for m in DAY_METRICS) +
         ', follower_change = excluded.follower_change, raw = excluded.raw, at = now()',
         (ws, ig, day, prof.get('followers_count'), prof.get('follows_count'), prof.get('media_count'), *[vals[m] for m in DAY_METRICS],
-         change, json.dumps({'profile': prof, 'day': vals})))
+         change, json.dumps({'profile': prof, 'day': vals, 'extra': extra})))
     return True, None
 
 
@@ -227,6 +294,51 @@ def refresh_posts(ws, ig):
     known = {r['media_id'] for r in rows('select media_id from media_insights where workspace_id = ? and ig_user_id = ?', (ws, ig))}
     save_posts(ws, ig, [p for p in ps if p in fresh or p['id'] not in known])  # older posts are frozen once saved
     return len(ps)
+
+
+EXTRA_DAY_METRICS = ('replies', 'follows_and_unfollows', 'profile_links_taps')
+STORY_METRICS = ('views', 'reach', 'replies', 'shares', 'total_interactions', 'navigation', 'profile_visits', 'follows')
+
+
+def story_insights(story_id, t):
+    """Read insights for one live Story (must be called before 24 h expiry)."""
+    import engine
+    for metrics in (STORY_METRICS, ('views', 'reach', 'replies', 'shares', 'total_interactions'), ('reach', 'replies')):
+        r = engine.graph(f'{story_id}/insights', t, metric=','.join(metrics))
+        if 'error' not in r:
+            out = {}
+            for item in r.get('data') or []:
+                vals = item.get('values') or []
+                out[item.get('name')] = vals[0].get('value') if vals else (item.get('total_value') or {}).get('value')
+            return out
+    return {}
+
+
+def refresh_stories(ws, ig):
+    """Fetch currently live Stories and save/update their insights in media_insights before they expire."""
+    import engine
+    t = acct(ws, ig)
+    res = engine.graph(f'{ig}/stories', t, fields='id,media_type,timestamp,permalink,thumbnail_url,media_url')
+    if 'error' in res:
+        return 0
+    items = res.get('data') or []
+    for s in items:
+        sid = s.get('id')
+        if not sid:
+            continue
+        ins = story_insights(sid, t)
+        thumb = s.get('thumbnail_url') or s.get('media_url')
+        raw = {**s, 'insights': ins}
+        run('insert into media_insights (workspace_id, ig_user_id, media_id, posted_at, media_type, product_type, caption, permalink, thumbnail, '
+            'views, reach, likes, comments, shares, saved, total_interactions, avg_watch_ms, raw, updated_at) '
+            "values (?, ?, ?, ?, 'STORY', 'STORY', null, ?, ?, ?, ?, null, ?, ?, null, ?, null, ?, now()) "
+            'on conflict (workspace_id, ig_user_id, media_id) do update set '
+            'permalink = excluded.permalink, thumbnail = excluded.thumbnail, views = excluded.views, reach = excluded.reach, '
+            'comments = excluded.comments, shares = excluded.shares, total_interactions = excluded.total_interactions, '
+            'raw = excluded.raw, updated_at = now()',
+            (ws, ig, sid, s.get('timestamp'), s.get('permalink'), thumb, ins.get('views'), ins.get('reach'),
+             ins.get('replies'), ins.get('shares'), ins.get('total_interactions'), json.dumps(raw)))
+    return len(items)
 
 
 def snapshot_audience(ws, ig):

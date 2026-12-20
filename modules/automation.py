@@ -8,26 +8,170 @@ with the consent line shown, then the link is sent.
 
 Safety (before every send): never reply to our own comments or echoes; one private reply per comment (claimed in
 dm_log before sending, so duplicate webhooks can't double-send); max DM_MAX_PER_HOUR sends per account per hour
-(default 90; overflow is queued, sent by the jobs tick); block detection: 3 refusals (code 100 / subcode 2534001)
-from different people within 10 minutes with no success in between pause the account for 30 minutes.
+(default 500, safely under Meta's 750/hr private-reply limit; overflow is queued, sent by the jobs tick); block
+detection: Meta code 368 (subcode 1404169) pauses the account immediately for 24 h; 613 (rate limit) backs off via queue;
+100/2534001 (archived/deleted thread) is treated as a per-recipient skip, not an account block.
 Missed-comment sweep (jobs, every 5 min): last 72 h of comments on posts with active rules, max 30 per sweep.
 AUTOMATION_DRY_RUN=1 = log what would be sent, call nothing. Patterns from openreply (MIT).
 """
-import csv, io, json, random, re, sys, time, urllib.error, urllib.request
+import csv, io, json, random, re, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
 from .common import env, row, rows, run
 from .connections import graph_url, token_for
 
 bp = Blueprint('automation', __name__)
-TRIGGERS = ('comment', 'dm', 'story_reply')
+TRIGGERS = ('comment', 'dm', 'story_reply', 'story_mention')
 EMAIL = re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+')
 PHONE = re.compile(r'(?:\+?91[\s-]?)?([6-9]\d{4}[\s-]?\d{5})\b')
-BLOCK = (100, 2534001)
+NEGATIVE_WORDS = (
+    'scam', 'fake', 'fraud', 'worst', 'waste', 'bakwas', 'thug', 'refund', 'spam', 'bot',
+    'report', 'cheat', 'loot', 'unsubscribe', 'hate', 'disgusting', 'pathetic', 'dhoka',
+)
+BLOCK = (368, 1404169)
+
+# Verified against Meta Messenger/Instagram Messaging docs (2026-12-20):
+# (code, subcode) or code -> (category, plain_reason, fix)
+ERROR_MAP = {
+    (368, 1404169): ('block', 'Instagram temporarily blocked messaging on this account.', 'Wait 24-48 hours and check Account Status in the Instagram app.'),
+    368: ('block', 'Instagram temporarily blocked messaging on this account.', 'Wait 24-48 hours and check Account Status in the Instagram app.'),
+    (613, 2534040): ('rate_limit', 'Instagram messaging rate limit reached.', 'Slow down sends; queued messages will retry automatically.'),
+    613: ('rate_limit', 'Instagram messaging rate limit reached.', 'Slow down sends; queued messages will retry automatically.'),
+    (100, 2534001): ('recipient', 'Recipient archived or deleted the conversation, or thread does not exist.', 'Skip this person; no action needed.'),
+    (100, 2534025): ('comment', 'Comment is invalid for a private reply (over 7 days old, already replied, deleted, or own comment).', 'No action needed; only one private reply per comment within 7 days.'),
+    (100, 2534037): ('routing', 'Another app owns this conversation.', 'In Meta Business Suite -> Inbox settings -> Conversation routing, set Flowingo as primary.'),
+    (10, 2534022): ('window', 'Outside the 24-hour messaging window.', 'The person must message or tap a button before another DM can be sent.'),
+    (200, 2534041): ('permission', 'Account owner disabled access to Instagram messages.', 'In Instagram app -> Settings -> Messages and story replies -> Message controls -> Connected tools, turn ON Allow access to messages.'),
+    551: ('recipient', 'Recipient is unavailable or has blocked messages from this account.', 'Skip this person; do not retry.'),
+    190: ('auth', 'Instagram access token expired or account disconnected.', 'Reconnect the Instagram account in Settings.'),
+}
+
+
+def explain_error(err):
+    """Return (category, plain_reason, fix) for a Meta error dict."""
+    if not err:
+        return None
+    code, sub = err.get('code'), err.get('error_subcode')
+    hit = ERROR_MAP.get((code, sub)) or ERROR_MAP.get(code)
+    if hit:
+        return hit
+    return ('other', err.get('message') or 'Instagram API error.', 'Check error code in Meta docs.')
 
 
 def cap():
-    return int(env('DM_MAX_PER_HOUR', '90') or 90)
+    return int(env('DM_MAX_PER_HOUR', '500') or 500)
+
+
+def dedupe_hours():
+    return int(env('DM_DEDUPE_HOURS', '0') or 0)
+
+
+def is_negative_comment(text):
+    t = (text or '').lower()
+    return any(re.search(r'(?<!\w)' + re.escape(w) + r'(?!\w)', t) for w in NEGATIVE_WORDS)
+
+
+def should_public_reply(count, first_n=25, mid_n=60, cap_n=100, roll=None):
+    """Viral-post protection: always reply to first N, then taper down, cap at cap_n."""
+    if count < first_n:
+        return True
+    if count >= cap_n:
+        return False
+    r = random.random() if roll is None else roll
+    return r < (0.5 if count < mid_n else 0.25)
+
+
+def public_replies_recent(ws, ig, rule_id):
+    r = row("select count(*) as n from dm_log where workspace_id = ? and ig_user_id = ? and automation_id = ? "
+            "and kind = 'public_reply' and status in ('sent', 'queued') and at > now() - interval '24 hours'",
+            (ws, ig, rule_id))
+    return r['n'] if r else 0
+
+
+def recently_sent(ws, ig, rule_id, uid, hours=None):
+    h = dedupe_hours() if hours is None else hours
+    if h <= 0 or not uid:
+        return False
+    r = row("select 1 as x from dm_log where workspace_id = ? and ig_user_id = ? and automation_id = ? "
+            "and recipient_id = ? and kind in ('private_reply', 'dm') and status in ('sent', 'queued') "
+            "and at > now() - (? || ' hours')::interval limit 1", (ws, ig, rule_id, uid, h))
+    return bool(r)
+
+
+def find_conflicts(rule, existing):
+    """Warn if another enabled rule on the same account can match the same trigger, post, and keyword."""
+    if not rule.get('enabled', True):
+        return []
+    warns = []
+    r_media = set(rule.get('media_ids') or [])
+    r_kws = {k.strip().lower() for k in (rule.get('keywords') or []) if k.strip()}
+    for other in existing:
+        if other.get('id') == rule.get('id') or not other.get('enabled', True):
+            continue
+        if other.get('trigger') != rule.get('trigger'):
+            continue
+        o_media = set(other.get('media_ids') or [])
+        media_overlap = not r_media or not o_media or bool(r_media & o_media)
+        if not media_overlap:
+            continue
+        o_kws = {k.strip().lower() for k in (other.get('keywords') or []) if k.strip()}
+        kw_overlap = not r_kws or not o_kws or bool(r_kws & o_kws)
+        if kw_overlap:
+            warns.append(f"Overlaps with active rule #{other.get('id')} ({other.get('name') or other.get('trigger')}).")
+    return warns
+
+
+def whatsapp_url(phone, text=''):
+    digits = re.sub(r'\D', '', str(phone or ''))
+    if len(digits) == 10:
+        digits = '91' + digits
+    if not digits:
+        return ''
+    q = f"?text={urllib.parse.quote(text)}" if text else ''
+    return f"https://wa.me/{digits}{q}"
+
+
+def upi_url(vpa, name='', amount=None, note=''):
+    vpa = str(vpa or '').strip()
+    if '@' not in vpa:
+        return ''
+    params = {'pa': vpa}
+    if name:
+        params['pn'] = str(name)[:60]
+    if amount not in (None, ''):
+        params['am'] = f"{float(amount):.2f}"
+    if note:
+        params['tn'] = str(note)[:80]
+    params['cu'] = 'INR'
+    return 'upi://pay?' + urllib.parse.urlencode(params)
+
+
+def account_checks(acct, errs):
+    """Onboarding and permission diagnostics for a connected Instagram account."""
+    scopes = set(acct.get('scopes') or []) if isinstance(acct.get('scopes'), list) else set(str(acct.get('scopes') or '').replace(',', ' ').split())
+    err_pairs = {(e.get('code'), e.get('subcode')) for e in (errs or [])}
+    connected_tools_ok = (200, 2534041) not in err_pairs
+    routing_ok = (100, 2534037) not in err_pairs
+    warnings = []
+    if acct.get('status') != 'active':
+        warnings.append('Instagram account is not active. Reconnect it in Settings.')
+    if scopes and 'instagram_manage_messages' not in scopes:
+        warnings.append('Missing instagram_manage_messages permission. Reconnect with the Flowingo connect config.')
+    if scopes and 'instagram_manage_comments' not in scopes:
+        warnings.append('Missing instagram_manage_comments permission. Reconnect with the Flowingo connect config.')
+    if not connected_tools_ok:
+        warnings.append('Enable Allow access to messages: Instagram app -> Settings -> Messages and story replies -> Message controls -> Connected tools.')
+    if not routing_ok:
+        warnings.append('Another app owns some conversations. Check Meta Business Suite -> Inbox settings -> Conversation routing.')
+    warnings.append('Turn off Meta built-in automated replies and ice breakers so they do not conflict with Flowingo.')
+    return {
+        'token_active': acct.get('status') == 'active',
+        'has_messages_scope': ('instagram_manage_messages' in scopes) if scopes else None,
+        'has_comments_scope': ('instagram_manage_comments' in scopes) if scopes else None,
+        'connected_tools_ok': connected_tools_ok,
+        'routing_ok': routing_ok,
+        'warnings': warnings,
+    }
 
 
 def dry():
@@ -67,6 +211,84 @@ def message_body(text, buttons):
     return {'attachment': {'type': 'template', 'payload': {'template_type': 'button', 'text': text, 'buttons': [
         {'type': 'postback', 'payload': b['payload'], 'title': b['title'][:20]} if b.get('payload') else
         {'type': 'web_url', 'url': b['url'], 'title': b['title'][:20]} for b in bs]}}}
+
+
+def link_card_body(title, url, subtitle='', image_url='', button_title='Open link'):
+    """Meta generic template card (avoids separate throttling of raw URLs in plain-text DMs)."""
+    el = {'title': str(title or 'Open link')[:80],
+          'buttons': [{'type': 'web_url', 'url': str(url), 'title': str(button_title or 'Open link')[:20]}]}
+    if subtitle:
+        el['subtitle'] = str(subtitle)[:80]
+    if image_url and re.match(r'https?://', str(image_url)):
+        el['image_url'] = str(image_url)
+    return {'attachment': {'type': 'template', 'payload': {'template_type': 'generic', 'elements': [el]}}}
+
+
+def compute_health_score(sent_24h, failed_24h, sent_last_hour, hourly_cap, queued, is_paused, token_active, webhooks_on=True, err_pairs=None, has_rule_variation=True):
+    """ReplyKaro-style 0-100 Account Health Score across 7 weighted factors (max 100)."""
+    err_pairs = set(err_pairs or [])
+    total_24h = sent_24h + failed_24h
+    dm_success = 15 if total_24h == 0 else round(15 * (sent_24h / total_24h))
+    auto_health = 0 if is_paused else (15 if (200, 2534041) not in err_pairs and (100, 2534037) not in err_pairs else 7)
+    vel_ratio = (sent_last_hour / max(hourly_cap, 1))
+    velocity = 15 if vel_ratio < 0.7 else (10 if vel_ratio < 0.9 else 5)
+    meta_api = 0 if any(c in (368,) for c, _ in err_pairs) else (8 if any(c in (613,) for c, _ in err_pairs) else 15)
+    backlog = 15 if queued < 10 else (10 if queued < 50 else (5 if queued < 150 else 0))
+    msg_quality = 15 if has_rule_variation else 10
+    token = 10 if token_active else 0
+    raw_score = dm_success + auto_health + velocity + meta_api + backlog + msg_quality + token
+    if not webhooks_on:
+        raw_score -= 20
+    score = max(0, min(100, raw_score))
+    return {
+        'score': score,
+        'band': 'healthy' if score >= 80 else ('watch' if score >= 50 else 'at_risk'),
+        'breakdown': {
+            'dm_success': dm_success, 'automation_health': auto_health, 'velocity': velocity,
+            'meta_api': meta_api, 'queue_backlog': backlog, 'message_quality': msg_quality,
+            'token_health': token, 'webhook_penalty': -20 if not webhooks_on else 0,
+        },
+    }
+
+
+COLLAB_WORDS = ('collab', 'collaboration', 'sponsored', 'partnership', 'paid', 'campaign', 'barter', 'promotion', 'promo', 'brand deal', 'rate card', 'deliverable')
+MONEY_RE = re.compile(r'(?:₹|rs\.?|inr|\$)\s?[\d,]+(?:\.\d+)?\s?k?|\b\d{2,}\s?k\b', re.I)
+
+
+def triage_collab_message(text, min_budget=0):
+    """Classify a brand collab DM into most_relevant / less_relevant / waiting + missing-detail questions."""
+    t = (text or '').strip()
+    low = t.lower()
+    is_collab = any(w in low for w in COLLAB_WORDS)
+    money = MONEY_RE.search(t)
+    has_deliverable = any(w in low for w in ('reel', 'story', 'stories', 'post', 'carousel', 'video', 'youtube', 'shorts'))
+    has_timeline = any(w in low for w in ('week', 'month', 'day', 'tomorrow', 'urgent', 'deadline', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'))
+    is_barter_only = 'barter' in low and not money
+    missing = []
+    if not money and not is_barter_only:
+        missing.append('What is your budget for this collaboration?')
+    if not has_deliverable:
+        missing.append('Which deliverables do you need (Reel, Story, Carousel)?')
+    if not has_timeline:
+        missing.append('What is your target posting timeline?')
+    if not is_collab:
+        bucket = 'less_relevant'
+    elif is_barter_only and min_budget > 0:
+        bucket = 'less_relevant'
+    elif missing:
+        bucket = 'waiting'
+    else:
+        bucket = 'most_relevant'
+    return {
+        'bucket': bucket,
+        'is_collab': is_collab,
+        'mentions_budget': bool(money),
+        'budget_text': money.group(0) if money else None,
+        'is_barter': is_barter_only,
+        'has_deliverable': has_deliverable,
+        'has_timeline': has_timeline,
+        'follow_up_questions': missing[:3],
+    }
 
 
 def fill(text, username):
@@ -110,20 +332,17 @@ def sent_last_hour(ws, ig):
     return r['n'] if r else 0
 
 
-def strike(ws, ig, recipient):
-    """Record a block refusal; pause for 30 min after 3 from different people in 10 min with no success between."""
-    gd = row('select strikes from account_guard where workspace_id = ? and ig_user_id = ?', (ws, ig)) or {'strikes': []}
-    now = row('select now() as t')['t']  # database clock, same as dm_log.at (server clocks can differ)
-    last_ok = row("select max(at) as t from dm_log where workspace_id = ? and ig_user_id = ? and status = 'sent'", (ws, ig))
-    since = max(now - timedelta(minutes=10), (last_ok or {}).get('t') or now - timedelta(minutes=10))
-    s = [x for x in (gd['strikes'] or []) if datetime.fromisoformat(x['at']) > since] + [{'at': now.isoformat(), 'recipient': recipient}]
-    pause = len({x['recipient'] for x in s}) >= 3
+def pause_account(ws, ig, hours=24, reason='Instagram temporarily blocked messaging (code 368). Paused 24 hours.'):
+    """Immediately pause automated sends for an account (used on Meta code 368 / 1404169)."""
+    now = row('select now() as t')['t']
     run('insert into account_guard (workspace_id, ig_user_id, strikes, paused_until, pause_reason) values (?, ?, ?, ?, ?) '
-        'on conflict (workspace_id, ig_user_id) do update set strikes = excluded.strikes, '
-        'paused_until = coalesce(excluded.paused_until, account_guard.paused_until), pause_reason = coalesce(excluded.pause_reason, account_guard.pause_reason)',
-        (ws, ig, json.dumps([] if pause else s), now + timedelta(minutes=30) if pause else None,
-         'Instagram refused DMs to 3 people in 10 minutes (possible block). Paused 30 minutes.' if pause else None))
-    return pause
+        'on conflict (workspace_id, ig_user_id) do update set strikes = ?, paused_until = excluded.paused_until, pause_reason = excluded.pause_reason',
+        (ws, ig, '[]', now + timedelta(hours=hours), reason, '[]'))
+
+
+def strike(ws, ig, recipient):
+    """Legacy helper kept for compatibility; 100/2534001 is no longer treated as a block."""
+    return False
 
 
 # ---------- sending ----------
@@ -153,13 +372,14 @@ def deliver(ws, ig, log_id, kind, target, recipient, body, rule_id=None):
         to = {'comment_id': target} if kind == 'private_reply' else {'id': recipient}
         res, err = call(ws, ig, f'{ig}/messages', {'recipient': to, 'message': body}, method='POST')
     if err:
-        code = (err.get('code'), err.get('error_subcode'))
-        reason = err.get('message')
-        if code == BLOCK:
-            strike(ws, ig, recipient or target)
-            reason = 'Instagram refused this DM (possible block or the person restricts messages).'
-        elif err.get('error_subcode') == 2534037:
-            reason = 'Another app owns this conversation: Business Suite → Inbox settings → Conversation routing.'
+        cat, reason, _fix = explain_error(err)
+        if cat == 'block':
+            pause_account(ws, ig, hours=24, reason=reason)
+            finish(log_id, 'queued', reason, err)
+            return 'queued'
+        if cat == 'rate_limit':
+            finish(log_id, 'queued', reason, err)
+            return 'queued'
         finish(log_id, 'failed', reason, err)
         return 'failed'
     finish(log_id, 'sent', 'dry run' if res.get('dry_run') else None)
@@ -258,6 +478,9 @@ def handle_comment(ws, ig, v):
             continue
         if not matches(r, text):
             continue
+        if recently_sent(ws, ig, r['id'], uid):
+            out.append(f"rule {r['id']}: skip (frequency cap)")
+            continue
         if r.get('opener', True):  # one private reply per comment: a button that opens the conversation
             msg, buttons, step = fill(r.get('opener_text') or OPENER_TEXT, uname), opener_button(r), 'open'
         else:
@@ -266,7 +489,12 @@ def handle_comment(ws, ig, v):
         if step and st in ('sent', 'queued') and uid:
             set_lead_state(ws, ig, uid, r['id'], step)
         if r['public_replies'] and st in ('sent', 'queued'):  # posted by the jobs tick: keeps the webhook fast (Meta times it out)
-            later(ws, ig, r, 'public_reply', c_id, uid, uname, fill(random.choice(r['public_replies']), uname))
+            if is_negative_comment(text):
+                out.append(f"rule {r['id']}: public reply skipped (negative comment)")
+            elif not should_public_reply(public_replies_recent(ws, ig, r['id'])):
+                out.append(f"rule {r['id']}: public reply skipped (viral cap)")
+            else:
+                later(ws, ig, r, 'public_reply', c_id, uid, uname, fill(random.choice(r['public_replies']), uname))
         out.append(f"rule {r['id']}: {st}")
         break  # one private reply per comment
     return out or ['no rule matched']
@@ -296,9 +524,13 @@ def handle_message(ws, ig, m):
         return [follow_check(ws, ig, uid, mid, r) if r else 'follow: rule gone']
     if st:
         return [lead_reply(ws, ig, uid, mid, text, st['automation_id'])]
-    trigger = 'story_reply' if (msg.get('reply_to') or {}).get('story') else 'dm'
+    atts = msg.get('attachments') or []
+    is_mention = any((a or {}).get('type') == 'story_mention' for a in atts)
+    trigger = 'story_mention' if is_mention else ('story_reply' if (msg.get('reply_to') or {}).get('story') else 'dm')
     for r in rules_for(ws, ig, trigger):
         if matches(r, text):
+            if recently_sent(ws, ig, r['id'], uid):
+                return [f"rule {r['id']} ({trigger}): skip (frequency cap)"]
             out, buttons, step = first_message(ws, ig, r, uid, None)
             s = send(ws, ig, r, 'dm', mid, uid, None, out, buttons)
             if step and s in ('sent', 'queued'):
@@ -377,10 +609,16 @@ def process_event(ev):
     out = []
     for a in rows("select workspace_id from ig_accounts where ig_user_id = ? and status = 'active'", (ev['ig_user_id'],)):
         ws = a['workspace_id']
-        if ev['field'] == 'comments':
+        if ev['field'] in ('comments', 'live_comments'):
             out += handle_comment(ws, ev['ig_user_id'], p.get('value') or {})
         elif ev['field'] == 'messages':
             out += handle_message(ws, ev['ig_user_id'], p)
+        elif ev['field'] == 'messaging_seen':
+            out.append('seen: logged')
+        elif ev['field'] == 'story_insights':
+            out.append('story_insights: logged')
+        elif ev['field'] == 'mentions':
+            out.append('mention: logged')
     return out or ['account not connected']
 
 
@@ -497,6 +735,10 @@ TEMPLATES = {
         'title': 'Story reply: thank you and link', 'about': 'Replies to anyone who reacts or replies to your story.',
         'needs': ['link'], 'rule': {'trigger': 'story_reply', 'keywords': [],
         'dm_text': 'Thanks for replying to our story! Take a look.', 'buttons': [{'title': 'Open', 'url': '{link}'}]}},
+    'story_mention': {
+        'title': 'Story mention: thank you', 'about': 'Replies when someone mentions your account in their story.',
+        'needs': ['link'], 'rule': {'trigger': 'story_mention', 'keywords': [],
+        'dm_text': 'Thanks for mentioning us in your story! Here is something for you.', 'buttons': [{'title': 'Open', 'url': '{link}'}]}},
 }
 
 
@@ -556,7 +798,7 @@ def clean(b, partial=False):
             out[k] = b[k]
     if not partial or 'trigger' in out:
         if out.get('trigger') not in TRIGGERS:
-            errs.append('trigger must be comment, dm or story_reply')
+            errs.append('trigger must be comment, dm, story_reply or story_mention')
     if not partial or 'dm_text' in out:
         if not str(out.get('dm_text') or '').strip():
             errs.append('dm_text is required')
@@ -607,7 +849,12 @@ def create_rule():
         return jsonify(error='; '.join(errs)), 400
     cols = ['workspace_id', 'ig_user_id', *data]
     r = rows(f"insert into automations ({', '.join(cols)}) values ({', '.join('?' * len(cols))}) returning *", (g.ws, a['ig_user_id'], *data.values()))
-    return r[0], 201
+    created = r[0]
+    existing = rows('select * from automations where workspace_id = ? and ig_user_id = ?', (g.ws, a['ig_user_id']))
+    warns = find_conflicts(created, existing)
+    if warns:
+        created = {**created, 'warnings': warns}
+    return created, 201
 
 
 @bp.put('/api/automation/rules/<int:rid>')
@@ -621,7 +868,14 @@ def update_rule(rid):
         return jsonify(error='nothing to change'), 400
     r = rows(f"update automations set {', '.join(k + ' = ?' for k in data)}, updated_at = now() where id = ? and workspace_id = ? returning *",
              (*data.values(), rid, g.ws))
-    return r[0] if r else (jsonify(error='not found'), 404)
+    if not r:
+        return jsonify(error='not found'), 404
+    updated = r[0]
+    existing = rows('select * from automations where workspace_id = ? and ig_user_id = ?', (g.ws, updated['ig_user_id']))
+    warns = find_conflicts(updated, existing)
+    if warns:
+        updated = {**updated, 'warnings': warns}
+    return updated
 
 
 @bp.delete('/api/automation/rules/<int:rid>')
@@ -652,6 +906,39 @@ def test_rule(rid):
             'follow_gate': r['follow_gate'], 'sends_left_this_hour': max(cap() - sent_last_hour(g.ws, r['ig_user_id']), 0)}
 
 
+@bp.get('/api/automation/rules/stats')
+def rules_stats():
+    """Per-rule DM automation results (sent, queued, failed, breakdown by kind, leads captured)."""
+    out = {}
+    for r in rows("select automation_id, status, kind, count(*) as n from dm_log where workspace_id = ? "
+                  "and automation_id is not null group by automation_id, status, kind", (g.ws,)):
+        aid = r['automation_id']
+        d = out.setdefault(aid, {'rule_id': aid, 'sent': 0, 'queued': 0, 'failed': 0,
+                                 'private_replies': 0, 'dms': 0, 'public_replies': 0, 'leads': 0})
+        if r['status'] in ('sent', 'queued', 'failed'):
+            d[r['status']] += r['n']
+        if r['status'] == 'sent':
+            k = {'private_reply': 'private_replies', 'dm': 'dms', 'public_reply': 'public_replies'}.get(r['kind'])
+            if k:
+                d[k] += r['n']
+    for l in rows("select automation_id, count(*) as n from leads where workspace_id = ? and automation_id is not null "
+                  "group by automation_id", (g.ws,)):
+        d = out.setdefault(l['automation_id'], {'rule_id': l['automation_id'], 'sent': 0, 'queued': 0, 'failed': 0,
+                                                'private_replies': 0, 'dms': 0, 'public_replies': 0, 'leads': 0})
+        d['leads'] = l['n']
+    return jsonify(list(out.values()))
+
+
+@bp.get('/api/automation/follow-ups')
+def follow_ups():
+    """Contacts still inside Meta's 24 h window who received a DM >2 h ago with no reply yet."""
+    rs = rows("select ig_user_id, user_id, username, last_inbound_at, last_outbound_at from contacts "
+              "where workspace_id = ? and last_inbound_at > now() - interval '24 hours' "
+              "and last_outbound_at is not null and last_outbound_at < now() - interval '2 hours' "
+              "and last_outbound_at > last_inbound_at order by last_outbound_at asc limit 100", (g.ws,))
+    return jsonify({'count': len(rs), 'contacts': rs})
+
+
 @bp.get('/api/automation/log')
 def log():
     lim = min(int(request.args.get('limit', 100) or 100), 500)
@@ -674,17 +961,189 @@ def leads_csv():
     return buf.getvalue(), 200, {'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="flowingo-leads.csv"'}
 
 
+@bp.post('/api/automation/button-url')
+def button_url():
+    """Build India-ready WhatsApp (wa.me) or UPI payment URLs for DM buttons/text."""
+    b = request.get_json(silent=True) or {}
+    kind = b.get('kind')
+    if kind == 'whatsapp':
+        url = whatsapp_url(b.get('phone'), b.get('text') or '')
+        return ({'url': url, 'meta_button_ok': True} if url else (jsonify(error='valid phone number required'), 400))
+    if kind == 'upi':
+        url = upi_url(b.get('vpa'), b.get('name') or '', b.get('amount'), b.get('note') or '')
+        return ({'url': url, 'meta_button_ok': False, 'note': 'Use an https payment link (Razorpay/Cashfree/etc.) for Meta buttons; upi:// works in plain text.'}
+                if url else (jsonify(error='valid UPI VPA required'), 400))
+    return jsonify(error='kind must be whatsapp or upi'), 400
+
+
+@bp.post('/api/automation/rules/<int:rid>/rewind')
+def rewind_rule(rid):
+    """User-run 7-day comment rewind for a comment rule. dry_run=true (default) returns preview counts."""
+    if (stop := can_edit()):
+        return stop
+    r = row('select * from automations where id = ? and workspace_id = ?', (rid, g.ws))
+    if not r:
+        return jsonify(error='not found'), 404
+    if r['trigger'] != 'comment':
+        return jsonify(error='rewind only applies to comment rules'), 400
+    b = request.get_json(silent=True) or {}
+    dry_run = bool(b.get('dry_run', True))
+    try:
+        max_send = min(max(int(b.get('max_send') or 50), 1), 200)
+    except (TypeError, ValueError):
+        return jsonify(error='max_send must be an integer'), 400
+    ws, ig = g.ws, r['ig_user_id']
+    media = list(r['media_ids'] or [])
+    if not media:
+        res, err = call(ws, ig, f'{ig}/media', fields='id,timestamp', limit=10)
+        if err:
+            return jsonify(error=err.get('message') or 'Could not list recent posts'), 502
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        media = [m['id'] for m in res.get('data', []) if m.get('timestamp') and datetime.strptime(m['timestamp'], '%Y-%m-%dT%H:%M:%S%z') > cutoff]
+    total = already_sent = matched = 0
+    to_queue = []
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    own_un = own_username(ws, ig)
+    for mid in media[:10]:
+        res, err = call(ws, ig, f'{mid}/comments', fields='id,text,timestamp,from,username', limit=100)
+        if err:
+            continue
+        for c in res.get('data', []):
+            ts = datetime.strptime(c['timestamp'], '%Y-%m-%dT%H:%M:%S%z') if c.get('timestamp') else None
+            if ts and ts < cutoff:
+                continue
+            who = c.get('from') or {'username': c.get('username')}
+            if who.get('id') == ig or (who.get('username') and who.get('username') == own_un):
+                continue
+            total += 1
+            if not matches(r, c.get('text') or ''):
+                continue
+            matched += 1
+            seen = row("select 1 as x from dm_log where workspace_id = ? and kind = 'private_reply' and target = ? and status in ('sent', 'queued') limit 1",
+                       (ws, c['id']))
+            if seen:
+                already_sent += 1
+                continue
+            to_queue.append((mid, c, who))
+    runnable = to_queue[:max_send]
+    queued_keys = []
+    if not dry_run and runnable:
+        for mid, c, who in runnable:
+            key = f"comments:{c['id']}"
+            ins = rows('insert into webhook_events (object, field, ig_user_id, event_key, payload) values (?, ?, ?, ?, ?) '
+                       'on conflict (event_key) do nothing returning event_key',
+                       ('instagram', 'comments', ig, key, json.dumps({'field': 'comments', 'source': 'rewind',
+                        'value': {'id': c['id'], 'text': c.get('text'), 'from': who, 'media': {'id': mid}}})))
+            queued_keys += [x['event_key'] for x in ins]
+        if queued_keys:
+            process_pending(queued_keys, limit=max_send)
+    return {
+        'rule_id': rid, 'dry_run': dry_run, 'posts_scanned': len(media[:10]),
+        'total_comments_7d': total, 'matched': matched, 'already_sent': already_sent,
+        'runnable': len(to_queue), 'queued_now': len(queued_keys),
+        'sends_left_this_hour': max(cap() - sent_last_hour(ws, ig), 0),
+        'sample': [{'id': c['id'], 'username': who.get('username'), 'text': (c.get('text') or '')[:80]} for _, c, who in runnable[:5]],
+    }
+
+
+@bp.get('/api/automation/profile-menu')
+def get_profile_menu():
+    """Read native Instagram Ice Breakers and Persistent Menu via Meta's messenger_profile endpoint."""
+    a = account_arg()
+    if not a:
+        return jsonify(error='Connect an Instagram account first.'), 400
+    res, err = call(g.ws, a['ig_user_id'], f"{a['ig_user_id']}/messenger_profile", fields='ice_breakers,persistent_menu')
+    if err:
+        return jsonify(error=err.get('message') or 'Meta error'), 502
+    return {'account': a, 'profile_menu': res.get('data') or []}
+
+
+@bp.post('/api/automation/profile-menu')
+def set_profile_menu():
+    """Set Instagram Ice Breakers (max 4) and/or Persistent Menu (max 3 buttons, plain English)."""
+    if (stop := can_edit()):
+        return stop
+    b = request.get_json(silent=True) or {}
+    a = account_arg(b)
+    if not a:
+        return jsonify(error='Connect an Instagram account first.'), 400
+    payload = {}
+    if 'ice_breakers' in b:
+        ibs = [{'question': str(x.get('question') or '')[:80], 'payload': str(x.get('payload') or 'ICE')[:100]}
+               for x in (b.get('ice_breakers') or []) if x.get('question')][:4]
+        payload['ice_breakers'] = ibs
+    if 'persistent_menu' in b:
+        items = []
+        for x in (b.get('persistent_menu') or [])[:3]:
+            if x.get('url') and re.match(r'https?://', str(x['url'])):
+                items.append({'type': 'web_url', 'title': str(x.get('title') or '')[:30], 'url': str(x['url'])})
+            elif x.get('payload'):
+                items.append({'type': 'postback', 'title': str(x.get('title') or '')[:30], 'payload': str(x['payload'])[:100]})
+        payload['persistent_menu'] = [{'locale': 'default', 'call_to_actions': items}] if items else []
+    if not payload:
+        return jsonify(error='Provide ice_breakers or persistent_menu'), 400
+    res, err = call(g.ws, a['ig_user_id'], f"{a['ig_user_id']}/messenger_profile", payload, method='POST')
+    if err:
+        return jsonify(error=err.get('message') or 'Meta error'), 502
+    return {'ok': True, 'account': a, 'result': res}
+
+
+@bp.post('/api/automation/collabs/triage')
+def collabs_triage():
+    """Classify one or many brand collab DM texts into most_relevant / less_relevant / waiting."""
+    b = request.get_json(silent=True) or {}
+    try:
+        min_budget = float(b.get('min_budget') or 0)
+    except (TypeError, ValueError):
+        return jsonify(error='min_budget must be a valid number'), 400
+    if 'messages' in b and isinstance(b['messages'], list):
+        return {'results': [{**triage_collab_message(m.get('text') if isinstance(m, dict) else m, min_budget),
+                             'id': m.get('id') if isinstance(m, dict) else None} for m in b['messages'][:50]]}
+    return triage_collab_message(b.get('text') or '', min_budget)
+
+
+@bp.get('/api/automation/check')
 @bp.get('/api/automation/health')
 def health():
     out = []
     for a in rows("select ig_user_id, username, status, scopes from ig_accounts where workspace_id = ? order by connected_at", (g.ws,)):
-        p = paused(g.ws, a['ig_user_id'])
-        out.append({**a, 'sent_last_hour': sent_last_hour(g.ws, a['ig_user_id']), 'hourly_cap': cap(),
+        ig = a['ig_user_id']
+        p = paused(g.ws, ig)
+        errs = []
+        for e in rows("select error_code, error_subcode, count(*) as count, max(at) as last_at, max(reason) as sample_reason "
+                      "from dm_log where workspace_id = ? and ig_user_id = ? and error_code is not null "
+                      "and at > now() - interval '7 days' group by error_code, error_subcode order by count desc, last_at desc",
+                      (g.ws, ig)):
+            cat, reason, fix = explain_error({'code': e['error_code'], 'error_subcode': e['error_subcode'], 'message': e['sample_reason']})
+            errs.append({'code': e['error_code'], 'subcode': e['error_subcode'], 'count': e['count'],
+                         'last_at': e['last_at'], 'category': cat, 'reason': reason, 'fix': fix})
+        sent_1h = sent_last_hour(g.ws, ig)
+        hc = cap()
+        queued_n = (row("select count(*) as n from dm_log where workspace_id = ? and ig_user_id = ? and status = 'queued'", (g.ws, ig)) or {}).get('n') or 0
+        sent_24h = (row("select count(*) as n from dm_log where workspace_id = ? and ig_user_id = ? and status = 'sent' and at > now() - interval '24 hours'", (g.ws, ig)) or {}).get('n') or 0
+        failed_24h = (row("select count(*) as n from dm_log where workspace_id = ? and ig_user_id = ? and status = 'failed' and at > now() - interval '24 hours'", (g.ws, ig)) or {}).get('n') or 0
+        rules_n = (row('select count(*) as n from automations where workspace_id = ? and ig_user_id = ? and enabled', (g.ws, ig)) or {}).get('n') or 0
+        has_var = bool(row("select 1 as x from automations where workspace_id = ? and ig_user_id = ? and array_length(public_replies, 1) > 1 limit 1", (g.ws, ig)))
+        webhooks_on = 'webhooks:off' not in str(a.get('scopes') or '')
+        hs = compute_health_score(sent_24h, failed_24h, sent_1h, hc, queued_n, bool(p), a.get('status') == 'active',
+                                  webhooks_on=webhooks_on, err_pairs=[(e['code'], e['subcode']) for e in errs], has_rule_variation=has_var)
+        next_slot = 0
+        if p and p.get('paused_until'):
+            next_slot = max(0, int((p['paused_until'] - datetime.now(timezone.utc)).total_seconds()))
+        elif sent_1h >= hc:
+            oldest = row("select min(at) as t from dm_log where workspace_id = ? and ig_user_id = ? and status = 'sent' "
+                         "and kind in ('private_reply', 'dm') and at > now() - interval '1 hour'", (g.ws, ig))
+            if oldest and oldest.get('t'):
+                next_slot = max(0, int((oldest['t'] + timedelta(hours=1) - datetime.now(timezone.utc)).total_seconds()))
+        out.append({**a, 'sent_last_hour': sent_1h, 'hourly_cap': hc,
+                    'dedupe_hours': dedupe_hours(),
                     'paused_until': p and p['paused_until'], 'pause_reason': p and p['pause_reason'],
-                    'queued': (row("select count(*) as n from dm_log where workspace_id = ? and ig_user_id = ? and status = 'queued'",
-                                   (g.ws, a['ig_user_id'])) or {}).get('n'),
-                    'rules': (row('select count(*) as n from automations where workspace_id = ? and ig_user_id = ? and enabled',
-                                  (g.ws, a['ig_user_id'])) or {}).get('n')})
+                    'queued': queued_n, 'sent_24h': sent_24h, 'failed_24h': failed_24h,
+                    'next_slot_in_seconds': next_slot,
+                    'health': hs,
+                    'rules': rules_n,
+                    'errors': errs,
+                    'checks': account_checks(a, errs)})
     return jsonify(out)
 
 
@@ -697,4 +1156,33 @@ if __name__ == '__main__':
     b = message_body('hi', [{'title': 'Shop now please click', 'url': 'https://x.in'}])
     assert b['attachment']['payload']['buttons'][0]['title'] == 'Shop now please click'[:20]
     assert fill('Hey {username}', 'ana') == 'Hey @ana' and fill('Hey {username}!', None) == 'Hey!' and fill('link {username}.', None) == 'link.'
+    assert explain_error({'code': 368, 'error_subcode': 1404169})[0] == 'block'
+    assert explain_error({'code': 613, 'error_subcode': 2534040})[0] == 'rate_limit'
+    assert explain_error({'code': 100, 'error_subcode': 2534001})[0] == 'recipient'
+    assert explain_error({'code': 200, 'error_subcode': 2534041})[0] == 'permission'
+    assert explain_error({'code': 10, 'error_subcode': 2534022})[0] == 'window'
+    assert explain_error({'code': 100, 'error_subcode': 2534037})[0] == 'routing'
+    assert explain_error({'code': 551})[0] == 'recipient'
+    assert cap() == 500
+    assert is_negative_comment('This is a total scam!') and is_negative_comment('bakwas product') and not is_negative_comment('link please')
+    assert should_public_reply(0) and should_public_reply(24) and not should_public_reply(100)
+    assert should_public_reply(30, roll=0.4) and not should_public_reply(30, roll=0.6)
+    assert should_public_reply(70, roll=0.2) and not should_public_reply(70, roll=0.3)
+    w = find_conflicts({'id': 2, 'trigger': 'comment', 'keywords': ['link'], 'enabled': True, 'media_ids': None},
+                       [{'id': 1, 'name': 'Rule 1', 'trigger': 'comment', 'keywords': ['link', 'price'], 'enabled': True, 'media_ids': ['m1']}])
+    assert len(w) == 1
+    assert not find_conflicts({'id': 2, 'trigger': 'comment', 'keywords': ['link'], 'enabled': False},
+                              [{'id': 1, 'trigger': 'comment', 'keywords': ['link'], 'enabled': True}])
+    assert whatsapp_url('9876543210', 'Hi there') == 'https://wa.me/919876543210?text=Hi%20there'
+    assert upi_url('shop@okicici', 'Flowingo', 299, 'Plan').startswith('upi://pay?')
+    chk = account_checks({'status': 'active', 'scopes': ['instagram_manage_messages']}, [{'code': 200, 'subcode': 2534041}])
+    assert chk['token_active'] and chk['has_messages_scope'] and not chk['connected_tools_ok'] and chk['routing_ok']
+    card = link_card_body('Buy guide', 'https://x.in/g', 'Limited offer', 'https://x.in/i.png')
+    assert card['attachment']['payload']['template_type'] == 'generic'
+    hs_ok = compute_health_score(50, 0, 10, 500, 0, False, True, webhooks_on=True)
+    hs_bad = compute_health_score(0, 10, 500, 500, 200, True, False, webhooks_on=False, err_pairs=[(368, 1404169)])
+    assert hs_ok['score'] >= 90 and hs_ok['band'] == 'healthy' and hs_bad['score'] < 30 and hs_bad['band'] == 'at_risk'
+    assert triage_collab_message('Paid reel collab for Rs 15000 next week')['bucket'] == 'most_relevant'
+    assert triage_collab_message('Interested in a collab with your page')['bucket'] == 'waiting'
+    assert triage_collab_message('Barter collab only', min_budget=1000)['bucket'] == 'less_relevant'
     print('automation self-check OK' if sys.argv[1:] == ['test'] else 'usage: python -m modules.automation test')

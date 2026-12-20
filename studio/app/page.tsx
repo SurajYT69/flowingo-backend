@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { motion } from "motion/react";
-import { ArrowRight, ArrowUpRight, AtSign, CalendarDays, MessageCircle, Plug, Sparkles, Trophy, TrendingUp } from "lucide-react";
+import { ArrowRight, ArrowUpRight, AtSign, CalendarDays, MessageCircle, Plug, ShieldCheck, Sparkles, Trophy, TrendingUp } from "lucide-react";
 import { AccountBar, SampleBadge } from "@/components/shell/account-bar";
-import { AreaChart, Heatmap, Sparkline } from "@/components/charts/viz";
-import { addDays, isoDay, startOfWeek, useAccount, useAlerts, useBenchmark, useDemo, useDmLog, useHealth, useLeads, useMe, useOverview, usePlan, usePosts, type PlanItem } from "@/lib/v2";
+import { AreaChart, Bars, Heatmap, Sparkline } from "@/components/charts/viz";
+import { addDays, isoDay, startOfWeek, useAccount, useAlerts, useBenchmark, useDemo, useDmLog, useHealth, useLeads, useMe, useOverview, usePlan, usePosts, useWeeklyBrief, type PlanItem } from "@/lib/v2";
 import { demoAlerts, demoBenchmark, demoHealth, demoLeads, demoLog, demoOverview, demoPlan, demoPosts } from "@/lib/demo";
 import { useCampaigns } from "@/lib/queries";
 import { compact, lakh, pct } from "@/lib/format";
@@ -14,34 +14,24 @@ import { cn } from "@/lib/utils";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
-function Tile({ title, href, aside, className, children, i = 0 }: { title: string; href?: string; aside?: React.ReactNode; className?: string; children: React.ReactNode; i?: number }) {
+function Panel({ title, href, aside, className, children, i = 0 }: { title: string; href?: string; aside?: React.ReactNode; className?: string; children: React.ReactNode; i?: number }) {
   return (
-    <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.04 * i, ease }}
-      className={cn("card-surface flex min-w-0 flex-col p-5", className)}>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-[13px] font-medium text-ink-2">{title}</h2>
-        {href ? <Link href={href} className="group inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-ink">{aside || "Open"}<ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" /></Link> : aside && <span className="text-[12px] text-muted-foreground">{aside}</span>}
+    <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.04 * i, ease }}
+      className={cn("card-surface flex min-w-0 flex-col p-6 transition-[transform,box-shadow] duration-200 hover:-translate-y-[1px] hover:shadow-md", className)}>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="text-[13.5px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+        {href ? (
+          <Link href={href} className="group inline-flex items-center gap-1 text-[12.5px] font-medium text-brand-ink transition-colors hover:text-brand">
+            {aside || "Open"}<ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        ) : aside && <span className="text-[12.5px] text-muted-foreground">{aside}</span>}
       </div>
       {children}
     </motion.section>
   );
 }
 
-function Kpi({ label, value, change, spark, i }: { label: string; value: string; change?: number | null; spark?: number[]; i: number }) {
-  const up = (change ?? 0) >= 0;
-  return (
-    <Tile title={label} i={i} className="col-span-12 sm:col-span-6 xl:col-span-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="font-display text-[30px] font-semibold leading-none tracking-[-0.03em] text-ink tnum">{value}</span>
-        {change != null && <span className={cn("rounded-full px-2 py-0.5 text-[12px] font-medium tnum", up ? "bg-emerald-50 text-emerald-700" : "bg-red-soft text-red-ink")}>{up ? "+" : ""}{(change * 100).toFixed(Math.abs(change) < 0.1 ? 1 : 0)}%</span>}
-      </div>
-      <div className="mt-1 text-[12px] text-muted-foreground">vs the 30 days before</div>
-      {spark && spark.length > 1 && <Sparkline values={spark} className="mt-3" />}
-    </Tile>
-  );
-}
-
-const STATUS: Record<string, string> = { idea: "bg-surface-2 text-muted-foreground", draft: "bg-surface-2 text-ink-2", in_review: "bg-amber-50 text-amber-800", changes: "bg-amber-50 text-amber-800", approved: "bg-emerald-50 text-emerald-700", posted: "bg-ink text-white", skipped: "bg-surface-2 text-faint" };
+const STATUS: Record<string, string> = { idea: "bg-surface-2 text-muted-foreground", draft: "bg-surface-2 text-ink-2", in_review: "bg-amber-50 text-amber-800", changes: "bg-amber-50 text-amber-800", approved: "bg-emerald-50 text-emerald-700", posted: "bg-brand text-white", skipped: "bg-surface-2 text-faint" };
 const LABEL: Record<string, string> = { idea: "Idea", draft: "Draft", in_review: "In review", changes: "Changes", approved: "Approved", posted: "Posted", skipped: "Skipped" };
 
 export default function Home() {
@@ -51,6 +41,7 @@ export default function Home() {
   const ig = account?.ig_user_id;
   const ov = useOverview(demo ? undefined : ig, 30);
   const ps = usePosts(demo ? undefined : ig);
+  const brief = useWeeklyBrief(demo ? undefined : ig);
   const w0 = startOfWeek(new Date());
   const plan = usePlan(isoDay(w0), isoDay(addDays(w0, 6)), demo ? undefined : ig);
   const alerts = useAlerts(), bench = useBenchmark(demo ? undefined : ig), health = useHealth(), log = useDmLog(), leads = useLeads(), camps = useCampaigns();
@@ -58,7 +49,7 @@ export default function Home() {
   const o = demo ? demoOverview(30) : ov.data;
   const p = demo ? demoPosts() : ps.data;
   const items: PlanItem[] = demo ? demoPlan() : plan.data?.items || [];
-  const al = (demo ? demoAlerts : alerts.data?.alerts || []).slice(0, 3);
+  const al = (demo ? demoAlerts : alerts.data?.alerts || []).slice(0, 4);
   const bm = demo ? demoBenchmark : bench.data;
   const hl = (demo ? demoHealth : health.data || []).find((h) => !ig || demo || h.ig_user_id === ig);
   const month = Date.now() - 30 * 864e5;
@@ -76,111 +67,215 @@ export default function Home() {
 
   if (!loading && !accounts.length && !demo) {
     return (
-      <div className="mx-auto max-w-xl pt-16 text-center">
-        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-red text-white shadow-[0_16px_40px_-12px_rgb(219_26_43/.6)]"><Plug className="size-6" /></span>
-        <h1 className="mt-6 text-[34px] font-semibold leading-tight">Connect your Instagram account</h1>
-        <p className="mt-3 text-[15px] text-muted-foreground">Flowingo signs in through Meta and reads insights, comments and messages. It never posts for you.</p>
+      <div className="mx-auto max-w-xl pt-20 text-center">
+        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand text-white shadow-[0_16px_40px_-12px_rgb(27_54_209/.5)]"><Plug className="size-6" /></span>
+        <h1 className="mt-6 text-[34px] font-semibold leading-tight text-ink">Connect your Instagram account</h1>
+        <p className="mt-3 text-[15px] text-muted-foreground">Flowingo connects through Meta Unified login and reads insights, comments, Stories, and messages. It never posts without you.</p>
         <div className="mt-7 flex justify-center gap-2"><Link href="/settings/" className={btn.primary}>Connect with Meta</Link><AccountBar /></div>
       </div>
     );
   }
 
+  const kpis: { label: string; value: string; change?: number | null; spark?: number[] }[] = [
+    { label: "Followers", value: o?.profile.followers_count != null ? o.profile.followers_count.toLocaleString("en-IN") : "–", spark: o?.insights.new_followers_daily.map((d) => d.value) },
+    { label: "Reach, 30 days", value: t?.reach != null ? lakh(t.reach) : "–", change: o?.change.reach, spark: reachDaily.map((d) => d.value) },
+    { label: "Engagement on reach", value: er != null ? pct(er) : "–", change: o?.change.total_interactions },
+    { label: "Profile visits", value: t?.profile_views != null ? compact(t.profile_views) : "–", change: o?.change.profile_views },
+  ];
+
+  const healthScore = hl?.health?.score;
+  const healthBand = hl?.health?.band || "healthy";
+
   return (
-    <div>
-      <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-4 pb-1">
         <div>
-          <div className="flex items-center gap-2 text-[13px] text-muted-foreground">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}{demo && <SampleBadge />}</div>
+          <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+            {demo && <SampleBadge />}
+          </div>
           <h1 className="mt-1 text-[34px] font-semibold leading-[40px] text-ink">{hello}{first ? `, ${first}` : ""}</h1>
         </div>
         <AccountBar />
       </header>
 
       {!demo && ov.isError && (
-        <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
           {(ov.error as Error).message}<Link href="/settings/" className="font-medium underline underline-offset-4">Check the connection</Link>
         </div>
       )}
 
-      <div className="grid grid-cols-12 gap-4">
-        <Kpi i={0} label="Followers" value={o?.profile.followers_count != null ? o.profile.followers_count.toLocaleString("en-IN") : "–"} spark={o?.insights.new_followers_daily.map((d) => d.value)} />
-        <Kpi i={1} label="Reach, 30 days" value={t?.reach != null ? lakh(t.reach) : "–"} change={o?.change.reach} spark={reachDaily.map((d) => d.value)} />
-        <Kpi i={2} label="Engagement on reach" value={er != null ? pct(er) : "–"} change={o?.change.total_interactions} />
-        <Kpi i={3} label="Profile visits" value={t?.profile_views != null ? compact(t.profile_views) : "–"} change={o?.change.profile_views} />
+      {/* Row 1: Unified 4-column KPI strip (no jagged bento cards) */}
+      <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease }}
+        className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl bg-line shadow-[0_0_0_1px_var(--line),var(--shadow-xs)] sm:grid-cols-2 xl:grid-cols-4">
+        {kpis.map((k) => {
+          const up = (k.change ?? 0) >= 0;
+          return (
+            <div key={k.label} className="flex flex-col justify-between bg-white p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-medium text-muted-foreground">{k.label}</span>
+                {k.change != null && (
+                  <span className={cn("rounded-full px-2 py-0.5 text-[11.5px] font-medium tnum", up ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700")}>
+                    {up ? "+" : ""}{(k.change * 100).toFixed(Math.abs(k.change) < 0.1 ? 1 : 0)}%
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 font-display text-[30px] font-semibold leading-none tracking-[-0.03em] text-ink tnum">{k.value}</div>
+              <div className="mt-2 flex items-end justify-between gap-3">
+                <span className="text-[11.5px] text-muted-foreground">vs prior 30 days</span>
+                {k.spark && k.spark.length > 1 && <div className="w-24"><Sparkline values={k.spark} className="h-6" /></div>}
+              </div>
+            </div>
+          );
+        })}
+      </motion.section>
 
-        <Tile i={4} title="Reach per day" href="/analytics/" aside="Analytics" className="col-span-12 xl:col-span-8">
-          <div className="mb-3 flex flex-wrap gap-x-8 gap-y-2">
-            <div><div className="font-display text-[22px] font-semibold tnum">{t?.reach != null ? t.reach.toLocaleString("en-IN") : "–"}</div><div className="text-[12px] text-muted-foreground">Accounts reached</div></div>
-            <div><div className="font-display text-[22px] font-semibold tnum">{t?.views != null ? lakh(t.views) : "–"}</div><div className="text-[12px] text-muted-foreground">Views</div></div>
-            <div><div className="font-display text-[22px] font-semibold tnum">{t?.saves != null ? compact(t.saves) : "–"}</div><div className="text-[12px] text-muted-foreground">Saves</div></div>
-            <div><div className="font-display text-[22px] font-semibold tnum">{t?.shares != null ? compact(t.shares) : "–"}</div><div className="text-[12px] text-muted-foreground">Shares</div></div>
+      {/* Weekly Brief bar (compact, real summary when available) */}
+      {!demo && brief.data?.summary && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand/15 bg-brand-soft/60 px-5 py-3 text-[13px] text-ink">
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="size-4 shrink-0 text-brand" />
+            <span><b className="font-medium text-brand-ink">Weekly brief:</b> {brief.data.summary}</span>
           </div>
-          {ov.isLoading && !demo ? <div className="h-[220px] animate-pulse rounded-lg bg-surface-2" /> : <AreaChart data={reachDaily} />}
-        </Tile>
+          <Link href="/analytics/" className="shrink-0 text-[12.5px] font-medium text-brand-ink hover:underline">View analytics</Link>
+        </div>
+      )}
 
-        <Tile i={5} title="Best time to post" aside="IST" className="col-span-12 md:col-span-6 xl:col-span-4">
-          {p?.best_times.slots.length ? <>
-            <Heatmap slots={p.best_times.slots} />
-            <p className="mt-4 border-t border-line pt-3 text-[12.5px] text-ink-2">Your strongest slot: <b className="font-medium text-ink">{["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][p.best_times.slots[0].weekday]}, {p.best_times.slots[0].block * 3}:00 to {p.best_times.slots[0].block * 3 + 3}:00</b>{!p.best_times.enough && " (few posts so far)"}</p>
-          </> : <p className="text-[13px] text-muted-foreground">Post a few times and the best slots show up here.</p>}
-        </Tile>
+      {/* Row 2: Full-width Reach chart (equal left/right edges) */}
+      <Panel i={1} title="Reach per day" href="/analytics/" aside="Open analytics">
+        <div className="mb-5 flex flex-wrap gap-x-10 gap-y-2 border-b border-line pb-4">
+          <div><div className="font-display text-[22px] font-semibold text-ink tnum">{t?.reach != null ? t.reach.toLocaleString("en-IN") : "–"}</div><div className="text-[12px] text-muted-foreground">Accounts reached</div></div>
+          <div><div className="font-display text-[22px] font-semibold text-ink tnum">{t?.views != null ? lakh(t.views) : "–"}</div><div className="text-[12px] text-muted-foreground">Views</div></div>
+          <div><div className="font-display text-[22px] font-semibold text-ink tnum">{t?.saves != null ? compact(t.saves) : "–"}</div><div className="text-[12px] text-muted-foreground">Saves</div></div>
+          <div><div className="font-display text-[22px] font-semibold text-ink tnum">{t?.shares != null ? compact(t.shares) : "–"}</div><div className="text-[12px] text-muted-foreground">Shares</div></div>
+        </div>
+        {ov.isLoading && !demo ? <div className="h-[240px] animate-pulse rounded-lg bg-surface-2" /> : <AreaChart data={reachDaily} height={240} />}
+        {(o?.insights.views_by_format?.length || o?.insights.views_by_audience?.length) ? (
+          <div className="mt-6 grid grid-cols-1 gap-6 border-t border-line pt-5 md:grid-cols-2">
+            <div>
+              <div className="mb-2.5 text-[12px] font-medium text-muted-foreground">Views by format</div>
+              <Bars rows={(o?.insights.views_by_format || []).map((x, idx) => ({ label: x.key, value: x.value, hi: idx === 0 }))} format={(v) => compact(v)} />
+            </div>
+            <div>
+              <div className="mb-2.5 text-[12px] font-medium text-muted-foreground">Views by audience</div>
+              <Bars rows={(o?.insights.views_by_audience || []).map((x, idx) => ({ label: x.key.replace(/_/g, " "), value: x.value, hi: idx === 0 }))} format={(v) => compact(v)} />
+            </div>
+          </div>
+        ) : null}
+      </Panel>
 
-        <Tile i={6} title="Top posts, by engagement" href="/analytics/" aside="All posts" className="col-span-12 md:col-span-6 xl:col-span-5">
-          <div className="grid grid-cols-3 gap-3">
+      {/* Row 3: Balanced 2-column row — Top posts | This week's plan */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Panel i={2} title="Top posts, by engagement" href="/analytics/" aside="All posts">
+          <div className="grid grid-cols-3 gap-3.5">
             {top.length ? top.map((x, k) => (
               <a key={x.id} href={x.url} target="_blank" rel="noreferrer" className="group min-w-0">
-                <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-[linear-gradient(160deg,#2B2440,#DB6F4B)]" style={k === 1 ? { background: "linear-gradient(160deg,#F2D7C9,#B85C38)" } : k === 2 ? { background: "linear-gradient(160deg,#1F3B3A,#8FB9A8)" } : undefined}>
+                <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-[linear-gradient(160deg,#1B36D1,#0F1426)]" style={k === 1 ? { background: "linear-gradient(160deg,#304DE2,#162052)" } : k === 2 ? { background: "linear-gradient(160deg,#162052,#4A63EB)" } : undefined}>
                   {x.thumb && <img src={img(x.thumb) || undefined} alt="" className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />}
                   <span className="absolute bottom-2 left-2 rounded-full bg-black/55 px-2 py-0.5 text-[10.5px] capitalize text-white">{x.kind}</span>
                 </div>
                 <div className="mt-2 truncate text-[12.5px] font-medium text-ink">{x.caption || "Untitled"}</div>
                 <div className="text-[11.5px] text-muted-foreground tnum">{pct(x.engagement_on_reach)} · {compact(x.reach)} reach</div>
               </a>
-            )) : <p className="col-span-3 text-[13px] text-muted-foreground">No posts with insights yet.</p>}
+            )) : <p className="col-span-3 py-8 text-center text-[13px] text-muted-foreground">No posts with insights yet.</p>}
           </div>
-        </Tile>
+        </Panel>
 
-        <Tile i={7} title="This week's plan" href="/planner/" aside="Planner" className="col-span-12 md:col-span-6 xl:col-span-4">
+        <Panel i={3} title="This week's plan" href="/planner/" aside="Planner">
           <ul className="divide-y divide-line">
-            {items.length ? items.slice(0, 5).map((x) => (
+            {items.length ? items.slice(0, 6).map((x) => (
               <li key={x.id} className="flex items-center gap-3 py-2.5 text-[13px]">
-                <span className="w-12 shrink-0 text-[12px] text-muted-foreground">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })}</span>
-                <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium capitalize text-ink-2">{x.format}</span>
-                <span className="min-w-0 flex-1 truncate">{x.title || x.hook || "Untitled"}</span>
+                <span className="w-14 shrink-0 text-[12px] text-muted-foreground tnum">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })}</span>
+                <span className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-medium capitalize text-ink-2">{x.format}</span>
+                <span className="min-w-0 flex-1 truncate text-ink">{x.title || x.hook || "Untitled"}</span>
                 <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", STATUS[x.status])}>{LABEL[x.status]}</span>
               </li>
-            )) : <li className="py-6 text-center text-[13px] text-muted-foreground"><CalendarDays className="mx-auto mb-2 size-5 text-faint" />Nothing planned this week. <Link href="/planner/" className="text-red-ink underline underline-offset-4">Plan a post</Link></li>}
+            )) : (
+              <li className="py-10 text-center text-[13px] text-muted-foreground">
+                <CalendarDays className="mx-auto mb-2 size-5 text-faint" />
+                Nothing planned this week. <Link href="/planner/" className="font-medium text-brand-ink underline underline-offset-4">Plan a post</Link>
+              </li>
+            )}
           </ul>
-        </Tile>
+        </Panel>
+      </div>
 
-        <Tile i={8} title="Competitors" href="/competitors/" aside={bm?.own_rank?.er_median_pct ? `Engagement rank ${bm.own_rank.er_median_pct}` : "Track rivals"} className="col-span-12 md:col-span-6 xl:col-span-3">
-          {al.length ? al.map((a, k) => (
-            <div key={a.id} className={cn("flex gap-3 py-2.5", k && "border-t border-line")}>
-              <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg", a.kind === "post_spike" ? "bg-red-soft text-red" : a.kind === "follower_spike" ? "bg-emerald-50 text-emerald-700" : "bg-surface-2 text-ink")}>
-                {a.kind === "post_spike" ? <ArrowUpRight className="size-3.5" /> : a.kind === "follower_spike" ? <TrendingUp className="size-3.5" /> : <AtSign className="size-3.5" />}
-              </span>
-              <div className="min-w-0 text-[12.5px]"><div className="line-clamp-2 font-medium leading-snug text-ink">{a.title}</div><div className="truncate text-muted-foreground">{a.body}</div></div>
-            </div>
-          )) : <div className="py-4 text-[13px] text-muted-foreground"><Trophy className="mb-2 size-5 text-faint" />No alerts yet. Add competitors to see their spikes and collabs.</div>}
-        </Tile>
-
-        <Tile i={9} title="Automations, last 30 days" href="/automations/" aside={hl ? `${hl.rules} rules live` : "Set up"} className="col-span-12 lg:col-span-6 bg-[radial-gradient(90%_120%_at_100%_0%,rgb(219_26_43/.07),transparent_60%),var(--grad-card)]">
-          <div className="grid grid-cols-3 gap-3">
-            {[["DMs sent", dms.toLocaleString("en-IN")], ["Leads", leadN.toLocaleString("en-IN")], ["This hour", hl ? `${hl.sent_last_hour} / ${hl.hourly_cap}` : "–"]].map(([l, v]) => (
-              <div key={l} className="rounded-xl border border-line bg-white/70 p-3"><div className="text-[12px] text-muted-foreground">{l}</div><div className="font-display text-[22px] font-semibold tnum">{v}</div></div>
+      {/* Row 4: Balanced 2-column row — Automations | Competitors */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Panel i={4} title="DM automation" href="/automations/" aside={hl ? `${hl.rules} rules live` : "Set up"}>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              ["Health", healthScore != null ? `${healthScore}/100` : "–"],
+              ["DMs, 30d", dms.toLocaleString("en-IN")],
+              ["Leads", leadN.toLocaleString("en-IN")],
+              ["This hour", hl ? `${hl.sent_last_hour}/${hl.hourly_cap}` : "–"],
+            ].map(([l, v]) => (
+              <div key={l} className="rounded-xl border border-line bg-background p-3.5">
+                <div className="text-[11.5px] text-muted-foreground">{l}</div>
+                <div className={cn("mt-1 font-display text-[20px] font-semibold tnum", l === "Health" && (healthBand === "healthy" ? "text-emerald-700" : healthBand === "watch" ? "text-amber-700" : "text-rose-700"))}>{v}</div>
+              </div>
             ))}
           </div>
-          <p className="mt-3 flex items-center gap-2 text-[12.5px] text-ink-2"><MessageCircle className="size-3.5 text-red" />{hl?.paused_until ? `Paused until ${new Date(hl.paused_until).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}: Instagram refused some messages` : "Comment-to-DM replies only to people who wrote first, 90 an hour at most."}</p>
-        </Tile>
+          <p className="mt-4 flex items-center gap-2 text-[12.5px] text-ink-2">
+            {hl?.paused_until
+              ? <><MessageCircle className="size-4 text-rose-600" />Paused until {new Date(hl.paused_until).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}: Instagram temporarily paused messaging.</>
+              : <><ShieldCheck className="size-4 text-brand" />Official API only. Up to {hl?.hourly_cap || 500} DMs/hour, automatic pause on code 368.</>}
+          </p>
+        </Panel>
 
-        <Tile i={10} title={camp ? `Campaign · ${camp.name}` : "Campaigns"} href="/campaigns/" aside="Campaigns" className="col-span-12 lg:col-span-6">
+        <Panel i={5} title="Competitors & alerts" href="/competitors/" aside={bm?.own_rank?.er_median_pct ? `ER rank ${bm.own_rank.er_median_pct}` : "Track rivals"}>
+          {al.length ? al.map((a, k) => (
+            <div key={a.id} className={cn("flex gap-3 py-2.5", k && "border-t border-line")}>
+              <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg", a.kind === "post_spike" ? "bg-brand-soft text-brand" : a.kind === "follower_spike" ? "bg-emerald-50 text-emerald-700" : "bg-surface-2 text-ink")}>
+                {a.kind === "post_spike" ? <ArrowUpRight className="size-3.5" /> : a.kind === "follower_spike" ? <TrendingUp className="size-3.5" /> : <AtSign className="size-3.5" />}
+              </span>
+              <div className="min-w-0 text-[12.5px]">
+                <div className="line-clamp-1 font-medium text-ink">{a.title}</div>
+                <div className="truncate text-muted-foreground">{a.body}</div>
+              </div>
+            </div>
+          )) : (
+            <div className="py-8 text-center text-[13px] text-muted-foreground">
+              <Trophy className="mx-auto mb-2 size-5 text-faint" />No alerts yet. Add competitors to track spikes and collabs.
+            </div>
+          )}
+        </Panel>
+      </div>
+
+      {/* Row 5: Balanced 2-column row — Best time to post | Active campaign */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Panel i={6} title="Best time to post" aside="IST">
+          {p?.best_times.slots.length ? (
+            <>
+              <Heatmap slots={p.best_times.slots} />
+              <p className="mt-4 border-t border-line pt-3 text-[12.5px] text-ink-2">
+                Strongest slot: <b className="font-medium text-ink">{["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][p.best_times.slots[0].weekday]}, {p.best_times.slots[0].block * 3}:00–{p.best_times.slots[0].block * 3 + 3}:00 IST</b>
+                {!p.best_times.enough && " (few posts so far)"}
+              </p>
+            </>
+          ) : <p className="py-6 text-[13px] text-muted-foreground">Post a few times and your best IST slots appear here.</p>}
+        </Panel>
+
+        <Panel i={7} title={camp ? `Campaign · ${camp.name}` : "Campaigns"} href="/campaigns/" aside="All campaigns">
           {camp ? (
             <div className="grid grid-cols-3 gap-3">
-              {[["Posts tracked", String((camp as { posts?: number }).posts ?? "–")], ["Budget", (camp as { budget?: number | null }).budget ? "₹" + lakh((camp as { budget: number }).budget) : "–"], ["Client", (camp as { client?: string }).client || "–"]].map(([l, v]) => (
-                <div key={l} className="rounded-xl border border-line p-3"><div className="text-[12px] text-muted-foreground">{l}</div><div className="truncate font-display text-[20px] font-semibold tnum">{v}</div></div>
+              {[
+                ["Posts tracked", String((camp as { posts?: number }).posts ?? "–")],
+                ["Budget", (camp as { budget?: number | null }).budget ? "₹" + lakh((camp as { budget: number }).budget) : "–"],
+                ["Client", (camp as { client?: string }).client || "–"],
+              ].map(([l, v]) => (
+                <div key={l} className="rounded-xl border border-line bg-background p-3.5">
+                  <div className="text-[11.5px] text-muted-foreground">{l}</div>
+                  <div className="mt-1 truncate font-display text-[20px] font-semibold text-ink tnum">{v}</div>
+                </div>
               ))}
             </div>
-          ) : <p className="text-[13px] text-muted-foreground"><Sparkles className="mb-2 size-5 text-faint" />Track creator posts, cost per view and media value in one place.</p>}
-        </Tile>
+          ) : (
+            <div className="py-6 text-center text-[13px] text-muted-foreground">
+              <Sparkles className="mx-auto mb-2 size-5 text-faint" />Track creator posts, cost per view, and media value in one place.
+            </div>
+          )}
+        </Panel>
       </div>
     </div>
   );

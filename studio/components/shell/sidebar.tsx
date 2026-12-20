@@ -27,11 +27,11 @@ export function Sidebar() {
   const me = useMe();
   const ws = me.data?.workspace;
   return (
-    <aside className="sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-line bg-[linear-gradient(180deg,#F7F7F8_0%,#FAFAFA_100%)] px-3 py-5 md:flex print:hidden">
+    <aside className="sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-line bg-[linear-gradient(180deg,#F4F6FB_0%,#F7F8FC_100%)] px-3 py-5 md:flex print:hidden">
       <Link href="/" className="flex h-8 items-center px-2.5" aria-label="Flowingo home"><Logo /></Link>
 
       <Link href="/settings/" className="group flex items-center gap-2.5 rounded-xl border border-line bg-white p-2 shadow-xs transition-shadow hover:shadow-sm">
-        <span className="grid size-8 place-items-center rounded-lg bg-[linear-gradient(135deg,#DB1A2B,#8E0F1B)] font-display text-[13px] font-semibold text-white">{(ws?.name || "F").slice(0, 1)}</span>
+        <span className="grid size-8 place-items-center rounded-lg bg-[linear-gradient(135deg,#1B36D1,#0F2088)] font-display text-[13px] font-semibold text-white">{(ws?.name || "F").slice(0, 1)}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-medium text-ink">{ws?.name || "Workspace"}</span>
           <span className="block truncate text-[11.5px] capitalize text-muted-foreground">{ws ? `${ws.persona || "team"} · ${ws.role}` : "Loading…"}</span>
@@ -57,10 +57,10 @@ export function Sidebar() {
                   <Link href={it.href} aria-current={on ? "page" : undefined}
                     className={cn("relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] transition-colors duration-150", on ? "text-ink" : "text-ink-2 hover:bg-black/[.035] hover:text-ink")}>
                     {on && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgb(0_0_0/.05),0_0_0_1px_var(--line)]" transition={{ type: "spring", stiffness: 380, damping: 34 }} />}
-                    {on && <motion.span layoutId="nav-bar" className="absolute inset-y-1.5 -left-3 w-[3px] rounded-r-full bg-red" />}
-                    <it.icon className={cn("relative size-4 shrink-0", on && "text-red")} strokeWidth={1.6} aria-hidden />
+                    {on && <motion.span layoutId="nav-bar" className="absolute inset-y-1.5 -left-3 w-[3px] rounded-r-full bg-brand" />}
+                    <it.icon className={cn("relative size-4 shrink-0", on && "text-brand")} strokeWidth={1.6} aria-hidden />
                     <span className="relative">{it.label}</span>
-                    {!!dot && <span className="relative ml-auto size-1.5 rounded-full bg-red" aria-label={`${dot} new`} />}
+                    {!!dot && <span className="relative ml-auto size-1.5 rounded-full bg-brand" aria-label={`${dot} new`} />}
                     {!dot && !!n && <span className="relative ml-auto font-mono text-[11px] text-muted-foreground tnum">{n}</span>}
                   </Link>
                 </li>

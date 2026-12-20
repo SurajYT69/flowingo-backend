@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 /** One button family: primary (ink), secondary (white + hairline), ghost. Press scales to .98. */
 const base = "inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3.5 text-[13px] font-medium outline-none transition-[background-color,box-shadow,transform,color] duration-150 active:scale-[.98] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0";
 export const btn = {
-  primary: cn(base, "bg-red text-white shadow-[0_1px_2px_rgb(0_0_0/.06),0_6px_16px_-8px_rgb(219_26_43/.6)] hover:bg-[#c11524]"),
+  primary: cn(base, "bg-brand text-white shadow-[0_1px_2px_rgb(15_20_38/.08),0_6px_16px_-8px_rgb(27_54_209/.55)] hover:bg-[#1428A3]"),
   dark: cn(base, "bg-ink text-white shadow-sm hover:bg-ink/88"),
   secondary: cn(base, "border border-line-strong bg-white text-ink shadow-xs hover:shadow-sm"),
   ghost: cn(base, "text-ink-2 hover:bg-black/[.045] hover:text-ink"),
@@ -11,7 +11,7 @@ export const btn = {
   sm: "h-8 px-3",
 };
 
-export const field = "h-10 w-full rounded-md border border-line-strong bg-white px-3 text-[14px] text-ink shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-ink/60 focus:shadow-[0_0_0_3px_rgb(20_18_31/.08)]";
+export const field = "h-10 w-full rounded-md border border-line-strong bg-white px-3 text-[14px] text-ink shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-brand/60 focus:shadow-[0_0_0_3px_rgb(27_54_209/.12)]";
 
 export function Card({ title, aside, children, className, pad = true }: { title?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode; className?: string; pad?: boolean }) {
   return (

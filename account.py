@@ -13,7 +13,7 @@ import engine
 
 IST = timezone(timedelta(hours=5, minutes=30))
 POST_METRICS = ['views', 'reach', 'likes', 'comments', 'shares', 'saved', 'total_interactions']
-REEL_METRICS = ['ig_reels_avg_watch_time']
+REEL_METRICS = ['ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'ig_reels_skip_rate', 'crossposted_views', 'facebook_views', 'total_views', 'total_likes', 'total_comments']
 TOTALS = ['views', 'reach', 'accounts_engaged', 'total_interactions', 'likes', 'comments', 'shares', 'saves', 'replies', 'profile_views', 'website_clicks']
 _cache = {}
 
@@ -101,6 +101,13 @@ def posts(limit=25, ig_id=None, token_env=None):
             'views': i.get('views'), 'reach': i.get('reach'), 'likes': i.get('likes', m.get('like_count')),
             'comments': i.get('comments', m.get('comments_count')), 'shares': i.get('shares'), 'saves': i.get('saved'),
             'interactions': inter, 'watch_s': round(i['ig_reels_avg_watch_time'] / 1000, 1) if i.get('ig_reels_avg_watch_time') else None,
+            'watch_total_s': round(i['ig_reels_video_view_total_time'] / 1000, 1) if i.get('ig_reels_video_view_total_time') else None,
+            'skip_rate': i.get('ig_reels_skip_rate'),
+            'crossposted_views': i.get('crossposted_views'),
+            'facebook_views': i.get('facebook_views'),
+            'total_views': i.get('total_views'),
+            'total_likes': i.get('total_likes'),
+            'total_comments': i.get('total_comments'),
             'engagement_on_reach': round(inter / reach, 4) if inter is not None and reach else None,
             'save_rate': round((i.get('saved') or 0) / reach, 4) if reach else None,
         })

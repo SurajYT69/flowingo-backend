@@ -14,6 +14,22 @@
       "destination": "/api/mcp"
     },
     {
+      "source": "/ai-privacy",
+      "destination": "/api/app"
+    },
+    {
+      "source": "/creator-opt-in/:path*",
+      "destination": "/api/app"
+    },
+    {
+      "source": "/.well-known/:path*",
+      "destination": "/api/app"
+    },
+    {
+      "source": "/oauth/:path*",
+      "destination": "/api/app"
+    },
+    {
       "source": "/creator-removal",
       "destination": "/api/app"
     },

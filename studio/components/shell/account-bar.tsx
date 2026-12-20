@@ -48,7 +48,7 @@ export function AccountBar({ children }: { children?: React.ReactNode }) {
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-surface-2">
                   <IgAvatar src={a.picture} name={a.username} />
                   <span className="min-w-0 flex-1"><span className="block truncate font-medium">@{a.username}</span><span className="block text-[11.5px] text-muted-foreground">{a.latest?.followers != null ? `${a.latest.followers.toLocaleString("en-IN")} followers` : a.status}</span></span>
-                  {!demo && account?.ig_user_id === a.ig_user_id && <Check className="size-4 text-red" />}
+                  {!demo && account?.ig_user_id === a.ig_user_id && <Check className="size-4 text-brand" />}
                 </button>
               ))}
               <Link href="/settings/" onClick={() => setOpen(false)} className="mt-1 flex items-center gap-2 rounded-lg border-t border-line px-2.5 py-2 text-[13px] text-ink-2 hover:bg-surface-2"><Plus className="size-4" />Connect another account</Link>

@@ -4,10 +4,11 @@ import { motion } from "motion/react";
 import { ExternalLink } from "lucide-react";
 import { AccountBar, SampleBadge } from "@/components/shell/account-bar";
 import { AreaChart, Bars, Heatmap } from "@/components/charts/viz";
-import { useAccount, useAudience, useDemo, useOverview, usePosts, type Post } from "@/lib/v2";
+import { useAccount, useAudience, useDemo, useOverview, usePosts, useWeeklyBrief, type Post } from "@/lib/v2";
 import { demoOverview, demoPosts } from "@/lib/demo";
 import { compact, lakh, pct } from "@/lib/format";
-import { img } from "@/lib/api";
+import { call, img } from "@/lib/api";
+import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +21,9 @@ export default function Analytics() {
   const ig = demo ? undefined : account?.ig_user_id;
   const [days, setDays] = useState<7 | 14 | 30>(30);
   const [sort, setSort] = useState<keyof Post>("date");
-  const ov = useOverview(ig, days), ps = usePosts(ig), au = useAudience(ig);
+  const ov = useOverview(ig, days), ps = usePosts(ig), au = useAudience(ig), brief = useWeeklyBrief(ig);
+  const stories = useQuery({ queryKey: ["stories", ig], queryFn: () => call<{ stories: { media_id: string; posted_at: string; reach: number | null; views: number | null; comments: number | null; shares: number | null; permalink?: string }[] }>(`/api/metrics/stories?ig=${encodeURIComponent(ig || "")}&days=30`), enabled: !!ig, retry: false });
+  const tags = useQuery({ queryKey: ["tags", ig], queryFn: () => call<{ tagged_media: { id: string; username?: string; caption?: string; permalink?: string; like_count?: number; comments_count?: number; timestamp?: string }[] }>(`/api/metrics/tags?ig=${encodeURIComponent(ig || "")}&limit=12`), enabled: !!ig, retry: false });
   const o = demo ? demoOverview(days) : ov.data;
   const p = demo ? demoPosts() : ps.data;
   const t = o?.insights.totals;
@@ -58,29 +61,74 @@ export default function Analytics() {
           <div key={l} className="bg-white p-5">
             <div className="text-[12px] text-muted-foreground">{l}</div>
             <div className="mt-1 font-display text-[26px] font-semibold tracking-[-0.03em] tnum">{v != null ? (v >= 1e5 ? lakh(v) : v.toLocaleString("en-IN")) : "–"}</div>
-            {c != null && <div className={cn("text-[12px] font-medium tnum", c >= 0 ? "text-emerald-700" : "text-red-ink")}>{c >= 0 ? "+" : ""}{(c * 100).toFixed(0)}% vs before</div>}
+            {c != null && <div className={cn("text-[12px] font-medium tnum", c >= 0 ? "text-emerald-700" : "text-rose-700")}>{c >= 0 ? "+" : ""}{(c * 100).toFixed(0)}% vs before</div>}
           </div>
         ))}
       </div>
 
-      <div className="mt-4 grid grid-cols-12 gap-4">
-        <Card title="Reach per day" className="col-span-12 xl:col-span-8"><AreaChart data={o?.insights.reach_daily || []} height={240} /></Card>
-        <Card title="Who saw your content" className="col-span-12 md:col-span-6 xl:col-span-4">
-          <div className="flex items-end gap-2"><span className="font-display text-[34px] font-semibold tracking-[-0.03em] tnum">{allV ? pct(nonF / allV, 0) : "–"}</span><span className="pb-1.5 text-[13px] text-muted-foreground">of views from non-followers</span></div>
-          <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-black/[.06]"><span className="bg-red" style={{ width: allV ? `${(nonF / allV) * 100}%` : 0 }} /></div>
-          <div className="mt-6 text-[12px] font-medium text-ink-2">Views by format</div>
-          <div className="mt-3"><Bars rows={(o?.insights.views_by_format || []).sort((a, b) => b.value - a.value).map((v, i) => ({ label: FORMAT[v.key] || v.key, value: v.value, hi: i === 0 }))} format={lakh} /></div>
-        </Card>
-        <Card title="New followers per day" className="col-span-12 md:col-span-6 xl:col-span-4"><AreaChart data={o?.insights.new_followers_daily || []} height={160} label="New followers" /></Card>
-        <Card title="Best time to post (IST)" className="col-span-12 md:col-span-6 xl:col-span-4">{p?.best_times.slots.length ? <Heatmap slots={p.best_times.slots} /> : <p className="text-[13px] text-muted-foreground">Needs about 10 posts.</p>}</Card>
-        <Card title="Audience" aside={aud?.note || (demo ? "Hidden in sample mode" : "")} className="col-span-12 md:col-span-6 xl:col-span-4">
-          {aud && (aud.audience.age.length || aud.audience.city.length) ? (
-            <div className="space-y-5">
-              <Bars rows={aud.audience.age.slice(0, 5).map((r, i) => ({ label: r.key, value: r.value, hi: i === 0 }))} />
-              <Bars rows={aud.audience.city.slice(0, 4).map((r, i) => ({ label: r.key.split(",")[0], value: r.value, hi: i === 0 }))} />
-            </div>
-          ) : <p className="text-[13px] text-muted-foreground">Meta shows age, gender and city once an account has 100 or more followers.</p>}
-        </Card>
+      {!demo && brief.data?.summary && (
+        <div className="mt-4 rounded-xl border border-brand/15 bg-brand-soft/60 px-5 py-3 text-[13px] text-ink">
+          <b className="font-medium text-brand-ink">Weekly brief (7d):</b> {brief.data.summary}
+        </div>
+      )}
+
+      <div className="mt-5 space-y-5">
+        <Card title="Reach per day"><AreaChart data={o?.insights.reach_daily || []} height={250} /></Card>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <Card title="Who saw your content">
+            <div className="flex items-end gap-2"><span className="font-display text-[34px] font-semibold tracking-[-0.03em] tnum">{allV ? pct(nonF / allV, 0) : "–"}</span><span className="pb-1.5 text-[13px] text-muted-foreground">of views from non-followers</span></div>
+            <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-black/[.06]"><span className="bg-brand" style={{ width: allV ? `${(nonF / allV) * 100}%` : 0 }} /></div>
+            <div className="mt-6 text-[12px] font-medium text-ink-2">Views by format</div>
+            <div className="mt-3"><Bars rows={(o?.insights.views_by_format || []).sort((a, b) => b.value - a.value).map((v, i) => ({ label: FORMAT[v.key] || v.key, value: v.value, hi: i === 0 }))} format={lakh} /></div>
+          </Card>
+
+          <Card title="New followers per day">
+            <AreaChart data={o?.insights.new_followers_daily || []} height={190} label="New followers" />
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <Card title="Best time to post (IST)">{p?.best_times.slots.length ? <Heatmap slots={p.best_times.slots} /> : <p className="text-[13px] text-muted-foreground">Needs about 10 posts.</p>}</Card>
+          <Card title="Audience" aside={aud?.note || (demo ? "Hidden in sample mode" : "")}>
+            {aud && (aud.audience.age.length || aud.audience.city.length) ? (
+              <div className="space-y-5">
+                <Bars rows={aud.audience.age.slice(0, 5).map((r, i) => ({ label: r.key, value: r.value, hi: i === 0 }))} />
+                <Bars rows={aud.audience.city.slice(0, 4).map((r, i) => ({ label: r.key.split(",")[0], value: r.value, hi: i === 0 }))} />
+              </div>
+            ) : <p className="text-[13px] text-muted-foreground">Meta shows age, gender and city once an account has 100 or more followers.</p>}
+          </Card>
+        </div>
+
+        {!demo && (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <Card title="Archived Stories (30d)" aside="Saved every 3 h before expiry">
+              {(stories.data?.stories || []).length ? (
+                <ul className="divide-y divide-line text-[12.5px] tnum">
+                  {stories.data!.stories.slice(0, 8).map((s) => (
+                    <li key={s.media_id} className="flex items-center justify-between gap-3 py-2">
+                      <span className="text-muted-foreground">{new Date(s.posted_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
+                      <span className="font-medium text-ink">{compact(s.reach)} reach · {compact(s.views)} views · {compact(s.shares)} shares</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-[13px] text-muted-foreground">No archived Stories yet. Live Stories are captured automatically every 3 hours.</p>}
+            </Card>
+
+            <Card title="Tagged media (UGC)" aside={`${tags.data?.tagged_media?.length || 0} recent`}>
+              {(tags.data?.tagged_media || []).length ? (
+                <ul className="divide-y divide-line text-[12.5px]">
+                  {tags.data!.tagged_media.slice(0, 6).map((m) => (
+                    <li key={m.id} className="flex items-center justify-between gap-3 py-2">
+                      <a href={m.permalink} target="_blank" rel="noreferrer" className="min-w-0 truncate font-medium text-brand-ink hover:underline">@{m.username || "creator"}: {m.caption || "Tagged post"}</a>
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tnum">{m.like_count ?? 0} likes</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-[13px] text-muted-foreground">Posts where other accounts tag you appear here automatically.</p>}
+            </Card>
+          </div>
+        )}
       </div>
 
       <section className="card-surface mt-4 overflow-hidden">

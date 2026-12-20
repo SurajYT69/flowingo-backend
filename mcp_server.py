@@ -182,13 +182,21 @@ def t_audit_history(handle):
 
 
 # ---------- workspace modules (planner, competitors): same code paths as the web API, acting as the workspace owner ----------
+_auth_ctx = None
+
+
+def current_auth():
+    return _auth_ctx or {'ws': int(engine.env().get('MCP_WORKSPACE') or 1), 'uid': 'mcp', 'role': 'owner', 'scope': 'read write', 'auth': 'static'}
+
+
 def ws_call(method, path, body=None):
-    """Run a module endpoint in-process as owner of MCP_WORKSPACE (default 1). Returns its JSON (or CSV text)."""
+    """Run a module endpoint in-process as the authenticated workspace/member (defaults to MCP_WORKSPACE owner)."""
     from flask import g, request
     import server
+    ctx = current_auth()
     with server.app.test_request_context(path, method=method, json=body):
-        g.ws, g.role = int(engine.env().get('MCP_WORKSPACE') or 1), 'owner'
-        g.user = {'id': 'mcp', 'email': '', 'name': 'Claude (MCP)', 'avatar': ''}
+        g.ws, g.role = int(ctx['ws']), ctx['role']
+        g.user = {'id': ctx.get('uid') or 'mcp', 'email': '', 'name': 'Claude (MCP)', 'avatar': ''}
         resp = server.app.make_response(server.app.view_functions[request.url_rule.endpoint](**request.view_args))
         data = resp.get_json(silent=True)
         return data if data is not None else {'text': resp.get_data(as_text=True)}
@@ -244,6 +252,182 @@ def t_plan_write(item_id=None, topic='', format='reel', about='', language='Engl
 
 def t_plan_match(ig=''):
     return ws_call('POST', '/api/planner/match' + qs(ig=ig))
+
+
+def t_auto_rules():
+    return ws_call('GET', '/api/automation/rules')
+
+
+def t_auto_rule_create(trigger, dm_text, ig='', name='', keywords=None, match='word', media_ids=None, buttons=None,
+                       public_replies=None, follow_gate=False, follow_gate_text='', opener=True, opener_text='',
+                       ask_contact=False, ask_text='', thanks_text='', consent_text='', enabled=False):
+    body = {'ig': ig, 'name': name, 'trigger': trigger, 'dm_text': dm_text, 'match': match, 'follow_gate': bool(follow_gate),
+            'opener': bool(opener), 'ask_contact': bool(ask_contact), 'enabled': bool(enabled)}
+    for k, v in (('keywords', keywords), ('media_ids', media_ids), ('buttons', buttons), ('public_replies', public_replies),
+                 ('follow_gate_text', follow_gate_text), ('opener_text', opener_text), ('ask_text', ask_text),
+                 ('thanks_text', thanks_text), ('consent_text', consent_text)):
+        if v not in (None, ''):
+            body[k] = v
+    return ws_call('POST', '/api/automation/rules', body)
+
+
+def t_auto_rule_update(rule_id, fields):
+    return ws_call('PUT', f'/api/automation/rules/{int(rule_id)}', fields if isinstance(fields, dict) else json.loads(fields))
+
+
+def t_auto_rule_delete(rule_id):
+    return ws_call('DELETE', f'/api/automation/rules/{int(rule_id)}')
+
+
+def t_auto_rule_test(rule_id, text='', username='test_user'):
+    return ws_call('POST', f'/api/automation/rules/{int(rule_id)}/test', {'text': text, 'username': username})
+
+
+def t_auto_templates():
+    return ws_call('GET', '/api/automation/templates')
+
+
+def t_auto_template_use(template_key, vars, ig='', name='', keywords=None, media_ids=None, follow_gate=None, enabled=False):
+    body = {'ig': ig, 'vars': vars if isinstance(vars, dict) else json.loads(vars), 'enabled': bool(enabled)}
+    for k, v in (('name', name), ('keywords', keywords), ('media_ids', media_ids), ('follow_gate', follow_gate)):
+        if v not in (None, ''):
+            body[k] = v
+    return ws_call('POST', f'/api/automation/templates/{template_key}', body)
+
+
+def t_auto_log(limit=50):
+    return ws_call('GET', '/api/automation/log' + qs(limit=min(max(int(limit or 50), 1), 500)))
+
+
+def t_auto_leads():
+    return ws_call('GET', '/api/automation/leads')
+
+
+def t_auto_rules_stats():
+    return ws_call('GET', '/api/automation/rules/stats')
+
+
+def t_metrics_brief(ig=''):
+    return ws_call('GET', '/api/metrics/brief' + qs(ig=ig))
+
+
+def t_inf_invoice_calc(gross_inr, tds_pct=1.0, gst_registered=False, gst_pct=18.0):
+    return ws_call('POST', '/api/influencers/invoice/calc',
+                   {'gross_inr': gross_inr, 'tds_pct': tds_pct, 'gst_registered': bool(gst_registered), 'gst_pct': gst_pct})
+
+
+def t_auto_health():
+    return ws_call('GET', '/api/automation/health')
+
+
+def t_auto_rewind(rule_id, dry_run=True, max_send=50):
+    return ws_call('POST', f'/api/automation/rules/{int(rule_id)}/rewind', {'dry_run': bool(dry_run), 'max_send': int(max_send or 50)})
+
+
+def t_auto_collab_triage(text='', messages=None, min_budget=0):
+    body = {'min_budget': min_budget}
+    if messages is not None:
+        body['messages'] = messages
+    else:
+        body['text'] = text
+    return ws_call('POST', '/api/automation/collabs/triage', body)
+
+
+def t_auto_profile_menu(ig=''):
+    return ws_call('GET', '/api/automation/profile-menu' + qs(ig=ig))
+
+
+def t_mod_check(text='', comments=None, strictness='usual'):
+    body = {'strictness': strictness}
+    if comments is not None:
+        body['comments'] = comments
+    else:
+        body['text'] = text
+    return ws_call('POST', '/api/moderation/check', body)
+
+
+def t_mod_hide(comment_id, ig=''):
+    return ws_call('POST', f'/api/moderation/hide/{comment_id}', {'ig': ig})
+
+
+def t_mod_unhide(comment_id, ig=''):
+    return ws_call('POST', f'/api/moderation/unhide/{comment_id}', {'ig': ig})
+
+
+def t_inf_benchmarks():
+    return ws_call('GET', '/api/influencers/benchmarks/india')
+
+
+def t_inf_compliance(caption='', captions=None):
+    return ws_call('POST', '/api/influencers/compliance/check', {'captions': captions} if captions is not None else {'caption': caption})
+
+
+def t_inf_quote_verify(quoted_fee_inr, expected_views, flowingo_mid_inr=None):
+    return ws_call('POST', '/api/influencers/quote/verify',
+                   {'quoted_fee_inr': quoted_fee_inr, 'expected_views': expected_views, 'flowingo_mid_inr': flowingo_mid_inr})
+
+
+def t_plan_festivals(month=''):
+    return ws_call('GET', '/api/planner/festivals' + qs(month=month))
+
+
+def t_metrics_stories(ig='', days=30):
+    return ws_call('GET', '/api/metrics/stories' + qs(ig=ig, days=days))
+
+
+def t_metrics_tags(ig='', limit=25):
+    return ws_call('GET', '/api/metrics/tags' + qs(ig=ig, limit=limit))
+
+
+def t_metrics_accounts():
+    return ws_call('GET', '/api/metrics/accounts')
+
+
+def t_metrics_overview(ig='', days=30):
+    return ws_call('GET', '/api/metrics/overview' + qs(ig=ig, days=days))
+
+
+def t_metrics_posts(ig='', sort=''):
+    return ws_call('GET', '/api/metrics/posts' + qs(ig=ig, sort=sort))
+
+
+def t_metrics_best_times(ig=''):
+    return ws_call('GET', '/api/metrics/best-times' + qs(ig=ig))
+
+
+def t_metrics_audience(ig=''):
+    return ws_call('GET', '/api/metrics/audience' + qs(ig=ig))
+
+
+def t_metrics_growth(ig='', days=90):
+    return ws_call('GET', '/api/metrics/growth' + qs(ig=ig, days=days))
+
+
+def t_metrics_report(ig='', month=''):
+    return ws_call('GET', '/api/metrics/report' + qs(ig=ig, month=month))
+
+
+def t_optin_invite(expected_handle='', campaign_id=None, days=14, consent_text=''):
+    body = {'days': days}
+    if expected_handle:
+        body['expected_handle'] = expected_handle
+    if campaign_id:
+        body['campaign_id'] = int(campaign_id)
+    if consent_text:
+        body['consent_text'] = consent_text
+    return ws_call('POST', '/api/influencers/opt-in/invites', body)
+
+
+def t_optin_list():
+    return ws_call('GET', '/api/influencers/opt-in')
+
+
+def t_optin_get(optin_id):
+    return ws_call('GET', f'/api/influencers/opt-in/{int(optin_id)}')
+
+
+def t_optin_revoke(optin_id):
+    return ws_call('POST', f'/api/influencers/opt-in/{int(optin_id)}/revoke')
 
 
 def t_comp_list():
@@ -507,6 +691,80 @@ TOOLS = {
     'influencer_campaign_report': (t_inf_report, 'Campaign results: per deliverable views, engagements, CPV, CPE, EMV, missed; totals incl. CPM and budget left; chart rows. '
                                    'match=true first finds new creator posts that tag the brand (1 API call per creator, cached).',
                                    S({'campaign_id': {'type': 'integer'}, 'match': {'type': 'boolean', 'default': False}}, ['campaign_id'])),
+    # ----- DM Automation (workspace-scoped; new rules default to paused) -----
+    'automation_rules': (t_auto_rules, 'List all DM automation rules for the workspace (enabled or paused).', S({})),
+    'automation_rule_create': (t_auto_rule_create, 'Create a DM automation rule. Starts PAUSED (enabled=false) by default so the user can review before activating. '
+                               'Bot texts must be plain English, no emojis; button titles max 20 chars.',
+                               S({'trigger': STR('comment, dm or story_reply'), 'dm_text': STR('Reward DM text'), 'ig': STR('Connected account id or username, optional'),
+                                  'name': STR('Rule name'), 'keywords': {'type': 'array', 'items': {'type': 'string'}}, 'match': STR('word or partial'),
+                                  'media_ids': {'type': 'array', 'items': {'type': 'string'}}, 'buttons': {'type': 'array', 'items': {'type': 'object'}},
+                                  'public_replies': {'type': 'array', 'items': {'type': 'string'}}, 'follow_gate': {'type': 'boolean', 'default': False},
+                                  'follow_gate_text': STR(''), 'opener': {'type': 'boolean', 'default': True}, 'opener_text': STR(''),
+                                  'ask_contact': {'type': 'boolean', 'default': False}, 'ask_text': STR(''), 'thanks_text': STR(''),
+                                  'consent_text': STR(''), 'enabled': {'type': 'boolean', 'default': False}}, ['trigger', 'dm_text'])),
+    'automation_rule_update': (t_auto_rule_update, 'Update or pause/resume a DM automation rule. Pass enabled=false to pause, enabled=true to activate.',
+                               S({'rule_id': {'type': 'integer'}, 'fields': {'type': 'object'}}, ['rule_id', 'fields'])),
+    'automation_rule_delete': (t_auto_rule_delete, 'Delete a DM automation rule.', S({'rule_id': {'type': 'integer'}}, ['rule_id'])),
+    'automation_rule_test': (t_auto_rule_test, 'Dry-run a DM automation rule on sample comment/DM text. Sends nothing.',
+                             S({'rule_id': {'type': 'integer'}, 'text': STR('Sample text'), 'username': STR('test_user')}, ['rule_id'])),
+    'automation_templates': (t_auto_templates, 'List built-in DM automation templates (comment_link, price_list, freebie_email, discount_code, giveaway, dm_info, collab_inquiry, story_reply).', S({})),
+    'automation_template_use': (t_auto_template_use, 'Create a DM automation rule from a template. Starts PAUSED (enabled=false) by default.',
+                                S({'template_key': STR('Template key'), 'vars': {'type': 'object', 'description': 'Template variables'}, 'ig': STR(''),
+                                   'name': STR(''), 'keywords': {'type': 'array', 'items': {'type': 'string'}},
+                                   'media_ids': {'type': 'array', 'items': {'type': 'string'}}, 'follow_gate': {'type': 'boolean'},
+                                   'enabled': {'type': 'boolean', 'default': False}}, ['template_key', 'vars'])),
+    'automation_log': (t_auto_log, 'Recent DM automation send log (sent, queued, failed with plain-language Meta error reasons).',
+                       S({'limit': {'type': 'integer', 'default': 50}})),
+    'automation_leads': (t_auto_leads, 'Leads captured via DM automation (email/phone with consent text).', S({})),
+    'automation_rules_stats': (t_auto_rules_stats, 'Per-rule DM automation results: sent, queued, failed, private replies, DMs, public replies, and leads captured.', S({})),
+    'metrics_brief': (t_metrics_brief, 'Weekly plain-English brief comparing last 7 days vs prior 7 days (reach, views, interactions, profile visits, top post, archived Stories).',
+                      S({'ig': STR('Connected account id or username, optional')})),
+    'influencer_invoice_calc': (t_inf_invoice_calc, 'Non-escrow Indian creator payout calculator: base fee, TDS u/s 194C (1% individual / 2% company), optional 18% GST, net payable INR.',
+                                S({'gross_inr': {'type': 'number'}, 'tds_pct': {'type': 'number', 'default': 1.0}, 'gst_registered': {'type': 'boolean', 'default': False}, 'gst_pct': {'type': 'number', 'default': 18.0}}, ['gross_inr'])),
+    'automation_health': (t_auto_health, 'DM automation account health: 0-100 health score, next_slot_in_seconds, sent last hour vs hourly cap, pause state, queued/24h counts, active rules, and 7-day Meta error breakdown with fixes.', S({})),
+    'automation_rule_rewind': (t_auto_rewind, '7-day comment rewind for a comment rule. Defaults to dry_run=true (returns preview counts without sending). Pass dry_run=false only after user confirms.',
+                               S({'rule_id': {'type': 'integer'}, 'dry_run': {'type': 'boolean', 'default': True}, 'max_send': {'type': 'integer', 'default': 50}}, ['rule_id'])),
+    'automation_collab_triage': (t_auto_collab_triage, 'Classify brand collaboration DM text(s) into most_relevant, less_relevant, or waiting with missing budget/deliverable/timeline questions.',
+                                 S({'text': STR('Single DM text'), 'messages': {'type': 'array', 'items': {'type': 'object'}}, 'min_budget': {'type': 'number', 'default': 0}})),
+    'automation_profile_menu': (t_auto_profile_menu, 'Read native Instagram Ice Breakers and Persistent Menu for a connected account.',
+                                S({'ig': STR('Connected account id or username, optional')})),
+    'moderation_check': (t_mod_check, 'AI Comment Shield dry-run: check Hindi/Hinglish/English comment(s) for abuse, scam, gambling, crypto, or spam links.',
+                         S({'text': STR('Single comment text'), 'comments': {'type': 'array', 'items': {'type': 'object'}}, 'strictness': STR('less, usual or more')})),
+    'moderation_hide': (t_mod_hide, 'Hide a comment on Instagram via official Graph API.', S({'comment_id': STR('Instagram comment id'), 'ig': STR('')}, ['comment_id'])),
+    'moderation_unhide': (t_mod_unhide, 'Unhide a previously hidden comment on Instagram.', S({'comment_id': STR('Instagram comment id'), 'ig': STR('')}, ['comment_id'])),
+    'influencer_benchmarks_india': (t_inf_benchmarks, 'Published India CPV bands (TickTime scale), real IG engagement rate bands (Modash), and authenticity rubric.', S({})),
+    'influencer_compliance_check': (t_inf_compliance, 'ASCI #ad/#sponsored disclosure compliance check on one or many post captions (distinguishes explicit denials from missing disclosures).',
+                                    S({'caption': STR('Single caption'), 'captions': {'type': 'array', 'items': {'type': 'string'}}})),
+    'influencer_quote_verify': (t_inf_quote_verify, 'Benchmark an agency or creator INR quote against expected views (India CPV band) and optional Flowingo estimate.',
+                                S({'quoted_fee_inr': {'type': 'number'}, 'expected_views': {'type': 'number'}, 'flowingo_mid_inr': {'type': 'number'}}, ['quoted_fee_inr', 'expected_views'])),
+    'plan_festivals': (t_plan_festivals, 'Curated 2026-2027 Indian festivals, sales, and creator occasions with content angles (filter by month YYYY-MM).',
+                       S({'month': STR('YYYY-MM, optional')})),
+    'metrics_stories': (t_metrics_stories, 'Archived Instagram Story insights (saved every 3 h before 24 h expiry, incl. navigation/profile_visits/follows when available).',
+                        S({'ig': STR('Connected account id or username, optional'), 'days': {'type': 'integer', 'default': 30}})),
+    'metrics_tags': (t_metrics_tags, 'Media where other accounts tagged the connected Instagram account (UGC / campaign capture).',
+                     S({'ig': STR('Connected account id or username, optional'), 'limit': {'type': 'integer', 'default': 25}})),
+    # ----- Own Account Metrics (workspace-scoped, first-party connected account data) -----
+    'metrics_accounts': (t_metrics_accounts, 'List connected Instagram accounts in the workspace with latest daily snapshot.', S({})),
+    'metrics_overview': (t_metrics_overview, 'Own connected account overview: profile, insights totals over 7/14/30/90 days, period change, and daily history.',
+                         S({'ig': STR('Connected account id or username, optional'), 'days': {'type': 'integer', 'default': 30}})),
+    'metrics_posts': (t_metrics_posts, 'Recent posts of a connected account with insights (views, reach, likes, comments, shares, saves, ER on reach) and best times.',
+                      S({'ig': STR('Connected account id or username, optional'), 'sort': STR('views, reach, likes, comments, shares, saves, interactions or engagement_on_reach')})),
+    'metrics_best_times': (t_metrics_best_times, 'Best IST posting times for a connected account based on its recent posts.',
+                           S({'ig': STR('Connected account id or username, optional')})),
+    'metrics_audience': (t_metrics_audience, 'Audience demographics for a connected account (requires 100+ followers) and snapshot history dates.',
+                         S({'ig': STR('Connected account id or username, optional')})),
+    'metrics_growth': (t_metrics_growth, 'Daily follower growth history for a connected account (7-730 days), best/worst day, and net change.',
+                       S({'ig': STR('Connected account id or username, optional'), 'days': {'type': 'integer', 'default': 90}})),
+    'metrics_report': (t_metrics_report, 'Monthly metrics report for a connected account (month YYYY-MM) compared with the previous month.',
+                       S({'ig': STR('Connected account id or username, optional'), 'month': STR('YYYY-MM, optional')})),
+    # ----- Creator Opt-In (verified audience demographics & media kit) -----
+    'optin_invite_create': (t_optin_invite, 'Create a shareable creator opt-in connect link so a creator can share a verified read-only media kit (audience demographics, Reel/Story reach).',
+                            S({'expected_handle': STR('Optional @handle hint'), 'campaign_id': {'type': 'integer'}, 'days': {'type': 'integer', 'default': 14}, 'consent_text': STR('Optional custom DPDP consent text')})),
+    'optin_list': (t_optin_list, 'List creator opt-in invites and connected creators for this workspace (tokens never returned).', S({})),
+    'optin_get': (t_optin_get, 'Read a connected creator\'s verified media kit: profile, audience demographics, recent post/Reel reach, and active Story insights.',
+                  S({'optin_id': {'type': 'integer'}}, ['optin_id'])),
+    'optin_revoke': (t_optin_revoke, 'Revoke a creator opt-in connection and delete their stored token and media kit.',
+                     S({'optin_id': {'type': 'integer'}}, ['optin_id'])),
     'api_usage': (engine.api_usage, "How much of Meta's API limit is used (Business Discovery hourly, client insights daily), whether calls are paused "
                   "and until when, and how many accounts are cached. Check it before big jobs (many audits/compares); cached accounts cost no calls.", S({})),
     'youtube': (t_youtube, "A creator's linked YouTube channel stats; pass channel to link one. Needs YOUTUBE_API_KEY.", S({'username': STR('Instagram handle'), 'channel': STR('YouTube @handle or channel id, optional')}, ['username'])),
@@ -522,7 +780,9 @@ For an audit or "full insights" request:
 5. Content calendar. For a CONNECTED account (Flowingo workspace) use the planner tools: plan_list / plan_summary to see what exists, research festivals and trends, write the plan, and after the user approves save it with plan_add (status draft, or approved if they said so); plan_write drafts captions. For any other client handle: run winning_formula (also inside audit_account), research festivals/trends/sales for the dates, then write the plan (date, format, topic, hook, caption, max 5 hashtags, CTA) as a Claude Doc table; after the user approves, save it with save_content_plan. Later, content_plan shows what was posted vs missed and how planned posts performed.
 6. Competitors of a connected account: competitors_benchmark, competitor_detail, competitor_collabs and competitor_alerts read saved data (refreshed every 12 h), so they cost no API calls; competitors_add costs 1 call per new handle.
 7. Influencer marketing: use the influencer_* tools (workspace-scoped: search only covers creators this workspace looked up; influencer_lookup spends the monthly quota). The older search_creators/get_creator/add_creators tools are the legacy global set.
-8. Say what the data can't show (stories, highlights, category, contact buttons; carousels have no views) instead of guessing. Level 1 = public data; level 2 = private insights after the client grants access (how_to_connect)."""
+8. DM automation (automation_*): rules created via MCP default to paused (enabled=false) so the user can review before activating; bot texts must be plain English with no emojis and button titles max 20 chars. Check automation_health for send limits and 7-day Meta error codes.
+9. Own account metrics (metrics_*): first-party data for connected workspace accounts (overview, posts, best times, audience, growth, monthly report).
+10. Say what the data can't show (stories, highlights, category, contact buttons; carousels have no views) instead of guessing. Level 1 = public data; level 2 = private insights after the client grants access (how_to_connect)."""
 
 PROMPTS = {'client_audit': ('Full Instagram audit report for a client, with live research and charts in a Claude Doc.',
                             [{'name': 'handle', 'description': 'Instagram handle', 'required': True},
@@ -544,13 +804,84 @@ def prompt_text(handle, competitors='', month='', name='client_audit'):
             'live research with links, and a 30-day action plan. Hinglish-friendly, client-ready.')
 
 
-def handle(msg):
+DESTRUCTIVE_TOOLS = {
+    'automation_rule_delete', 'plan_delete', 'competitors_remove', 'influencer_list_remove',
+    'clear_content_plan', 'remove_client', 'optin_revoke',
+}
+WRITE_TOOLS = DESTRUCTIVE_TOOLS | {
+    'automation_rule_create', 'automation_rule_update', 'automation_template_use',
+    'plan_add', 'plan_update', 'plan_set_status', 'plan_comment', 'plan_ideas', 'plan_write', 'plan_match',
+    'competitors_add', 'influencer_lookup', 'influencer_brief', 'influencer_list_add', 'influencer_pipeline',
+    'influencer_campaign_create', 'influencer_deliverables_add', 'influencer_deliverable_update',
+    'add_creators', 'add_client', 'plan_profile_change', 'save_content_plan', 'optin_invite_create',
+    'automation_rule_rewind', 'moderation_hide', 'moderation_unhide',
+}
+IDEMPOTENT_WRITES = {
+    'automation_rule_update', 'plan_update', 'plan_set_status', 'plan_match',
+    'influencer_deliverable_update', 'plan_profile_change', 'optin_revoke',
+}
+OPEN_WORLD_TOOLS = {
+    'audit_account', 'compare_accounts', 'winning_formula', 'add_creators', 'competitors_add',
+    'influencer_lookup', 'influencer_brief', 'influencer_campaign_report', 'plan_ideas', 'plan_write',
+    'youtube', 'metrics_overview', 'metrics_posts', 'metrics_best_times', 'metrics_audience',
+}
+
+
+def tool_annotations(name):
+    ro = name not in WRITE_TOOLS
+    return {
+        'readOnlyHint': ro,
+        'destructiveHint': name in DESTRUCTIVE_TOOLS,
+        'idempotentHint': ro or name in IDEMPOTENT_WRITES,
+        'openWorldHint': name in OPEN_WORLD_TOOLS,
+    }
+
+
+def can_call(name, role='owner', scope='read write'):
+    scopes = set(str(scope or '').split())
+    if name in WRITE_TOOLS:
+        if 'write' not in scopes:
+            return False, 'This OAuth token is read-only. Reconnect with write scope.'
+        if name in DESTRUCTIVE_TOOLS and role not in ('owner', 'admin'):
+            return False, f'Only owner or admin can call {name} (your role: {role}).'
+        if role not in ('owner', 'admin', 'member'):
+            return False, f'Viewers cannot call {name}.'
+    return True, None
+
+
+_quota_cache = {}
+
+
+def _quota_meta(ws):
+    import time
+    hit = _quota_cache.get(ws)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    meta = {'workspace_id': ws}
+    try:
+        u = ws_call('GET', '/api/influencers/usage')
+        if isinstance(u, dict) and 'left' in u:
+            meta['influencer_lookups'] = {'used': u.get('used'), 'limit': u.get('limit'), 'left': u.get('left')}
+    except Exception:
+        pass
+    try:
+        au = engine.api_usage()
+        if isinstance(au, dict):
+            meta['meta_api_paused'] = bool(au.get('paused'))
+    except Exception:
+        pass
+    _quota_cache[ws] = (time.time() + 30, meta)
+    return meta
+
+
+def handle(msg, auth_ctx=None):
+    global _auth_ctx
     method, mid = msg.get('method'), msg.get('id')
     if mid is None:  # notification
         return None
     if method == 'initialize':
         return {'protocolVersion': msg.get('params', {}).get('protocolVersion', '2025-06-18'),
-                'capabilities': {'tools': {}, 'prompts': {}}, 'serverInfo': {'name': 'flowingo', 'version': '0.4.0'}, 'instructions': INSTRUCTIONS}
+                'capabilities': {'tools': {}, 'prompts': {}}, 'serverInfo': {'name': 'flowingo', 'version': '0.5.0'}, 'instructions': INSTRUCTIONS}
     if method == 'prompts/list':
         return {'prompts': [{'name': n, 'description': d, 'arguments': a} for n, (d, a) in PROMPTS.items()]}
     if method == 'prompts/get':
@@ -561,23 +892,33 @@ def handle(msg):
     if method == 'ping':
         return {}
     if method == 'tools/list':
-        return {'tools': [{'name': n, 'description': d, 'inputSchema': s} for n, (_, d, s) in TOOLS.items()]}
+        return {'tools': [{'name': n, 'description': d, 'inputSchema': s, 'annotations': tool_annotations(n)} for n, (_, d, s) in TOOLS.items()]}
     if method == 'tools/call':
         name, args = msg['params']['name'], msg['params'].get('arguments') or {}
         if name not in TOOLS:
             raise KeyError(f'Unknown tool {name}')
+        prev = _auth_ctx
+        _auth_ctx = auth_ctx
         try:
+            ctx = current_auth()
+            ok, reason = can_call(name, role=ctx.get('role', 'owner'), scope=ctx.get('scope', 'read write'))
+            if not ok:
+                return {'content': [{'type': 'text', 'text': reason}], 'isError': True}
             out = TOOLS[name][0](**args)
-            return {'content': [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, default=str)}], 'isError': isinstance(out, dict) and 'error' in out}
+            res = {'content': [{'type': 'text', 'text': json.dumps(out, ensure_ascii=False, default=str)}], 'isError': isinstance(out, dict) and 'error' in out}
+            res['_meta'] = {'quota': {**_quota_meta(ctx['ws']), 'role': ctx.get('role', 'owner'), 'scope': ctx.get('scope', 'read write')}}
+            return res
         except Exception as e:
             return {'content': [{'type': 'text', 'text': f'{type(e).__name__}: {e}'}], 'isError': True}
+        finally:
+            _auth_ctx = prev
     raise KeyError(f'Method not found: {method}')
 
 
-def rpc(msg):
+def rpc(msg, auth_ctx=None):
     """One JSON-RPC message in, reply dict out (None for notifications). Shared by stdio and HTTP (api/mcp.py)."""
     try:
-        res = handle(msg)
+        res = handle(msg, auth_ctx=auth_ctx)
         return None if res is None else {'jsonrpc': '2.0', 'id': msg['id'], 'result': res}
     except Exception as e:
         print(traceback.format_exc(), file=sys.stderr)

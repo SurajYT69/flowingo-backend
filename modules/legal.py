@@ -6,7 +6,7 @@ from flask import Blueprint, request
 from .common import env, row
 
 bp = Blueprint('legal', __name__)
-UPDATED = '16 December 2026'
+UPDATED = '20 December 2026'
 
 CSS = """body{margin:0;background:#FAFAFA;color:#14121F;font:15px/1.65 ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif}
 main{max-width:720px;margin:0 auto;padding:56px 24px 80px}h1{font-size:28px;letter-spacing:-.02em;margin:0 0 4px}
@@ -15,7 +15,7 @@ nav{display:flex;gap:16px;font-size:13px;margin-bottom:40px}code{background:#F4F
 
 
 def page(title, body):
-    nav = '<nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/data-deletion">Data deletion</a><a href="/creator-removal">Creator removal</a></nav>'
+    nav = '<nav><a href="/privacy">Privacy</a><a href="/ai-privacy">AI Notice</a><a href="/terms">Terms</a><a href="/data-deletion">Data deletion</a><a href="/creator-removal">Creator removal</a></nav>'
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{title} · Flowingo</title><style>{CSS}</style></head><body><main>{nav}<h1>{title}</h1>'
             f'<p class="muted">Last updated {UPDATED}</p>{body}</main></body></html>'), 200, {'Content-Type': 'text/html; charset=utf-8'}
@@ -24,6 +24,29 @@ def page(title, body):
 def contact():
     e = html.escape(env('CONTACT_EMAIL', 'flowingo.in@gmail.com'))
     return f'<a href="mailto:{e}">{e}</a>'
+
+
+@bp.get('/ai-privacy')
+@bp.get('/ai-privacy/')
+def ai_privacy():
+    return page('AI & LLM processor notice', f"""
+<p>This supplemental notice explains how Flowingo uses AI models and third-party LLM processors, in plain language, in line with India's DPDP Act, 2023 and Meta's Platform Terms.</p>
+<h2>LLM processor</h2>
+<ul>
+<li><b>Provider:</b> Google Gemini (<code>gemini-flash-lite-latest</code> / fallback <code>gemini-3.5-flash-lite</code>) for niche tagging, content ideas, caption drafts, outreach briefs, and compliance/collab triage.</li>
+<li><b>What we never send:</b> lead emails, phone numbers, OAuth access tokens, or private passwords.</li>
+<li><b>Retention:</b> Flowingo stores only generated outputs inside your workspace (deleted within 30 days of workspace deletion). API calls use paid/standard non-training API endpoints where applicable.</li>
+</ul>
+<h2>Human control & disclosure</h2>
+<ul>
+<li>AI drafts in Planner, Influencer Briefs, and Collab Triage are <b>suggestions only</b>. Flowingo never publishes posts or sends cold outreach autonomously.</li>
+<li>DM automations send only replies configured by the workspace owner, inside Meta's official messaging rules and 24-hour window. People can reply <code>stop</code> or <code>delete</code> anytime to remove their lead record.</li>
+<li>Workspace owners can review, pause, edit, or delete every automation rule anytime, and can revoke connected MCP AI assistants via OAuth token management.</li>
+</ul>
+<h2>External AI assistants (MCP)</h2>
+<p>When a workspace owner explicitly connects Claude or another assistant via OAuth 2.1 or Bearer token, that assistant receives only the data returned by the tools the user invoked, scoped to the user's workspace role and <code>read</code>/<code>write</code> permission.</p>
+<h2>Contact & deletion</h2>
+<p>Questions or removal requests: {contact()} · <a href="/data-deletion">Data deletion</a> · <a href="/creator-removal">Creator removal</a>.</p>""")
 
 
 @bp.get('/privacy')

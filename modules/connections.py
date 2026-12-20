@@ -81,8 +81,11 @@ def token_expiry(token):
     return datetime.fromtimestamp(exp, timezone.utc) if exp else None
 
 
+WEBHOOK_FIELDS = ['comments', 'messages', 'messaging_postbacks', 'messaging_seen', 'story_insights', 'mentions', 'live_comments']
+
+
 def subscribe(ig_id, token):
-    res, err = http(graph_url(f'{ig_id}/subscribed_apps'), {'subscribed_fields': ['comments', 'messages', 'messaging_postbacks']}, token)
+    res, err = http(graph_url(f'{ig_id}/subscribed_apps'), {'subscribed_fields': WEBHOOK_FIELDS}, token)
     return bool(res.get('success')), err
 
 
@@ -91,6 +94,12 @@ def callback():
     st = unsign(request.args.get('state', ''))
     if not st:
         return _back(error='This connect link expired. Try again.')
+    if st.get('mode') == 'optin':
+        from . import optin
+        if request.args.get('error'):
+            return redirect(f"/creator-opt-in/{urllib.parse.quote(st.get('code', ''))}?" +
+                            urllib.parse.urlencode({'error': request.args.get('error_description') or 'Connect was cancelled.'}))
+        return optin.complete_callback(st, request.args.get('code', ''))
     if request.args.get('error'):
         return _back(error=request.args.get('error_description') or 'Connect was cancelled.')
     tok, err = http(graph_url('oauth/access_token', client_id=app_id(), client_secret=secret(),

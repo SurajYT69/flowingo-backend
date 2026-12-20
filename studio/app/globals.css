@@ -2,8 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* Flowingo design tokens: Graphite. Apple-style minimal. Source of truth for the app.
-   Violet #6B4EFF lives only inside the logo files; it is never used by the UI. */
+/* Flowingo design tokens: Cobalt & Slate. Minimal, high-contrast, equal edges.
+   Primary brand color: #1B36D1. Violet #6B4EFF stays only inside untouched logo files. */
 
 @custom-variant dark (&:is(.dark *));
 
@@ -14,9 +14,12 @@
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --font-heading: var(--font-display-face), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-display-face), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --color-red: var(--red);
-  --color-red-ink: var(--red-ink);
-  --color-red-soft: var(--red-soft);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-red: var(--brand);
+  --color-red-ink: var(--brand-ink);
+  --color-red-soft: var(--brand-soft);
 
   --color-ring: var(--ring);
   --color-input: var(--input);
@@ -65,45 +68,48 @@
 }
 
 :root {
-  --ink: #14121F;          /* the logo's own ink */
-  --ink-2: #3F3F46;
-  --muted-ink: #6E6E73;    /* labels, axes: 4.9:1 on white */
-  --faint: #A1A1AA;        /* non-text only */
+  --ink: #0F1426;          /* deep cool-slate ink */
+  --ink-2: #363E54;
+  --muted-ink: #5A627A;    /* labels, axes: >5.5:1 on white */
+  --faint: #9299AD;        /* non-text only */
   --surface: #FFFFFF;
-  --surface-2: #F4F4F5;
-  --line: rgb(0 0 0 / .07);
-  --line-strong: rgb(0 0 0 / .12);
-  --good: #1F7A4D;
-  --warn: #9A5B0A;
-  --bad: #B42318;
-  --red: #DB1A2B;          /* Flowingo Red: primary action, active nav, main chart line, live alerts */
-  --red-ink: #A3121F;      /* red text on light grounds */
-  --red-soft: #FDECEE;
+  --surface-2: #F1F3F8;
+  --line: rgb(15 20 38 / .08);
+  --line-strong: rgb(15 20 38 / .14);
+  --good: #15803D;
+  --warn: #B45309;
+  --bad: #DC2626;
+  --brand: #1B36D1;        /* Flowingo Primary: cobalt blue */
+  --brand-ink: #122596;    /* high-contrast cobalt text on light grounds (>8:1) */
+  --brand-soft: #EEF1FD;   /* soft ice-cobalt tint */
+  --red: var(--brand);     /* legacy alias kept until all classes migrate */
+  --red-ink: var(--brand-ink);
+  --red-soft: var(--brand-soft);
 
   /* shadcn mapping */
-  --background: #FAFAFA;
+  --background: #F7F8FC;
   --foreground: var(--ink);
   --card: #FFFFFF;
   --card-foreground: var(--ink);
   --popover: #FFFFFF;
   --popover-foreground: var(--ink);
-  --primary: var(--red);
+  --primary: var(--brand);
   --primary-foreground: #FFFFFF;
   --secondary: var(--surface-2);
   --secondary-foreground: var(--ink);
   --muted: var(--surface-2);
   --muted-foreground: var(--muted-ink);
-  --accent: var(--surface-2);
-  --accent-foreground: var(--ink);
+  --accent: var(--brand-soft);
+  --accent-foreground: var(--brand-ink);
   --destructive: var(--bad);
   --border: var(--line);
   --input: var(--line-strong);
-  --ring: rgb(219 26 43 / .45);
+  --ring: rgb(27 54 209 / .40);
   --radius: 12px;
 
   /* subtle gradients */
-  --grad-card: linear-gradient(180deg, #FFFFFF 0%, #FCFCFC 100%);
-  --grad-glow: radial-gradient(55% 120% at 15% 0%, rgb(219 26 43 / .07) 0%, transparent 70%), radial-gradient(40% 100% at 90% 0%, rgb(20 18 31 / .035) 0%, transparent 70%);
+  --grad-card: linear-gradient(180deg, #FFFFFF 0%, #FDFDFF 100%);
+  --grad-glow: radial-gradient(55% 120% at 15% 0%, rgb(27 54 209 / .06) 0%, transparent 70%), radial-gradient(40% 100% at 90% 0%, rgb(15 20 38 / .03) 0%, transparent 70%);
 }
 
 @layer base {
@@ -113,7 +119,7 @@
   h1, h2, h3 { text-wrap: balance; letter-spacing: -0.02em; }
   h1 { font-family: var(--font-display); letter-spacing: -0.035em; }
   p { text-wrap: pretty; }
-  ::selection { background: rgb(219 26 43 / .16); }
+  ::selection { background: rgb(27 54 209 / .16); }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 }
 

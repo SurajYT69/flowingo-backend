@@ -827,6 +827,150 @@ def campaigns_tick(per_tick=20):
     return out
 
 
+CPV_BANDS = (
+    (0.10, 'exceptional', 'Below Rs 0.10 per view — exceptional value for India.'),
+    (0.25, 'excellent', 'Rs 0.10-0.25 per view — strong India campaign benchmark.'),
+    (0.50, 'fair', 'Rs 0.25-0.50 per view — fair market rate.'),
+    (1.00, 'premium', 'Rs 0.50-1.00 per view — premium / niche creator pricing.'),
+)
+
+# Modash real-data IG engagement benchmarks (median likes/comments; not folklore 3-7%).
+REAL_ER_BANDS = (
+    (10_000, {'label': 'nano (<10k)', 'avg_low': 0.007, 'avg_high': 0.012, 'high': 0.020}),
+    (50_000, {'label': 'micro (10k-50k)', 'avg_low': 0.0049, 'avg_high': 0.0065, 'high': 0.0127}),
+    (250_000, {'label': 'mid (50k-250k)', 'avg_low': 0.0038, 'avg_high': 0.0055, 'high': 0.010}),
+    (1_000_000, {'label': 'macro (250k-1M)', 'avg_low': 0.0030, 'avg_high': 0.0045, 'high': 0.0085}),
+    (10**12, {'label': 'mega (1M+)', 'avg_low': 0.0020, 'avg_high': 0.0038, 'high': 0.0070}),
+)
+
+DISCLOSURE_TAGS = ('#ad', '#sponsored', '#paidpartnership', '#paidpromo', '#collab', '#gifted', '#prgift', 'paid partnership with')
+DENIAL_RE = re.compile(r'\b(not sponsored|not an ad|unpaid|bought (it )?myself|own money|not paid)\b', re.I)
+
+
+def cpv_band(cpv):
+    if cpv is None or cpv < 0:
+        return None
+    for ceiling, band, note in CPV_BANDS:
+        if cpv < ceiling:
+            return {'cpv_inr': round(cpv, 3), 'band': band, 'note': note}
+    return {'cpv_inr': round(cpv, 3), 'band': 'needs_context', 'note': 'Above Rs 1.00 per view — check niche, conversions, or usage rights.'}
+
+
+def real_er_band(followers, er):
+    f = followers or 0
+    spec = next(b for limit, b in REAL_ER_BANDS if f < limit)
+    if er is None:
+        return {'tier': spec['label'], 'band': 'unknown', 'benchmark': spec}
+    verdict = 'high' if er >= spec['high'] else ('average' if er >= spec['avg_low'] else 'below_average')
+    return {'tier': spec['label'], 'er': round(er, 4), 'band': verdict, 'benchmark': spec}
+
+
+def check_asci_disclosure(caption):
+    """ASCI disclosure check distinguishing explicit denials ('not sponsored') from hidden/missing tags."""
+    txt = str(caption or '')
+    low = txt.lower()
+    if DENIAL_RE.search(low):
+        return {'status': 'denied_sponsorship', 'disclosed': False, 'tags_found': [],
+                'note': 'Caption explicitly states this post is NOT sponsored.'}
+    found = [t for t in DISCLOSURE_TAGS if t in low]
+    if found:
+        return {'status': 'properly_disclosed', 'disclosed': True, 'tags_found': found,
+                'note': 'Disclosure tag found.'}
+    looks_promo = any(w in low for w in ('use code', 'discount code', 'link in bio', 'shop now', 'coupon', 'off with code', 'flat 20', 'flat 15', 'flat 10'))
+    return {'status': 'likely_hidden' if looks_promo else 'unclear', 'disclosed': False, 'tags_found': [],
+            'note': 'Promotional cues found without #ad/#sponsored disclosure (check ASCI rules).' if looks_promo else 'No disclosure tag found; verify if paid/gifted.'}
+
+
+def authenticity_breakdown(er, followers, comments_per_100_likes=None, zero_comment_share=None):
+    """Favikon-style 0-100 authenticity signal breakdown on Business Discovery inputs only."""
+    eb = real_er_band(followers, er)
+    eng_pts = 35 if eb['band'] == 'high' else (28 if eb['band'] == 'average' else (15 if eb['band'] == 'below_average' else 20))
+    comm_pts = 30
+    if comments_per_100_likes is not None:
+        comm_pts = 30 if 0.5 <= comments_per_100_likes <= 15 else (18 if comments_per_100_likes > 0.1 else 8)
+    zc_pts = 20
+    if zero_comment_share is not None:
+        zc_pts = 20 if zero_comment_share < 0.2 else (12 if zero_comment_share < 0.5 else 5)
+    base_pts = 15
+    score = max(0, min(100, eng_pts + comm_pts + zc_pts + base_pts))
+    return {
+        'score': score,
+        'band': 'strong' if score >= 75 else ('check' if score >= 50 else 'high_risk'),
+        'components': {'audience_engagement': eng_pts, 'community_comments': comm_pts, 'comment_consistency': zc_pts, 'baseline': base_pts},
+        'note': 'Signal to investigate only; public API metrics cannot prove fake followers.',
+    }
+
+
+@bp.get('/api/influencers/benchmarks/india')
+def india_benchmarks():
+    """Published India CPV bands, real ER bands, and authenticity rubric."""
+    return {
+        'cpv_bands_inr': [{'max_inr': c, 'band': b, 'note': n} for c, b, n in CPV_BANDS] +
+                         [{'max_inr': None, 'band': 'needs_context', 'note': 'Above Rs 1.00 per view.'}],
+        'real_er_bands': [{'max_followers': None if lim >= 10**12 else lim, **spec} for lim, spec in REAL_ER_BANDS],
+        'authenticity_note': 'Scores are investigation signals from official public Business Discovery data only; they cannot prove fake followers.',
+    }
+
+
+@bp.post('/api/influencers/compliance/check')
+def compliance_check():
+    """Check one or many post captions for ASCI #ad/#sponsored disclosures."""
+    b = request.get_json(silent=True) or {}
+    if isinstance(b.get('captions'), list):
+        return {'results': [check_asci_disclosure(c) for c in b['captions'][:100]]}
+    return check_asci_disclosure(b.get('caption') or '')
+
+
+def calc_india_payout(gross_inr, tds_pct=1.0, gst_registered=False, gst_pct=18.0):
+    """Non-escrow Indian creator payout calculator (base, TDS u/s 194C, GST, net payable)."""
+    gross = round(float(gross_inr), 2)
+    tds = round(gross * (float(tds_pct) / 100.0), 2)
+    gst = round(gross * (float(gst_pct) / 100.0), 2) if gst_registered else 0.0
+    net = round(gross - tds + gst, 2)
+    return {
+        'base_inr': gross,
+        'tds_pct': float(tds_pct),
+        'tds_deducted_inr': tds,
+        'gst_registered': bool(gst_registered),
+        'gst_pct': float(gst_pct) if gst_registered else 0.0,
+        'gst_amount_inr': gst,
+        'net_payable_inr': net,
+        'note': 'Guidance only (u/s 194C: 1% individual/HUF, 2% company/firm). Confirm with your CA.',
+    }
+
+
+@bp.post('/api/influencers/invoice/calc')
+def invoice_calc():
+    b = request.get_json(silent=True) or {}
+    try:
+        gross = float(b.get('gross_inr') or 0)
+        tds_pct = float(b.get('tds_pct', 1.0))
+        gst_pct = float(b.get('gst_pct', 18.0))
+    except (TypeError, ValueError):
+        return jsonify(error='gross_inr, tds_pct, and gst_pct must be valid numbers'), 400
+    if gross <= 0 or tds_pct < 0 or tds_pct > 20 or gst_pct < 0 or gst_pct > 28:
+        return jsonify(error='Invalid payout calculator inputs'), 400
+    return calc_india_payout(gross, tds_pct, bool(b.get('gst_registered', False)), gst_pct)
+
+
+@bp.post('/api/influencers/quote/verify')
+def verify_quote():
+    """Benchmark an agency/creator quoted INR fee against expected views (CPV band) and optional Flowingo estimate."""
+    b = request.get_json(silent=True) or {}
+    try:
+        fee = float(b.get('quoted_fee_inr') or 0)
+        views = float(b.get('expected_views') or 0)
+        est_mid = float(b['flowingo_mid_inr']) if b.get('flowingo_mid_inr') not in (None, '') else None
+    except (TypeError, ValueError):
+        return jsonify(error='quoted_fee_inr, expected_views, and flowingo_mid_inr must be valid numbers'), 400
+    if fee <= 0 or views <= 0:
+        return jsonify(error='quoted_fee_inr and expected_views must be positive numbers'), 400
+    cpv = cpv_band(fee / views)
+    verdict = 'overpriced' if fee / views > 0.75 else ('fair' if fee / views >= 0.25 else 'good_deal')
+    vs_est = round(fee / est_mid, 2) if est_mid and est_mid > 0 else None
+    return {'quoted_fee_inr': fee, 'expected_views': views, 'cpv': cpv, 'verdict': verdict, 'vs_estimate_ratio': vs_est}
+
+
 def _test():
     camp = {'brand': 'greylongg', 'hashtags': '#GreyDrop', 'starts': date(2026, 12, 1)}
     p = lambda sc, kind, cap, d='2026-12-05', mentions=(): {'shortcode': sc, 'kind': kind, 'caption': cap, 'date': d, 'ts': d + 'T10:00:00+0000',
@@ -839,6 +983,12 @@ def _test():
     assert pick(d, posts, camp, set())['shortcode'] == 'b' and pick(d, posts, camp, {'b'})['shortcode'] == 'a' and pick(d, posts, camp, {'a', 'b'}) is None
     assert pick(d, posts, {**camp, 'starts': None}, {'a', 'b'}) is None   # 'd' is before created_at - 3 days
     assert not is_campaign_post(p('f', 'reel', 'greylonggfan page'), {'brand': 'greylongg', 'hashtags': ''}, 'reel')
+    assert cpv_band(0.08)['band'] == 'exceptional' and cpv_band(0.20)['band'] == 'excellent' and cpv_band(1.5)['band'] == 'needs_context'
+    assert real_er_band(25_000, 0.015)['band'] == 'high' and real_er_band(25_000, 0.005)['band'] == 'average'
+    assert check_asci_disclosure('Loving this #ad #sponsored')['status'] == 'properly_disclosed'
+    assert check_asci_disclosure('Not sponsored, bought it myself')['status'] == 'denied_sponsorship'
+    assert check_asci_disclosure('Use code SAVE20 link in bio')['status'] == 'likely_hidden'
+    assert 0 <= authenticity_breakdown(0.01, 20_000, 2.5, 0.1)['score'] <= 100
     print('influencers self-check OK')
 
 

@@ -4,6 +4,7 @@ under Vercel's time limit; leftovers wait for the next tick.
 
 Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for every connected account
         metrics.posts     every 6 h: post insights (new posts until 7 days old)
+        metrics.stories   every 3 h: archive live Story insights before 24 h expiry
         metrics.audience  weekly: follower demographics
         connections.check daily: mark accounts whose access ended
         automation.events every tick: unprocessed webhook events + queued DMs
@@ -44,6 +45,11 @@ def t_daily():
 def t_posts():
     from . import metrics
     return [f"{a['username']}:{metrics.refresh_posts(a['workspace_id'], a['ig_user_id'])}" for a in accounts()]
+
+
+def t_stories():
+    from . import metrics
+    return [f"{a['username']}:{metrics.refresh_stories(a['workspace_id'], a['ig_user_id'])}" for a in accounts()]
 
 
 def t_audience():
@@ -94,6 +100,7 @@ def after_2am():
 TASKS = {
     'metrics.daily': (t_daily, 20, after_2am),
     'metrics.posts': (t_posts, 6, None),
+    'metrics.stories': (t_stories, 3, None),
     'metrics.audience': (t_audience, 24 * 7, None),
     'connections.check': (t_check, 24, None),
     'automation.events': (t_auto_events, 0.05, None),   # every tick: leftover webhook events + queued sends
