@@ -46,7 +46,7 @@ export function Proof() {
         <div className="mt-16 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-black/[0.07] bg-black/[0.07] md:grid-cols-4">
           {[
             [5, "", "tools in one workspace"],
-            [90, "", "DMs an hour at most, per account"],
+            [300, "", "creator lookups a month per workspace"],
             [22, "", "niches tagged on every creator"],
             [12, " h", "between competitor refreshes"],
           ].map(([v, u, l]) => (
