@@ -9,7 +9,7 @@ with the consent line shown, then the link is sent.
 Safety (before every send): never reply to our own comments or echoes; one private reply per comment (claimed in
 dm_log before sending, so duplicate webhooks can't double-send); max DM_MAX_PER_HOUR sends per account per hour
 (default 500, safely under Meta's 750/hr private-reply limit; overflow is queued, sent by the jobs tick); block
-detection: code 368 (subcode 1404169) pauses the account immediately for 24 h (Meta's public docs do not list these codes; this is our cautious choice); 613 (rate limit) backs off via queue;
+detection: code 368 (subcode 1404169) pauses the account immediately for 24 h (368 is in Meta's Graph error table; subcode 1404169 was not found on a Meta page, so pausing is our cautious choice); 613 (rate limit) backs off via queue;
 100/2534001 (archived/deleted thread) is treated as a per-recipient skip, not an account block.
 Missed-comment sweep (jobs, every 5 min): last 72 h of comments on posts with active rules, max 30 per sweep.
 AUTOMATION_DRY_RUN=1 = log what would be sent, call nothing. Patterns from openreply (MIT).
