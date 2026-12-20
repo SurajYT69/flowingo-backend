@@ -70,16 +70,16 @@ def memberships(user):
 
 def legacy_ok():
     """Old dashboard key cookie (fg_key = DASHBOARD_KEY). Kept until the new login page ships; acts as the owner."""
-    want, got = env('DASHBOARD_KEY'), request.cookies.get('fg_key', '')
+    want, got = (env('DASHBOARD_KEY') or '').strip(), request.cookies.get('fg_key', '').strip()
     return bool(want) and hmac.compare_digest(got.encode(), want.encode())
 
 
 @bp.get('/api/login')
 def legacy_login():
-    key = request.args.get('key', '')
-    want = env('DASHBOARD_KEY')
+    key = request.args.get('key', '').strip()  # pasted keys often carry a space or newline
+    want = (env('DASHBOARD_KEY') or '').strip()
     if not (want and hmac.compare_digest(key.encode(), want.encode())):
-        return redirect('/login/')
+        return redirect('/login/#error_description=That+dashboard+key+is+not+right.')
     r = redirect('/')
     r.set_cookie('fg_key', key, max_age=31536000, httponly=True, secure=request.is_secure, samesite='Lax')
     return r
