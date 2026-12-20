@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flowingo redesign preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#FAFAFA;--card:#FFFFFF;--ink:#14121F;--ink2:#3F3F46;--muted:#6E6E73;--faint:#A1A1AA;
+  --line:rgba(0,0,0,.07);--line2:rgba(0,0,0,.12);
+  --accent:#DB1A2B;--glow2:#DB1A2B;
+  --up:#1F9D55;--warn:#B7791F;
+  --r:12px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Geist,ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 28px}
+h2.sec{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:64px 0 6px}
+p.sec-note{color:var(--muted);margin:0 0 22px;max-width:760px}
+.tint{background:color-mix(in srgb,var(--accent) 9%,white);color:color-mix(in srgb,var(--accent) 88%,black)}
+
+/* top switcher */
+.bar{position:sticky;top:0;z-index:50;background:rgba(250,250,250,.86);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;gap:16px;height:60px}
+.bar img{height:22px}
+.bar .t{font-weight:600}
+.bar .sp{flex:1}
+.sw{display:flex;gap:6px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px}
+.sw button{border:0;background:transparent;border-radius:999px;padding:6px 12px 6px 8px;font:500 13px Geist,sans-serif;color:var(--ink2);display:flex;align-items:center;gap:8px;cursor:pointer}
+.sw button i{width:14px;height:14px;border-radius:50%;display:inline-block}
+.sw button[aria-pressed=true]{background:var(--ink);color:#fff}
+
+/* colour cards */
+.colors{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.cc{background:linear-gradient(180deg,#fff,#FCFCFD);border:1px solid var(--line);border-radius:16px;padding:18px;cursor:pointer;transition:border-color .2s,box-shadow .2s}
+.cc:hover{border-color:var(--line2)}
+.cc.on{box-shadow:0 0 0 2px var(--ink)}
+.cc .chip{height:84px;border-radius:12px;margin-bottom:14px;position:relative;overflow:hidden}
+.cc h3{margin:0;font-size:15px}
+.cc .hex{color:var(--muted);font-size:12px}
+.cc .row{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.btn{border:0;border-radius:10px;padding:9px 14px;font:600 13px Geist,sans-serif;cursor:pointer}
+.btn-p{background:var(--accent);color:#fff;box-shadow:0 8px 18px -10px color-mix(in srgb,var(--accent) 80%,transparent)}
+.btn-s{background:#fff;border:1px solid var(--line2);color:var(--ink)}
+.pill{border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600}
+.cc .why{color:var(--muted);font-size:12.5px;margin:10px 0 0}
+.cc .ratio{font-size:12px;color:var(--ink2);margin-top:8px}
+
+/* app shell */
+.app{display:grid;grid-template-columns:232px 1fr;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--bg);box-shadow:0 30px 60px -40px rgba(20,18,31,.35)}
+.side{background:#fff;border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:4px;min-height:980px}
+.side .logo{display:flex;align-items:center;gap:8px;padding:6px 8px 14px}
+.side .logo img{height:22px}
+.ws{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:12px}
+.ws .av{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--glow2));opacity:.9}
+.ws b{font-size:13px;display:block;line-height:1.2}.ws small{color:var(--muted);font-size:11.5px}
+.grp{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);font-weight:600;padding:12px 10px 4px}
+.nav{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--ink2);font-weight:500;font-size:13.5px}
+.nav svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8}
+.nav.on{background:color-mix(in srgb,var(--accent) 8%,white);color:var(--ink)}
+.nav.on svg{stroke:var(--accent)}
+.nav .ct{margin-left:auto;font-size:11px;color:var(--muted)}
+.nav .dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.main{padding:0 0 28px;position:relative;overflow:hidden}
+.main::before{content:"";position:absolute;inset:-120px -80px auto auto;width:620px;height:360px;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 9%,transparent),transparent),radial-gradient(closest-side at 70% 30%,color-mix(in srgb,var(--glow2) 7%,transparent),transparent);pointer-events:none}
+.top{display:flex;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.6);backdrop-filter:blur(8px);position:relative}
+.top h1{font-size:20px;margin:0;letter-spacing:-.01em}
+.top .acct{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:4px 10px 4px 4px;background:#fff;font-size:13px;font-weight:500}
+.top .acct i{width:22px;height:22px;border-radius:50%;background:conic-gradient(from 200deg,#F58529,#DD2A7B,#8134AF,#515BD4,#F58529)}
+.seg{display:flex;background:#F1F1F3;border-radius:9px;padding:3px}
+.seg span{padding:5px 10px;border-radius:7px;font-size:12.5px;color:var(--muted);font-weight:500}
+.seg span.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.kbd{border:1px solid var(--line2);border-radius:8px;padding:6px 10px;color:var(--muted);font-size:12.5px;background:#fff;min-width:220px}
+.sample{font-size:11.5px;font-weight:600;color:var(--warn);background:#FFF6E5;border-radius:999px;padding:3px 9px}
+
+/* bento */
+.bento{display:grid;grid-template-columns:repeat(12,1fr);gap:14px;padding:20px 24px;position:relative}
+.tile{background:linear-gradient(180deg,#fff,#FCFCFD);border:1px solid var(--line);border-radius:var(--r);padding:16px;position:relative;overflow:hidden}
+.tile .lbl{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;font-weight:500}
+.tile .lbl .more{margin-left:auto;color:var(--faint);font-size:12px}
+.tile .big{font-size:28px;font-weight:600;letter-spacing:-.02em;margin:6px 0 2px}
+.chg{font-size:12px;font-weight:600}.chg.up{color:var(--up)}.chg.dn{color:var(--accent)}
+.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+.spark{display:block;width:100%;height:40px;margin-top:10px}
+.chart{width:100%;height:230px;display:block;margin-top:8px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:4px}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.heat{display:grid;grid-template-columns:28px repeat(8,1fr);gap:4px;margin-top:12px;font-size:10.5px;color:var(--faint)}
+.heat b{height:20px;border-radius:5px;background:var(--accent)}
+.heat span{align-self:center}
+.posts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.post .ph{aspect-ratio:4/5;border-radius:10px;position:relative;overflow:hidden}
+.post .ph span{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;padding:2px 7px;border-radius:999px}
+.post small{display:block;color:var(--muted);font-size:11.5px;margin-top:6px}
+.post b{font-size:13px}
+.list{margin:10px 0 0;padding:0;list-style:none}
+.list li{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.list li:first-child{border-top:0}
+.list .d{width:44px;color:var(--muted);font-size:12px}
+.fmt{font-size:11px;font-weight:600;border-radius:6px;padding:2px 7px;background:#F1F1F3;color:var(--ink2)}
+.st{margin-left:auto;font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 8px}
+.st.ok{background:#E8F6EE;color:#17804A}.st.rv{background:#FFF6E5;color:#94600F}.st.dr{background:#F1F1F3;color:var(--muted)}
+.alert{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.alert:first-of-type{border-top:0}
+.alert .ic{width:28px;height:28px;border-radius:8px;flex:none;display:grid;place-items:center}
+.alert .ic svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2}
+.alert b{font-size:13px;display:block}.alert small{color:var(--muted);font-size:12px}
+.minis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.minis div{border:1px solid var(--line);border-radius:10px;padding:10px}
+.minis small{color:var(--muted);font-size:11.5px}.minis b{display:block;font-size:19px;letter-spacing:-.01em}
+.bars{display:flex;align-items:flex-end;gap:5px;height:64px;margin-top:12px}
+.bars i{flex:1;border-radius:4px 4px 2px 2px;background:color-mix(in srgb,var(--accent) 22%,white)}
+.bars i.hi{background:var(--accent)}
+.prog{height:8px;border-radius:999px;background:#F1F1F3;overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--glow2) 80%,var(--accent)))}
+.ai{background:radial-gradient(120% 140% at 100% 0%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 60%),radial-gradient(100% 120% at 0% 100%,color-mix(in srgb,var(--glow2) 8%,transparent),transparent 60%),#fff}
+
+/* heroes */
+.hero{border:1px solid var(--line);border-radius:22px;background:#fff;overflow:hidden;position:relative;padding:72px 40px 0;text-align:center}
+.hero::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(20,18,31,.07) 1px,transparent 1px);background-size:22px 22px;mask-image:linear-gradient(180deg,#000 0%,transparent 70%);pointer-events:none}
+.hero .glow{position:absolute;left:50%;top:260px;transform:translateX(-50%);width:1000px;height:520px;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 16%,transparent),transparent),radial-gradient(closest-side at 75% 40%,color-mix(in srgb,var(--glow2) 12%,transparent),transparent);filter:blur(10px);pointer-events:none}
+.hnav{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:22px;padding:16px 24px;font-size:13.5px;color:var(--ink2)}
+.hnav img{height:22px}.hnav .sp{flex:1}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 12px 5px 6px;font-size:12.5px;color:var(--ink2);position:relative}
+.eyebrow b{background:var(--accent);color:#fff;border-radius:999px;padding:2px 8px;font-size:11px}
+.hero h1{font-size:clamp(40px,5.4vw,68px);line-height:1.02;letter-spacing:-.035em;margin:18px auto 14px;max-width:900px;position:relative;font-weight:700}
+.hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--glow2) 70%,var(--accent)));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero .lead{font-size:17.5px;color:var(--ink2);max-width:680px;margin:0 auto 26px;position:relative}
+.hero .ctas{display:flex;gap:10px;justify-content:center;position:relative}
+.hero .ctas .btn{padding:12px 20px;font-size:14px;border-radius:12px}
+.trust{display:flex;gap:18px;justify-content:center;color:var(--muted);font-size:12.5px;margin:18px 0 40px;position:relative;flex-wrap:wrap}
+.trust span::before{content:"✓ ";color:var(--up);font-weight:700}
+.window{position:relative;margin:0 auto;max-width:1060px;max-height:780px;border:1px solid var(--line2);border-bottom:0;border-radius:16px 16px 0 0;background:var(--bg);box-shadow:0 -10px 60px -30px color-mix(in srgb,var(--accent) 45%,transparent);overflow:hidden;text-align:left}
+.window::after{content:"";position:absolute;left:0;right:0;bottom:0;height:140px;background:linear-gradient(180deg,transparent,#fff);pointer-events:none}
+.winwrap{position:relative;max-width:1060px;margin:0 auto}
+.window .chrome{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line);background:#fff}
+.window .chrome i{width:10px;height:10px;border-radius:50%;background:#E4E4E7}
+.window .bento{padding:16px}
+.toast{position:absolute;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 18px 40px -20px rgba(20,18,31,.45);display:flex;gap:10px;align-items:center;font-size:12.5px;text-align:left;z-index:3}
+.toast b{display:block;font-size:13px}.toast small{color:var(--muted)}
+.toast .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:#fff;flex:none;font-weight:700}
+.tabs{display:inline-flex;gap:4px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:18px;position:relative}
+.tabs span{padding:8px 14px;border-radius:9px;font-size:13px;font-weight:500;color:var(--muted)}
+.tabs span.on{background:var(--ink);color:#fff}
+.split{display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center;text-align:left;padding:72px 56px 64px}
+.split h1{margin:18px 0 14px;text-align:left}
+.split .lead,.split .ctas{margin-left:0;justify-content:flex-start}
+.phone{width:290px;margin:0 auto;border-radius:38px;border:10px solid #14121F;background:#fff;box-shadow:0 30px 60px -30px rgba(20,18,31,.5);overflow:hidden;position:relative}
+.phone .hd{padding:12px 14px;border-bottom:1px solid var(--line);font-weight:600;font-size:13px;display:flex;gap:8px;align-items:center}
+.phone .hd i{width:24px;height:24px;border-radius:50%;background:conic-gradient(from 200deg,#F58529,#DD2A7B,#8134AF,#515BD4,#F58529)}
+.msgs{padding:14px;display:flex;flex-direction:column;gap:8px;min-height:380px;font-size:12.5px}
+.m{max-width:78%;padding:8px 11px;border-radius:16px}
+.m.in{background:#F1F1F3;align-self:flex-start;border-bottom-left-radius:5px}
+.m.out{background:var(--accent);color:#fff;align-self:flex-end;border-bottom-right-radius:5px}
+.m.btnm{align-self:flex-end;background:#fff;border:1px solid var(--line2);color:var(--ink);font-weight:600;border-radius:12px}
+.cmt{background:#FAFAFA;border:1px dashed var(--line2);border-radius:12px;padding:8px 10px;font-size:12px;color:var(--ink2)}
+.choose{display:flex;gap:10px;align-items:center;margin:14px 0 0;color:var(--muted);font-size:13px}
+.pick{font-weight:600;color:var(--ink);border:1px solid var(--line2);background:#fff;border-radius:999px;padding:4px 12px}
+footer{color:var(--muted);font-size:12.5px;padding:60px 0 80px;text-align:center}
+@media (max-width:1000px){.colors{grid-template-columns:1fr 1fr}.app{grid-template-columns:1fr}.side{display:none}.c3,.c4,.c5{grid-column:span 6}.c7,.c8{grid-column:span 12}.split{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.draw{stroke-dasharray:2000;stroke-dashoffset:2000;animation:draw 1.6s cubic-bezier(.22,1,.36,1) .2s forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.pop{opacity:0;transform:translateY(8px) scale(.98);animation:pop .5s cubic-bezier(.22,1,.36,1) forwards}
+@keyframes pop{to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<div class="bar"><div class="wrap">
+  <img src="../logo/final/flowingo-horizontal.svg" alt="Flowingo" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'Flowingo'}))">
+  <span class="t">Redesign preview</span><span class="sample">Sample data</span>
+  <span class="sp"></span>
+  <div class="sw" id="sw" role="group" aria-label="Accent colour"></div>
+</div></div>
+
+<div class="wrap">
+
+<h2 class="sec">1 · Accent colour</h2>
+<p class="sec-note">The base stays Graphite: background #FAFAFA, white cards, ink #14121F, Geist. The red only shows up on the primary button, the active nav item, the main chart line and live alerts. Click a card or use the switcher at the top. The whole page changes so you can compare.</p>
+<div class="colors" id="colors"></div>
+
+<h2 class="sec">2 · App: Home dashboard (bento)</h2>
+<p class="sec-note">New sidebar: Home · Grow (Analytics, Planner, Competitors) · Creators · Engage (Automations) · Settings. Every tile opens its module. These are sample numbers for a fictional account; the real app shows a "Sample data" label until the account has its own numbers.</p>
+
+<div class="app">
+  <aside class="side">
+    <div class="logo"><img src="../logo/final/flowingo-horizontal.svg" alt="Flowingo" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'Flowingo'}))"></div>
+    <div class="ws"><span class="av"></span><div><b>Chai &amp; Code Studio</b><small>Agency · 4 members</small></div></div>
+    <a class="nav on"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <div class="grp">Grow</div>
+    <a class="nav"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>Analytics</a>
+    <a class="nav"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Planner<span class="ct">3 to review</span></a>
+    <a class="nav"><svg viewBox="0 0 24 24"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>Competitors<span class="dot"></span></a>
+    <div class="grp">Creators</div>
+    <a class="nav"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Discover<span class="ct">173</span></a>
+    <a class="nav"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Shortlists</a>
+    <a class="nav"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg>Pipeline</a>
+    <a class="nav"><svg viewBox="0 0 24 24"><path d="M4 21V4M4 4h12l-2 4 2 4H4"/></svg>Campaigns</a>
+    <div class="grp">Engage</div>
+    <a class="nav"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/></svg>Automations<span class="ct">5 live</span></a>
+    <div class="grp">Settings</div>
+    <a class="nav"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></svg>Accounts</a>
+    <a class="nav"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6"/></svg>Team</a>
+  </aside>
+  <section class="main">
+    <div class="top">
+      <h1>Good evening, Suraj</h1><span class="sample">Sample data</span>
+      <span style="flex:1"></span>
+      <span class="kbd">Search or jump to…  <span class="mono" style="float:right">Ctrl K</span></span>
+      <div class="seg"><span>7d</span><span class="on">30d</span><span>90d</span></div>
+      <span class="acct"><i></i>@chaiandcode</span>
+    </div>
+    <div class="bento" id="home"></div>
+  </section>
+</div>
+
+<h2 class="sec">3 · Landing hero options</h2>
+<p class="sec-note">The aim: a visitor knows what Flowingo is within 3 seconds. Headline + one line + the product itself. Glow (accent, about 16%, plus a violet tint with option 4) and a dotted grid that fades out. In the live version the numbers count up, the chart draws, and the alerts pop in one after another.</p>
+
+<div class="choose">Option <span class="pick">A · Live dashboard</span> (recommended)</div>
+<div class="hero" style="margin-top:12px">
+  <div class="hnav"><img src="../logo/final/flowingo-horizontal.svg" alt="Flowingo" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'Flowingo'}))"><span>Product</span><span>For agencies</span><span>For creators</span><span>Pricing</span><span class="sp"></span><span>Sign in</span><span class="btn btn-p" style="padding:8px 14px">Join the beta</span></div>
+  <div class="glow"></div>
+  <span class="eyebrow"><b>New</b>Comment-to-DM automation is live</span>
+  <h1>Run your Instagram<br>like a <em>business</em>.</h1>
+  <p class="lead">Analytics, content planner, competitor tracking, creator campaigns and comment-to-DM, in one place. Built for India, on Meta's official API, prices in ₹.</p>
+  <div class="ctas"><span class="btn btn-p">Join the beta</span><span class="btn btn-s">See it in 60 seconds</span></div>
+  <div class="trust"><span>Official Meta API</span><span>No password sharing</span><span>English + Hinglish</span><span>Made in India</span></div>
+  <div class="winwrap"><div class="window">
+    <div class="chrome"><i></i><i></i><i></i></div>
+    <div class="bento" id="heroA"></div></div>
+    <div class="toast pop" style="right:-14px;top:250px;animation-delay:1.4s"><span class="ic" style="background:var(--accent)">↑</span><div><b>@rivalbrand's reel is taking off</b><small>3.4× their usual views · 2 min ago</small></div></div>
+    <div class="toast pop" style="left:-14px;top:520px;animation-delay:2.1s"><span class="ic" style="background:var(--ink)">✓</span><div><b>DM sent to @riya.k</b><small>Commented "link" on your reel</small></div></div>
+  </div>
+</div>
+
+<div class="choose" style="margin-top:40px">Option <span class="pick">B · Tabbed product</span> (as the section right under hero A)</div>
+<div class="hero" style="margin-top:12px;padding-top:56px">
+  <div class="glow" style="top:200px"></div>
+  <h1 style="font-size:44px">One workspace. <em>Five jobs.</em></h1>
+  <p class="lead">Every tab is a module you'd otherwise pay for separately.</p>
+  <div class="tabs"><span>Analytics</span><span class="on">Planner</span><span>Competitors</span><span>Creators</span><span>Automations</span></div>
+  <div class="window"><div class="chrome"><i></i><i></i><i></i></div><div class="bento" id="heroB"></div></div>
+</div>
+
+<div class="choose" style="margin-top:40px">Option <span class="pick">C · Comment → DM story</span></div>
+<div class="hero" style="padding:0">
+  <div class="glow" style="top:120px;left:72%"></div>
+  <div class="split">
+    <div>
+      <span class="eyebrow"><b>Live</b>Official Meta API</span>
+      <h1 style="font-size:54px">Every comment,<br>a <em>customer</em>.</h1>
+      <p class="lead">Someone comments "link", Flowingo sends the DM, checks they follow you and hands over the link. Then it shows you what that did to your reach, leads and sales.</p>
+      <div class="ctas"><span class="btn btn-p">Join the beta</span><span class="btn btn-s">See all modules</span></div>
+      <div class="minis" style="max-width:420px;margin-top:28px">
+        <div><small>DMs sent</small><b class="num">1,284</b></div><div><small>Leads</small><b class="num">312</b></div><div><small>New followers</small><b class="num">+906</b></div>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="hd"><i></i>chaiandcode</div>
+      <div class="msgs">
+        <div class="cmt"><b>riya.k</b> commented on your reel: <b>link</b></div>
+        <div class="m out pop" style="animation-delay:.4s">Hi @riya.k, thanks for the comment. Tap below and I'll send the link.</div>
+        <div class="m btnm pop" style="animation-delay:.8s">Send it</div>
+        <div class="m out pop" style="animation-delay:1.2s">Quick check: follow @chaiandcode first, then tap "I am following".</div>
+        <div class="m btnm pop" style="animation-delay:1.6s">I am following</div>
+        <div class="m out pop" style="animation-delay:2s">Here you go: the free Notion planner. Enjoy.</div>
+        <div class="m in pop" style="animation-delay:2.4s">thank youu</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer>Preview only: static page, sample numbers, nothing connected. Choose an accent and a hero, then the build starts with tokens + shell.</footer>
+</div>
+
+<script>
+const OPTIONS=[
+  {id:'red',name:'Flowingo Red',hex:'#DB1A2B',glow:'#DB1A2B',why:'Your current pick. Bright and confident, with the most energy for charts and buttons.'},
+  {id:'crimson',name:'Crimson',hex:'#C8102E',glow:'#C8102E',why:'Deeper and richer. Reads more premium and serious, good for agencies and reports.'},
+  {id:'coral',name:'Coral Red',hex:'#E5484D',glow:'#E5484D',why:'Softer and more modern (Linear/Radix style). Friendly, less alarming on alerts.'},
+  {id:'duo',name:'Red + Violet',hex:'#DB1A2B',glow:'#6B4EFF',why:'Red for actions, with the logo violet only in glows and gradients. Ties the UI to the Flow f logo.'},
+];
+const root=document.documentElement;
+function lum(h){const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]}
+const ratio=(a,b)=>{const x=lum(a),y=lum(b);return ((Math.max(x,y)+.05)/(Math.min(x,y)+.05)).toFixed(2)};
+function apply(o){root.style.setProperty('--accent',o.hex);root.style.setProperty('--glow2',o.glow);
+  document.querySelectorAll('#sw button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===o.id));
+  document.querySelectorAll('.cc').forEach(c=>c.classList.toggle('on',c.dataset.id===o.id));
+  document.querySelectorAll('.pick-acc').forEach(e=>e.textContent=o.name);}
+const sw=document.getElementById('sw'),cols=document.getElementById('colors');
+OPTIONS.forEach(o=>{
+  const b=document.createElement('button');b.dataset.id=o.id;b.innerHTML=`<i style="background:${o.glow===o.hex?o.hex:`linear-gradient(135deg,${o.hex} 50%,${o.glow} 50%)`}"></i>${o.name}`;b.onclick=()=>apply(o);sw.appendChild(b);
+  const c=document.createElement('div');c.className='cc';c.dataset.id=o.id;c.onclick=()=>apply(o);
+  c.innerHTML=`<div class="chip" style="background:linear-gradient(135deg,${o.hex},${o.glow===o.hex?`color-mix(in srgb,${o.hex} 70%,white)`:o.glow})"></div>
+  <h3>${o.name}</h3><div class="hex mono">${o.hex}${o.glow!==o.hex?' + '+o.glow+' glow':''}</div>
+  <div class="row"><span class="btn" style="background:${o.hex};color:#fff;padding:7px 12px">Approve</span>
+  <span class="pill" style="background:color-mix(in srgb,${o.hex} 10%,white);color:color-mix(in srgb,${o.hex} 85%,black)">Live</span>
+  <svg width="90" height="30" viewBox="0 0 90 30"><defs><linearGradient id="g${o.id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${o.hex}" stop-opacity=".22"/><stop offset="1" stop-color="${o.hex}" stop-opacity="0"/></linearGradient></defs><path d="M0 24 L15 20 L30 22 L45 12 L60 15 L75 6 L90 8 L90 30 L0 30Z" fill="url(#g${o.id})"/><path d="M0 24 L15 20 L30 22 L45 12 L60 15 L75 6 L90 8" fill="none" stroke="${o.hex}" stroke-width="2"/></svg></div>
+  <div class="ratio">White text on it: <b>${ratio(o.hex,'#FFFFFF')} : 1</b> ${ratio(o.hex,'#FFFFFF')>=4.5?'✓ AA':'(large text only)'}</div>
+  <p class="why">${o.why}</p>`;cols.appendChild(c);});
+
+/* ---------- sample data + svg helpers ---------- */
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const series=(n,base,vol,trend)=>{const raw=Array.from({length:n+4},(_,i)=>Math.max(0,base*(1+trend*i/n)+(rnd()-.5)*vol*base));return raw.slice(4).map((_,i)=>(raw[i]+raw[i+1]*2+raw[i+2]*3+raw[i+3]*2+raw[i+4])/9)};
+function path(vals,w,h,pad=2){const mx=Math.max(...vals),mn=Math.min(...vals);const x=i=>pad+i*(w-2*pad)/(vals.length-1),y=v=>h-pad-(v-mn)/(mx-mn||1)*(h-2*pad);
+  const pts=vals.map((v,i)=>[x(i),y(v)]);let d=`M${pts[0][0]} ${pts[0][1]}`;for(let i=1;i<pts.length;i++){const [a,b]=pts[i-1],[c,e]=pts[i];const mx2=(a+c)/2;d+=` C${mx2} ${b},${mx2} ${e},${c} ${e}`}return {d,area:d+` L${pts.at(-1)[0]} ${h} L${pts[0][0]} ${h}Z`,pts}}
+let gid=0;
+function spark(vals){const id='s'+(gid++);const p=path(vals,200,42);return `<svg class="spark" viewBox="0 0 200 42" preserveAspectRatio="none"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs><path d="${p.area}" fill="url(#${id})"/><path class="draw" d="${p.d}" fill="none" stroke="var(--accent)" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>`}
+function area(a,b,h=230){const id='a'+(gid++);const W=760;const all=[...a,...b];const mx=Math.max(...all)*1.1;
+  const sc=v=>v.map(x=>x/mx);const pa=path(sc(a).concat([]),W,h-24,0),pb=path(sc(b),W,h-24,0);
+  const norm=(vals)=>{const x=i=>i*W/(vals.length-1),y=v=>(h-24)-(v/mx)*(h-24);let d=`M0 ${y(vals[0])}`;for(let i=1;i<vals.length;i++){const xm=(x(i-1)+x(i))/2;d+=` C${xm} ${y(vals[i-1])},${xm} ${y(vals[i])},${x(i)} ${y(vals[i])}`}return {d,area:d+` L${W} ${h-24} L0 ${h-24}Z`,y,x}};
+  const A=norm(a),B=norm(b);const grid=[.25,.5,.75,1].map(f=>`<line x1="0" x2="${W}" y1="${(h-24)*(1-f)}" y2="${(h-24)*(1-f)}" stroke="rgba(0,0,0,.06)"/><text x="${W-4}" y="${(h-24)*(1-f)-4}" text-anchor="end" font-size="10" fill="#A1A1AA">${Math.round(mx*f/1000)}k</text>`).join('');
+  const days=['Nov 18','Nov 25','Dec 2','Dec 9','Dec 16'].map((d,i)=>`<text x="${i*W/4}" y="${h-6}" font-size="10.5" fill="#A1A1AA" text-anchor="${i==0?'start':i==4?'end':'middle'}">${d}</text>`).join('');
+  const hi=22,hx=A.x(hi),hy=A.y(a[hi]);
+  return `<svg class="chart" viewBox="0 0 ${W} ${h}" preserveAspectRatio="none" style="height:${h}px"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".2"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>${grid}
+  <path d="${A.area}" fill="url(#${id})"/><path class="draw" d="${A.d}" fill="none" stroke="var(--accent)" stroke-width="2.2" vector-effect="non-scaling-stroke"/>
+  <path d="${B.d}" fill="none" stroke="#14121F" stroke-opacity=".35" stroke-width="1.6" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+  <line x1="${hx}" x2="${hx}" y1="0" y2="${h-24}" stroke="rgba(20,18,31,.25)" stroke-dasharray="3 3"/><circle cx="${hx}" cy="${hy}" r="4.5" fill="#fff" stroke="var(--accent)" stroke-width="2.2"/>
+  <g transform="translate(${hx+10},${Math.max(hy-46,4)})"><rect width="128" height="44" rx="8" fill="#14121F"/><text x="10" y="18" font-size="10.5" fill="#A1A1AA">Dec 10 · Reach</text><text x="10" y="35" font-size="13" font-weight="600" fill="#fff">${Math.round(a[hi]).toLocaleString('en-IN')}</text></g>${days}</svg>`}
+const fmt=n=>n.toLocaleString('en-IN');
+const grad=(a,b)=>`linear-gradient(160deg,${a},${b})`;
+
+function kpis(compact){return [
+  ['Followers','48,210','+3.2%','up',series(30,47000,.01,.03)],
+  ['Reach · 30d','6.1L','+18%','up',series(30,18000,.35,.4)],
+  ['Engagement','4.8%','+0.6 pt','up',series(30,4.4,.15,.1)],
+  ['Profile visits','9,840','−4%','dn',series(30,340,.3,-.05)],
+].map(([l,v,c,d,s])=>`<div class="tile c3"><div class="lbl">${l}</div><div class="big num">${v}</div><span class="chg ${d} num">${c}</span> <span style="color:var(--faint);font-size:12px">vs last 30d</span>${spark(s)}</div>`).join('')}
+
+function home(){
+  const reach=series(30,19000,.4,.5),prev=series(30,15000,.3,.1);
+  const heat=['Mon','Wed','Fri','Sun'].map(d=>`<span>${d}</span>`+Array.from({length:8},(_,i)=>{const v=Math.max(.06,Math.min(1,(i>=5&&i<=6?.75:.2)+rnd()*.35-(d==='Mon'?.15:0)));return `<b style="opacity:${v.toFixed(2)}"></b>`}).join('')).join('');
+  return kpis()+
+  `<div class="tile c8"><div class="lbl">Reach &amp; views<span class="more">Analytics →</span></div>
+    <div style="display:flex;gap:28px;margin-top:6px"><div><div class="big num" style="font-size:24px">6,12,480</div><span class="chg up">+18% reach</span></div><div><div class="big num" style="font-size:24px">14.2L</div><span class="chg up">+26% views</span></div></div>
+    ${area(reach,prev)}<div class="legend"><span><i style="background:var(--accent)"></i>This period</span><span><i style="background:#14121F;opacity:.35"></i>Previous period</span></div></div>
+  <div class="tile c4"><div class="lbl">Best time to post · IST<span class="more">Top: Fri 6-9 pm</span></div>
+    <div class="heat"><span></span>${['12a','3a','6a','9a','12p','3p','6p','9p'].map(t=>`<span style="text-align:center">${t}</span>`).join('')}${heat}</div>
+    <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><div class="lbl">Format that works</div>
+    <div class="bars">${[38,62,100,44,30,58,80,26,70,92,40,54].map((h,i)=>`<i class="${h>=90?'hi':''}" style="height:${h}%"></i>`).join('')}</div>
+    <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:6px"><span>Reels <b style="color:var(--ink)">6.1%</b></span><span>Carousels <b style="color:var(--ink)">4.2%</b></span><span>Photos <b style="color:var(--ink)">2.3%</b></span></div></div></div>
+  <div class="tile c5"><div class="lbl">Top posts this month<span class="more">All posts →</span></div><div class="posts">
+    ${[['Reel · 2.4L views','9.8% ER',grad('#2B2440','#DB6F4B')],['Carousel · 41k reach','7.1% ER',grad('#F2D7C9','#B85C38')],['Reel · 98k views','6.4% ER',grad('#1F3B3A','#8FB9A8')]].map(([a,b,g])=>`<div class="post"><div class="ph" style="background:${g}"><span>${a.split(' · ')[0]}</span></div><b class="num">${a.split(' · ')[1]}</b><small>${b}</small></div>`).join('')}</div></div>
+  <div class="tile c4"><div class="lbl">This week's plan<span class="more">Planner →</span></div><ul class="list">
+    <li><span class="d">Tue 17</span><span class="fmt">Reel</span>5 chai hacks for winter<span class="st ok">Approved</span></li>
+    <li><span class="d">Thu 19</span><span class="fmt">Carousel</span>Our 2026 in numbers<span class="st rv">In review</span></li>
+    <li><span class="d">Sat 21</span><span class="fmt">Reel</span>Behind the counter<span class="st dr">Draft</span></li>
+    <li><span class="d">Sun 22</span><span class="fmt">Story</span>Poll: next flavour<span class="st dr">Idea</span></li></ul></div>
+  <div class="tile c3"><div class="lbl">Competitor alerts<span class="more">2 new</span></div>
+    <div class="alert"><span class="ic tint"><svg viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></svg></span><div><b>@rivalbrand</b><small>Reel at 3.4× their usual views</small></div></div>
+    <div class="alert"><span class="ic" style="background:#F1F1F3"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/></svg></span><div><b>@bluetokai</b><small>Paid partnership with @dollysingh</small></div></div>
+    <div class="alert"><span class="ic" style="background:#E8F6EE;color:#17804A"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/></svg></span><div><b>You lead on engagement</b><small>1st of 5 · 4.8% vs 2.1% avg</small></div></div></div>
+  <div class="tile c6 ai"><div class="lbl">Automations · last 30 days<span class="more">5 rules live</span></div>
+    <div class="minis"><div><small>DMs sent</small><b class="num">1,284</b><span class="chg up">+41%</span></div><div><small>Leads captured</small><b class="num">312</b><span class="chg up">24% of DMs</span></div><div><small>Follows via gate</small><b class="num">906</b><span class="chg up">+906</span></div></div>
+    <div style="font-size:12.5px;color:var(--muted);margin-top:12px">Top rule: comment <b style="color:var(--ink)">"planner"</b> → free Notion planner · 61% tap rate</div></div>
+  <div class="tile c6"><div class="lbl">Campaign · Winter Chai Drop<span class="more">Campaigns →</span></div>
+    <div style="display:flex;gap:28px;margin-top:8px"><div><small style="color:var(--muted)">Spent</small><div class="big num" style="font-size:22px">₹1,85,000</div></div><div><small style="color:var(--muted)">Media value</small><div class="big num" style="font-size:22px">₹6,40,000</div></div><div><small style="color:var(--muted)">CPM</small><div class="big num" style="font-size:22px">₹42</div></div></div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:10px"><span>7 of 10 deliverables posted</span><span>1 late</span></div><div class="prog"><i style="width:70%"></i></div></div>`}
+document.getElementById('home').innerHTML=home();
+seed=11;document.getElementById('heroA').innerHTML=home().split('<div class="tile c6 ai">')[0];
+document.getElementById('heroB').innerHTML=`
+  <div class="tile c12"><div class="lbl">December · Planner<span class="more">Calendar · Board</span></div>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:12px">
+  ${[['Idea',['Poll: next flavour','Diwali recap','Office tour']],['Draft',['Behind the counter','Chai vs coffee']],['In review',['Our 2026 in numbers']],['Approved',['5 chai hacks for winter','Founder Q&A']],['Posted',['Masala chai recipe','Studio playlist','Team intro']]]
+   .map(([s,items],k)=>`<div style="background:#F6F6F7;border-radius:10px;padding:10px"><div style="font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:8px">${s} <span style="color:var(--faint)">${items.length}</span></div>${items.map((t,i)=>`<div style="background:#fff;border:1px solid var(--line);border-radius:9px;padding:9px;margin-bottom:8px;font-size:12.5px"><span class="fmt">${['Reel','Carousel','Story'][(i+k)%3]}</span><div style="margin-top:6px;font-weight:500">${t}</div><div style="color:var(--faint);font-size:11px;margin-top:4px">Dec ${12+i*3+k}</div></div>`).join('')}</div>`).join('')}
+  </div></div>`;
+apply(OPTIONS[0]);
+</script>
+</body>
+</html>

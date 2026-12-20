@@ -264,6 +264,14 @@ def token_endpoint():
         verifier = b.get('code_verifier', '')
         if not verifier or not hmac.compare_digest(_pkce_s256(verifier), payload.get('cc', '')):
             return jsonify(error='invalid_grant', error_description='PKCE code_verifier check failed.'), 400
+        # One-time use: claim the code by inserting its hash (primary key = atomic). A replay fails here.
+        try:
+            run('insert into mcp_oauth_tokens (token_hash, kind, client_id, workspace_id, user_id, role, scope, expires_at) '
+                'values (?, ?, ?, ?, ?, ?, ?, ?)',
+                (_hash(b.get('code', '')), 'code', payload['cid'], payload['ws'], payload['uid'], payload['role'],
+                 payload['scope'], datetime.now(timezone.utc) + timedelta(minutes=10)))
+        except Exception:
+            return jsonify(error='invalid_grant', error_description='Code was already used.'), 400
         return jsonify(_issue_pair(payload['cid'], payload['ws'], payload['uid'], payload['role'], payload['scope']))
     if gt == 'refresh_token':
         rt = b.get('refresh_token', '')
@@ -284,7 +292,7 @@ def list_tokens():
     rs = rows(
         'select t.client_id, c.client_name, t.user_id, t.role, t.scope, t.kind, t.created_at, t.expires_at '
         'from mcp_oauth_tokens t left join mcp_oauth_clients c on c.client_id = t.client_id '
-        'where t.workspace_id = ? and t.revoked_at is null and t.expires_at > now() order by t.created_at desc',
+        'where t.workspace_id = ? and t.kind in (\'access\',\'refresh\') and t.revoked_at is null and t.expires_at > now() order by t.created_at desc',
         (g.ws,),
     )
     return jsonify(rs)

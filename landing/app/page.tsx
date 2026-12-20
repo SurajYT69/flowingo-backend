@@ -1,4 +1,21 @@
-// The page body lives in app/page.html (plain HTML for the kit's scripts); the root layout renders it.
-export default function Home() {
-  return null;
+import { Hero, Nav } from "@/components/site/hero";
+import { Faq, Footer, Pricing, Problem, Proof, Setup, Tools, Trust } from "@/components/site/sections";
+
+export default function Page() {
+  return (
+    <>
+      <Nav />
+      <main>
+        <Hero />
+        <Proof />
+        <Problem />
+        <Tools />
+        <Setup />
+        <Trust />
+        <Pricing />
+        <Faq />
+      </main>
+      <Footer />
+    </>
+  );
 }

@@ -9,7 +9,7 @@ with the consent line shown, then the link is sent.
 Safety (before every send): never reply to our own comments or echoes; one private reply per comment (claimed in
 dm_log before sending, so duplicate webhooks can't double-send); max DM_MAX_PER_HOUR sends per account per hour
 (default 500, safely under Meta's 750/hr private-reply limit; overflow is queued, sent by the jobs tick); block
-detection: Meta code 368 (subcode 1404169) pauses the account immediately for 24 h; 613 (rate limit) backs off via queue;
+detection: code 368 (subcode 1404169) pauses the account immediately for 24 h (Meta's public docs do not list these codes; this is our cautious choice); 613 (rate limit) backs off via queue;
 100/2534001 (archived/deleted thread) is treated as a per-recipient skip, not an account block.
 Missed-comment sweep (jobs, every 5 min): last 72 h of comments on posts with active rules, max 30 per sweep.
 AUTOMATION_DRY_RUN=1 = log what would be sent, call nothing. Patterns from openreply (MIT).
@@ -203,11 +203,17 @@ def call(ws, ig, path, body=None, method=None, **q):
         return {}, {'message': str(e), 'code': None}
 
 
+def clip_bytes(text, limit=1000):
+    """Meta: plain message text must be UTF-8 and 1000 bytes or less (Devanagari is 3 bytes a character)."""
+    b = str(text or '').encode('utf-8')
+    return str(text or '') if len(b) <= limit else b[:limit].decode('utf-8', 'ignore')
+
+
 def message_body(text, buttons):
     text = text[:640]
     bs = [b for b in (buttons or []) if b.get('title') and (b.get('url') or b.get('payload'))][:3]
     if not bs:
-        return {'text': text}
+        return {'text': clip_bytes(text)}
     return {'attachment': {'type': 'template', 'payload': {'template_type': 'button', 'text': text, 'buttons': [
         {'type': 'postback', 'payload': b['payload'], 'title': b['title'][:20]} if b.get('payload') else
         {'type': 'web_url', 'url': b['url'], 'title': b['title'][:20]} for b in bs]}}}
@@ -1156,6 +1162,7 @@ if __name__ == '__main__':
     b = message_body('hi', [{'title': 'Shop now please click', 'url': 'https://x.in'}])
     assert b['attachment']['payload']['buttons'][0]['title'] == 'Shop now please click'[:20]
     assert fill('Hey {username}', 'ana') == 'Hey @ana' and fill('Hey {username}!', None) == 'Hey!' and fill('link {username}.', None) == 'link.'
+    assert len(clip_bytes('\u0928' * 600).encode()) <= 1000 and clip_bytes('hello') == 'hello'
     assert explain_error({'code': 368, 'error_subcode': 1404169})[0] == 'block'
     assert explain_error({'code': 613, 'error_subcode': 2534040})[0] == 'rate_limit'
     assert explain_error({'code': 100, 'error_subcode': 2534001})[0] == 'recipient'

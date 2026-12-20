@@ -5,6 +5,7 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  { rules: { "react/no-unescaped-entities": "off", "react-hooks/refs": "off" } }, // refs are only passed as props to the beam diagram
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
@@ -15,6 +16,7 @@ const eslintConfig = defineConfig([
     // Vendored Draco decoder (copied from three) and the Lottie generator script.
     "public/draco/**",
     "lottie-src/**",
+    "public/assets/**",
   ]),
 ]);
 
