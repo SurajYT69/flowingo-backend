@@ -62,10 +62,10 @@ export default function Add() {
       <PageHeader title="Add creators" sub="Paste handles, profile links or a CSV, or link a Google Sheet. Each creator is fetched with its last 25 posts." />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(260px,1fr)]">
         <section className="card-surface p-5">
-          <label className="block"><span className="mb-1.5 block text-[12px] text-muted-foreground">Handles or links</span>
+          <label className="block"><span className="mb-1.5 block text-caption text-muted-foreground">Handles or links</span>
             <textarea value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} rows={8}
               placeholder={"@creator_one\nhttps://instagram.com/creator_two\ncreator_three"}
-              className={cn(field, "h-auto resize-y py-2.5 font-mono text-[13px] leading-6")} />
+              className={cn(field, "h-auto resize-y py-2.5 font-mono text-ui leading-6")} />
           </label>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <input className={field} value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="Google Sheet link, shared as “Anyone with the link”" aria-label="Google Sheet link" />
@@ -77,7 +77,7 @@ export default function Add() {
             <button type="button" className={btn.primary} onClick={run} disabled={busy || (!handles.length && !sheet.trim())}>
               {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Plus aria-hidden />}{busy ? "Fetching…" : handles.length ? `Fetch ${handles.length} creator${handles.length > 1 ? "s" : ""}` : "Fetch creators"}
             </button>
-            <span className="text-[13px] text-muted-foreground" aria-live="polite">
+            <span className="text-ui text-muted-foreground" aria-live="polite">
               {note || (rows.length ? `${done.filter((r) => r.ok).length} of ${rows.length} added${busy ? " so far" : ""}` : handles.length > 30 ? "Large batch: keep to 30 at a time to stay under Meta's limit" : "")}
             </span>
           </div>
@@ -86,7 +86,7 @@ export default function Add() {
             {rows.length > 0 && (
               <motion.ul initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="mt-5 divide-y divide-line overflow-hidden rounded-lg border border-line">
                 {rows.map((r) => (
-                  <li key={r.handle} className="flex h-11 items-center gap-3 px-3.5 text-[13px]">
+                  <li key={r.handle} className="flex h-11 items-center gap-3 px-3.5 text-ui">
                     <span className={cn("grid size-5 place-items-center rounded-full", r.state === "wait" ? "text-faint" : r.ok ? "bg-good/10 text-good" : "bg-bad/10 text-bad")}>
                       {r.state === "wait" ? <Loader2 className="size-3.5 animate-spin" /> : r.ok ? <Check className="size-3" /> : <X className="size-3" />}
                     </span>
@@ -99,7 +99,7 @@ export default function Add() {
           </AnimatePresence>
         </section>
 
-        <aside className="card-surface space-y-3 p-5 text-[13px] leading-5 text-ink-2">
+        <aside className="card-surface space-y-3 p-5 text-ui leading-5 text-ink-2">
           <p><span className="font-medium text-ink">Business and Creator accounts only.</span> Personal and private accounts return “Invalid user id”.</p>
           <p>Each new creator uses one lookup from your monthly allowance. Paste up to 30 at a time.</p>
           <p>Engagement uses the median of posts older than 48 hours, so one viral reel does not inflate it.</p>

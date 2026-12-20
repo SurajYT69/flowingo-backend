@@ -23,15 +23,15 @@ export function AddToListMenu({ users, inLists = [], className, label = "Add to 
           {(lists.data || []).map((l) => {
             const on = inLists.includes(l.id);
             return (
-              <DropdownMenuItem key={l.id} className="h-9 rounded-md text-[13px]" disabled={on}
+              <DropdownMenuItem key={l.id} className="h-9 rounded-md text-ui" disabled={on}
                 onClick={() => add.mutate({ listId: l.id, users }, { onSuccess: onDone })}>
                 <span className="min-w-0 flex-1 truncate">{l.name}<span className="ml-1.5 text-muted-foreground">{l.client}</span></span>
-                {on ? <Check className="size-3.5" aria-label="Already in this list" /> : <span className="text-[11px] text-muted-foreground tnum">{l.count}</span>}
+                {on ? <Check className="size-3.5" aria-label="Already in this list" /> : <span className="text-micro text-muted-foreground tnum">{l.count}</span>}
               </DropdownMenuItem>
             );
           })}
           {!!lists.data?.length && <DropdownMenuSeparator />}
-          <DropdownMenuItem className={cn("h-9 rounded-md text-[13px]")} onClick={() => setAsk(true)}><Plus className="size-3.5" />New list…</DropdownMenuItem>
+          <DropdownMenuItem className={cn("h-9 rounded-md text-ui")} onClick={() => setAsk(true)}><Plus className="size-3.5" />New list…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <PromptDialog open={ask} onOpenChange={setAsk} title="New shortlist" description={`${users.length} creator${users.length === 1 ? "" : "s"} will be added to it.`}

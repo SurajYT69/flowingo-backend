@@ -47,13 +47,13 @@ export function ListsView() {
                     <Link href={`/lists/?id=${l.id}`} aria-current={l.id === id ? "page" : undefined}
                       className={cn("relative flex items-center gap-3 rounded-md px-3 py-2 transition-colors", l.id === id ? "text-ink" : "text-ink-2 hover:bg-black/[.035]")}>
                       {l.id === id && <motion.span layoutId="list-pill" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgb(0_0_0/.05),0_0_0_1px_var(--line)]" transition={{ type: "spring", stiffness: 380, damping: 34 }} />}
-                      <span className="relative min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium">{l.name}</span><span className="block truncate text-[12px] text-muted-foreground">{l.client || "No client"}</span></span>
-                      <span className="relative font-mono text-[11px] text-muted-foreground tnum">{l.count}</span>
+                      <span className="relative min-w-0 flex-1"><span className="block truncate text-body font-medium">{l.name}</span><span className="block truncate text-caption text-muted-foreground">{l.client || "No client"}</span></span>
+                      <span className="relative font-mono text-micro text-muted-foreground tnum">{l.count}</span>
                     </Link>
                   </li>
                 ))}
               </ul>
-            ) : <p className="px-3 text-[13px] text-muted-foreground">No shortlists yet.</p>}
+            ) : <p className="px-3 text-ui text-muted-foreground">No shortlists yet.</p>}
           </nav>
         </div>
         {cur ? <ListDetail id={cur.id} name={cur.name} client={cur.client} /> : (
@@ -79,7 +79,7 @@ function ListDetail({ id, name, client }: { id: number; name: string; client: st
   return (
     <motion.div key={id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="min-w-0">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-[20px] font-semibold tracking-[-0.02em] text-ink">{name}</h2><p className="text-[13px] text-muted-foreground">{client || "No client"} · {r.length} creators</p></div>
+        <div><h2 className="text-h3 font-semibold tracking-[-0.02em] text-ink">{name}</h2><p className="text-ui text-muted-foreground">{client || "No client"} · {r.length} creators</p></div>
         <div className="flex flex-wrap gap-2">
           <a className={btn.secondary} href={csvUrl({ list: id, name })}><Sheet aria-hidden />CSV for Sheets</a>
           <a className={btn.primary} href={`/report/?list=${id}`} target="_blank" rel="noreferrer"><FileText aria-hidden />Client report</a>
@@ -92,7 +92,7 @@ function ListDetail({ id, name, client }: { id: number; name: string; client: st
         <Stat label="Est. budget" value={r.length ? `${inr(lo)}–${lakh(hi)}` : "–"} hint="From config.json rates" />
       </section>
       <CreatorRows rows={r} loading={rows.isPending} onRemove={(u) => remove.mutate(u)}
-        empty={<div className="px-6 py-14 text-center text-[13px] text-muted-foreground">No creators yet. Select some in <Link className="text-ink underline underline-offset-4" href="/discover/">Discover</Link>.</div>} />
+        empty={<div className="px-6 py-14 text-center text-ui text-muted-foreground">No creators yet. Select some in <Link className="text-ink underline underline-offset-4" href="/discover/">Discover</Link>.</div>} />
       <ConfirmDialog open={del} onOpenChange={setDel} title={`Delete “${name}”?`} body="Creators stay saved; only the list goes." confirm="Delete list" onConfirm={() => drop.mutate()} />
     </motion.div>
   );

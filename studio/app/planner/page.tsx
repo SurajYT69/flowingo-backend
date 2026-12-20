@@ -7,6 +7,8 @@ import { addDays, dmCodes, isoDay, monthKey, startOfWeek, stripDm, useAccount, u
 import { demoPlan } from "@/lib/demo";
 import { btn, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
+import { PageHeader } from "@/components/ui/page-header";
+import { Segment } from "@/components/ui/tabs";
 import { confirmAsk, textAsk } from "@/components/app/ask";
 import { toast } from "@/components/ui/toast";
 
@@ -42,62 +44,49 @@ export default function Planner() {
 
   return (
     <div>
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[32px] font-semibold leading-[38px] text-ink">Planner</h1>
-          <p className="mt-1.5 flex items-center gap-2 text-[14px] text-muted-foreground">Plan posts, get them approved, and see what went live.{demo && <SampleBadge />}</p>
-        </div>
-        <AccountBar>
-          <button type="button" className={btn.secondary} disabled={demo || m.ideas.isPending} onClick={() => m.ideas.mutate({ ig, from: isoDay(addDays(new Date(), 1)), to: isoDay(addDays(new Date(), 14)), count: 6, save: true })}>
-            <Sparkles className="text-brand" />{m.ideas.isPending ? "Thinking…" : "6 ideas with AI"}
-          </button>
-          <button type="button" className={btn.primary} onClick={() => setOpen("new")}><Plus />New post</button>
-        </AccountBar>
-      </header>
+      <PageHeader title="Planner" badge={demo && <SampleBadge />} sub="Plan posts, get them approved, and see what went live."
+        more={demo ? [] : [
+          { label: m.reviewLink.isPending ? "Making link…" : "Client review link", icon: Link2, disabled: m.reviewLink.isPending, onClick: () => m.reviewLink.mutate({ ig, from: isoDay(month), to: isoDay(new Date(month.getFullYear(), month.getMonth() + 1, 0)), days: 7 }, { onSuccess: setReview }) },
+          { label: "Export CSV", icon: Download, href: csv },
+          { label: m.match.isPending ? "Checking…" : "Check what went live", icon: CheckCheck, disabled: m.match.isPending, onClick: () => m.match.mutate(ig) },
+        ]}>
+        <button type="button" className={btn.secondary} disabled={demo || m.ideas.isPending} onClick={() => m.ideas.mutate({ ig, from: isoDay(addDays(new Date(), 1)), to: isoDay(addDays(new Date(), 14)), count: 6, save: true })}>
+          <Sparkles className="text-brand" />{m.ideas.isPending ? "Thinking…" : "6 ideas with AI"}
+        </button>
+        <button type="button" className={btn.primary} onClick={() => setOpen("new")}><Plus />New post</button>
+        <AccountBar />
+      </PageHeader>
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1">
           <button type="button" className={btn.icon} aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft /></button>
-          <div className="min-w-36 text-center font-display text-[18px] font-semibold">{month.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</div>
+          <div className="min-w-36 text-center font-display text-title font-semibold">{month.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</div>
           <button type="button" className={btn.icon} aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight /></button>
         </div>
         {!demo && sum.data && (
-          <div className="flex flex-wrap gap-2 text-[12.5px]">
+          <div className="flex flex-wrap gap-2 text-ui">
             {[["Planned", sum.data.planned], ["Posted", sum.data.posted], ["Missed", sum.data.missed], ["On plan", sum.data.adherence_pct != null ? sum.data.adherence_pct + "%" : "–"]].map(([l, v]) => (
               <span key={l as string} className="rounded-full border border-line bg-white px-3 py-1 shadow-xs"><span className="text-muted-foreground">{l}</span> <b className="font-medium tnum">{v}</b></span>
             ))}
           </div>
         )}
-        <div className="flex rounded-full border border-line-strong bg-white p-0.5 text-[12.5px] shadow-xs">
-          {([["board", "Board", Columns3], ["calendar", "Calendar", CalendarDays]] as const).map(([k, l, I]) => (
-            <button key={k} type="button" onClick={() => setView(k)} className={cn("relative flex items-center gap-1.5 rounded-full px-3 py-1.5 font-medium", view === k ? "text-white" : "text-muted-foreground")}>
-              {view === k && <motion.span layoutId="pv" className="absolute inset-0 rounded-full bg-ink" />}<I className="relative size-3.5" /><span className="relative">{l}</span>
-            </button>
-          ))}
-        </div>
+        <Segment value={view} onChange={setView} items={[{ value: "board", label: "Board", icon: Columns3 }, { value: "calendar", label: "Calendar", icon: CalendarDays }]} />
       </div>
 
-      {!demo && (
-        <div className="-mt-2 mb-5 flex flex-wrap items-center gap-1.5">
-          <button type="button" className={btn.ghost} disabled={m.reviewLink.isPending} onClick={() => m.reviewLink.mutate({ ig, from: isoDay(month), to: isoDay(new Date(month.getFullYear(), month.getMonth() + 1, 0)), days: 7 }, { onSuccess: setReview })}><Link2 />{m.reviewLink.isPending ? "Making link…" : "Client review link"}</button>
-          <a href={csv} className={btn.ghost} download><Download />Export CSV</a>
-          <button type="button" className={btn.ghost} disabled={m.match.isPending} onClick={() => m.match.mutate(ig)}><CheckCheck />{m.match.isPending ? "Checking…" : "Check what went live"}</button>
-        </div>
-      )}
       {review && (
         <div className="mb-5 rounded-xl border border-brand/20 bg-brand-soft/60 p-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="text-[13px] text-ink"><b className="font-medium">Send this to your client.</b> They can approve posts, ask for changes and comment for {month.toLocaleDateString("en-IN", { month: "long" })}, without an account. Expires {new Date(review.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}.</div>
+            <div className="text-ui text-ink"><b className="font-medium">Send this to your client.</b> They can approve posts, ask for changes and comment for {month.toLocaleDateString("en-IN", { month: "long" })}, without an account. Expires {new Date(review.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}.</div>
             <button type="button" className={btn.icon} aria-label="Close" onClick={() => setReview(null)}><X /></button>
           </div>
-          <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-[12.5px]">
+          <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-ui">
             <span className="min-w-0 flex-1 truncate font-mono text-brand-ink">{review.url}</span>
             <button type="button" className={btn.icon} aria-label="Copy link" onClick={() => { navigator.clipboard.writeText(review.url); toast("Link copied"); }}><Copy /></button>
           </div>
         </div>
       )}
       {view === "board" && fests.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 text-[12.5px]">
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-ui">
           <span className="flex items-center gap-1.5 text-muted-foreground"><PartyPopper className="size-3.5" />Coming up</span>
           {fests.map((x) => (
             <button key={x.date + x.name} type="button" title={x.angle} onClick={() => planFor(x)} className="rounded-full border border-line bg-white px-3 py-1 shadow-xs hover:border-brand/40 hover:bg-brand-soft/50">
@@ -112,17 +101,17 @@ export default function Planner() {
             const list = items.filter((x) => x.status === c.s || (c.s === "in_review" && x.status === "changes"));
             return (
               <div key={c.s} className="rounded-2xl bg-black/[.03] p-2">
-                <div className="flex items-center justify-between px-2 pb-2 pt-1 text-[12.5px] font-medium text-ink-2">{c.l}<span className="font-mono text-[11px] text-muted-foreground">{list.length}</span></div>
+                <div className="flex items-center justify-between px-2 pb-2 pt-1 text-ui font-medium text-ink-2">{c.l}<span className="font-mono text-micro text-muted-foreground">{list.length}</span></div>
                 <div className="space-y-2">
                   {list.map((x) => (
                     <motion.button layout key={x.id} type="button" onClick={() => setOpen(x)}
                       className={cn("w-full rounded-xl border border-line bg-white p-3 text-left shadow-xs transition-[box-shadow,transform] hover:-translate-y-px hover:shadow-sm", x.status === "changes" && "shadow-[inset_3px_0_0_var(--warn)]", x.late && "ring-1 ring-rose-400/50")}>
-                      <div className="flex items-center gap-1.5"><span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium capitalize text-ink-2">{x.format}</span>{x.late && <span className="text-[10.5px] font-medium text-rose-700">Late</span>}{x.status === "changes" && <span className="text-[10.5px] font-medium text-amber-800">Changes asked</span>}</div>
-                      <div className="mt-1.5 line-clamp-2 text-[13px] font-medium leading-snug text-ink">{x.title || x.hook || "Untitled"}</div>
-                      <div className="mt-1.5 text-[11.5px] text-muted-foreground">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}{x.time_ist && ` · ${x.time_ist}`}</div>
+                      <div className="flex items-center gap-1.5"><span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-micro font-medium capitalize text-ink-2">{x.format}</span>{x.late && <span className="text-micro font-medium text-rose-700">Late</span>}{x.status === "changes" && <span className="text-micro font-medium text-amber-800">Changes asked</span>}</div>
+                      <div className="mt-1.5 line-clamp-2 text-ui font-medium leading-snug text-ink">{x.title || x.hook || "Untitled"}</div>
+                      <div className="mt-1.5 text-caption text-muted-foreground">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}{x.time_ist && ` · ${x.time_ist}`}</div>
                     </motion.button>
                   ))}
-                  {!list.length && <div className="rounded-xl border border-dashed border-line-strong px-3 py-6 text-center text-[12px] text-faint">Nothing here</div>}
+                  {!list.length && <div className="rounded-xl border border-dashed border-line-strong px-3 py-6 text-center text-caption text-faint">Nothing here</div>}
                 </div>
               </div>
             );
@@ -145,7 +134,7 @@ function Calendar({ month, items, fests, onFest, onOpen, onNew }: { month: Date;
   const today = isoDay(new Date());
   return (
     <div className="card-surface overflow-hidden">
-      <div className="grid grid-cols-7 border-b border-line text-[12px] text-muted-foreground">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-3 py-2">{d}</div>)}</div>
+      <div className="grid grid-cols-7 border-b border-line text-caption text-muted-foreground">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-3 py-2">{d}</div>)}</div>
       <div className="grid grid-cols-7">
         {days.map((d) => {
           const k = isoDay(d), inMonth = d.getMonth() === month.getMonth();
@@ -153,15 +142,15 @@ function Calendar({ month, items, fests, onFest, onOpen, onNew }: { month: Date;
           return (
             <div key={k} onClick={(e) => { if (e.target === e.currentTarget) onNew(k); }} className={cn("group min-h-28 cursor-pointer border-b border-r border-line p-1.5 [&:nth-child(7n)]:border-r-0 hover:bg-brand-soft/30", !inMonth && "bg-surface-2/50")}>
               <div className="flex items-center justify-between px-1">
-                <span className={cn("grid size-6 place-items-center rounded-full text-[12px] tnum", k === today ? "bg-brand font-medium text-white" : inMonth ? "text-ink-2" : "text-faint")}>{d.getDate()}</span>
+                <span className={cn("grid size-6 place-items-center rounded-full text-caption tnum", k === today ? "bg-brand font-medium text-white" : inMonth ? "text-ink-2" : "text-faint")}>{d.getDate()}</span>
                 <button type="button" aria-label={`Plan a post on ${k}`} onClick={() => onNew(k)} className="grid size-6 place-items-center rounded-md text-faint opacity-40 hover:bg-surface-2 hover:text-ink group-hover:opacity-100"><Plus className="size-3.5" /></button>
               </div>
               <div className="mt-1 space-y-1">
                 {fests.filter((x) => x.date === k).map((x) => (
-                  <button key={x.name} type="button" title={`${x.angle} Click to plan a post the day before.`} onClick={() => onFest(x)} className="flex w-full items-center gap-1 truncate rounded-md border border-dashed border-brand/30 px-1.5 py-0.5 text-left text-[11px] text-brand-ink hover:bg-brand-soft"><PartyPopper className="size-3 shrink-0" /><span className="truncate">{x.name}</span></button>
+                  <button key={x.name} type="button" title={`${x.angle} Click to plan a post the day before.`} onClick={() => onFest(x)} className="flex w-full items-center gap-1 truncate rounded-md border border-dashed border-brand/30 px-1.5 py-0.5 text-left text-micro text-brand-ink hover:bg-brand-soft"><PartyPopper className="size-3 shrink-0" /><span className="truncate">{x.name}</span></button>
                 ))}
                 {list.map((x) => (
-                  <button key={x.id} type="button" onClick={() => onOpen(x)} className={cn("block w-full truncate rounded-md px-1.5 py-1 text-left text-[11.5px] font-medium", TONE[x.status])}>{x.title || x.format}</button>
+                  <button key={x.id} type="button" onClick={() => onOpen(x)} className={cn("block w-full truncate rounded-md px-1.5 py-1 text-left text-caption font-medium", TONE[x.status])}>{x.title || x.format}</button>
                 ))}
               </div>
             </div>
@@ -195,11 +184,11 @@ function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: 
       <motion.aside initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 40, opacity: 0 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
         className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-line bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <div className="flex items-center gap-2"><h2 className="font-display text-[18px] font-semibold">{isNew ? "New post" : "Edit post"}</h2>{!isNew && <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", TONE[f.status])}>{f.status.replace("_", " ")}</span>}</div>
+          <div className="flex items-center gap-2"><h2 className="font-display text-title font-semibold">{isNew ? "New post" : "Edit post"}</h2>{!isNew && <span className={cn("rounded-full px-2 py-0.5 text-micro font-medium", TONE[f.status])}>{f.status.replace("_", " ")}</span>}</div>
           <button type="button" className={btn.icon} onClick={onClose} aria-label="Close"><X /></button>
         </div>
         {!isNew && !demo && (
-          <div className="flex gap-4 border-b border-line px-5 text-[13px]">
+          <div className="flex gap-4 border-b border-line px-5 text-ui">
             {(["details", "activity"] as const).map((k) => (
               <button key={k} type="button" onClick={() => setTab(k)} className={cn("-mb-px border-b-2 py-2.5 font-medium capitalize", tab === k ? "border-ink text-ink" : "border-transparent text-muted-foreground hover:text-ink")}>{k === "activity" ? "Comments & history" : "Details"}</button>
             ))}
@@ -207,17 +196,17 @@ function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: 
         )}
         {tab === "activity" && !isNew ? <Activity id={f.id} m={m} /> : (
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
-          {f.occasion && <div className="flex items-center gap-1.5 text-[12px] text-brand-ink"><PartyPopper className="size-3.5" />For {f.occasion}{f.brief && <span className="text-muted-foreground">· idea in the brief below</span>}</div>}
+          {f.occasion && <div className="flex items-center gap-1.5 text-caption text-brand-ink"><PartyPopper className="size-3.5" />For {f.occasion}{f.brief && <span className="text-muted-foreground">· idea in the brief below</span>}</div>}
           <div className="grid grid-cols-3 gap-3">
-            <label className="text-[12px] text-muted-foreground">Date<input type="date" className={cn(field, "mt-1")} value={f.date} onChange={set("date")} /></label>
-            <label className="text-[12px] text-muted-foreground">Time (IST)<input type="time" className={cn(field, "mt-1")} value={f.time_ist} onChange={set("time_ist")} /></label>
-            <label className="text-[12px] text-muted-foreground">Format<select className={cn(field, "mt-1 capitalize")} value={f.format} onChange={set("format")}>{FORMATS.map((x) => <option key={x}>{x}</option>)}</select></label>
+            <label className="text-caption text-muted-foreground">Date<input type="date" className={cn(field, "mt-1")} value={f.date} onChange={set("date")} /></label>
+            <label className="text-caption text-muted-foreground">Time (IST)<input type="time" className={cn(field, "mt-1")} value={f.time_ist} onChange={set("time_ist")} /></label>
+            <label className="text-caption text-muted-foreground">Format<select className={cn(field, "mt-1 capitalize")} value={f.format} onChange={set("format")}>{FORMATS.map((x) => <option key={x}>{x}</option>)}</select></label>
           </div>
           {([["title", "Title", "5 chai hacks for winter"], ["hook", "Hook (first line)", ""], ["hashtags", "Hashtags (5 at most)", "#chai #winter"], ["cta", "Call to action", "Comment “recipe” for the full list"]] as const).map(([k, l, ph]) => (
-            <label key={k} className="block text-[12px] text-muted-foreground">{l}<input className={cn(field, "mt-1")} placeholder={ph} value={f[k] as string} onChange={set(k)} /></label>
+            <label key={k} className="block text-caption text-muted-foreground">{l}<input className={cn(field, "mt-1")} placeholder={ph} value={f[k] as string} onChange={set(k)} /></label>
           ))}
-          <label className="block text-[12px] text-muted-foreground">Caption<textarea rows={6} className={cn(field, "mt-1 h-auto py-2 leading-relaxed")} value={f.caption} onChange={set("caption")} /></label>
-          <label className="block text-[12px] text-muted-foreground">Shot list / brief<textarea rows={3} className={cn(field, "mt-1 h-auto py-2")} value={f.brief} onChange={set("brief")} /></label>
+          <label className="block text-caption text-muted-foreground">Caption<textarea rows={6} className={cn(field, "mt-1 h-auto py-2 leading-relaxed")} value={f.caption} onChange={set("caption")} /></label>
+          <label className="block text-caption text-muted-foreground">Shot list / brief<textarea rows={3} className={cn(field, "mt-1 h-auto py-2")} value={f.brief} onChange={set("brief")} /></label>
           {!demo && (
             <div>
               <button type="button" className={cn(btn.secondary, "w-full")} disabled={m.write.isPending || !(f.title.trim() || f.hook.trim())}
@@ -227,21 +216,21 @@ function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: 
               </button>
               {hooks.length > 1 && (
                 <div className="mt-3 space-y-1.5">
-                  <div className="text-[12px] text-muted-foreground">Other hooks, tap one to use it</div>
-                  {hooks.map((h) => <button key={h} type="button" onClick={() => setF({ ...f, hook: h })} className={cn("block w-full rounded-lg border px-3 py-2 text-left text-[12.5px]", f.hook === h ? "border-brand bg-brand-soft text-brand-ink" : "border-line hover:bg-surface-2")}>{h}</button>)}
+                  <div className="text-caption text-muted-foreground">Other hooks, tap one to use it</div>
+                  {hooks.map((h) => <button key={h} type="button" onClick={() => setF({ ...f, hook: h })} className={cn("block w-full rounded-lg border px-3 py-2 text-left text-ui", f.hook === h ? "border-brand bg-brand-soft text-brand-ink" : "border-line hover:bg-surface-2")}>{h}</button>)}
                 </div>
               )}
-              <p className="mt-2 text-[11.5px] text-muted-foreground">AI fills only empty fields. Save to keep the result.</p>
+              <p className="mt-2 text-caption text-muted-foreground">AI fills only empty fields. Save to keep the result.</p>
             </div>
           )}
           {!demo && !isNew && f.status !== "posted" && (
             <div className="rounded-xl border border-line p-3.5">
-              <div className="flex items-center gap-2 text-[13px] font-medium text-ink"><MessageCircle className="size-4 text-brand" />Comment-to-DM for this post</div>
-              <p className="mt-1 text-[12px] text-muted-foreground">Pick a DM rule. When this post goes live, Flowingo attaches the rule to it and switches it on.</p>
+              <div className="flex items-center gap-2 text-ui font-medium text-ink"><MessageCircle className="size-4 text-brand" />Comment-to-DM for this post</div>
+              <p className="mt-1 text-caption text-muted-foreground">Pick a DM rule. When this post goes live, Flowingo attaches the rule to it and switches it on.</p>
               {marks.length > 0 && (
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   {marks.map((id) => (
-                    <span key={id} className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-[12px] text-brand-ink">
+                    <span key={id} className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-caption text-brand-ink">
                       {myRules.find((r) => r.id === id)?.name || `Rule ${id}`}
                       <button type="button" aria-label="Unlink rule" className="opacity-60 hover:opacity-100" onClick={() => { const left = marks.filter((x) => x !== id); setMarks(left); m.update.mutate({ id: f.id, caption: compose(f.caption, left) }); }}><X className="size-3" /></button>
                     </span>
@@ -256,7 +245,7 @@ function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: 
                   </select>
                   <button type="button" className={btn.secondary} disabled={!pick || m.armDm.isPending} onClick={() => m.armDm.mutate({ id: f.id, rule_id: Number(pick) }, { onSuccess: () => { setMarks([...marks, Number(pick)]); setPick(""); } })}>Link</button>
                 </div>
-              ) : <p className="mt-2 text-[12px] text-muted-foreground">No DM rules for this account yet. Make one in Automations.</p>}
+              ) : <p className="mt-2 text-caption text-muted-foreground">No DM rules for this account yet. Make one in Automations.</p>}
             </div>
           )}
         </div>
@@ -281,18 +270,18 @@ function Activity({ id, m }: { id: number; m: ReturnType<typeof usePlanMutations
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-5">
-        {d.isLoading && <p className="text-[13px] text-muted-foreground">Loading…</p>}
-        {!d.isLoading && !list.length && <p className="py-8 text-center text-[13px] text-muted-foreground">No comments yet. Status changes show up here too.</p>}
+        {d.isLoading && <p className="text-ui text-muted-foreground">Loading…</p>}
+        {!d.isLoading && !list.length && <p className="py-8 text-center text-ui text-muted-foreground">No comments yet. Status changes show up here too.</p>}
         {list.map((c) => {
           const who = c.author_name || c.author.replace(/^client:/, "") || "Someone";
           const when = new Date(c.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
           const client = c.author.startsWith("client:");
           return c.kind === "status" ? (
-            <div key={c.id} className="flex gap-2 text-[12px] text-muted-foreground"><span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-line-strong" /><span><b className="font-medium text-ink-2">{who}</b>{client && " (client)"} · {c.body.replace(/_/g, " ").replace("->", "→")} · {when}</span></div>
+            <div key={c.id} className="flex gap-2 text-caption text-muted-foreground"><span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-line-strong" /><span><b className="font-medium text-ink-2">{who}</b>{client && " (client)"} · {c.body.replace(/_/g, " ").replace("->", "→")} · {when}</span></div>
           ) : (
             <div key={c.id} className={cn("rounded-xl border p-3", client ? "border-brand/20 bg-brand-soft/40" : "border-line bg-white")}>
-              <div className="text-[12px] text-muted-foreground"><b className="font-medium text-ink">{who}</b>{client && " · client"} · {when}</div>
-              <p className="mt-1 whitespace-pre-wrap text-[13px] text-ink">{c.body}</p>
+              <div className="text-caption text-muted-foreground"><b className="font-medium text-ink">{who}</b>{client && " · client"} · {when}</div>
+              <p className="mt-1 whitespace-pre-wrap text-ui text-ink">{c.body}</p>
             </div>
           );
         })}

@@ -12,6 +12,7 @@ import { demoAlerts, demoBenchmark, demoCompetitors } from "@/lib/demo";
 import { compact } from "@/lib/format";
 import { btn, Card, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
+import { PageHeader } from "@/components/ui/page-header";
 
 export default function Competitors() {
   const demo = useDemo();
@@ -29,42 +30,36 @@ export default function Competitors() {
 
   return (
     <div>
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[32px] font-semibold leading-[38px] text-ink">Competitors</h1>
-          <p className="mt-1.5 flex items-center gap-2 text-[14px] text-muted-foreground">Public numbers from Instagram, refreshed every 12 hours.{demo && <SampleBadge />}</p>
-        </div>
-        <AccountBar />
-      </header>
+      <PageHeader title="Competitors" badge={demo && <SampleBadge />} sub="Public numbers from Instagram, refreshed every 12 hours."><AccountBar /></PageHeader>
 
       <form onSubmit={(e) => { e.preventDefault(); if (handles.trim()) m.add.mutate({ handles, ig }, { onSuccess: (r) => { setFailed(r.errors); setHandles(r.errors.map((x) => x.username).join(" ")); } }); }}
         className="card-surface mb-4 flex flex-col gap-2 p-3 sm:flex-row">
         <input className={cn(field, "flex-1")} placeholder="Add handles, like rivalchai bluebrew.in" value={handles} onChange={(e) => setHandles(e.target.value)} disabled={demo} aria-label="Competitor handles" />
         <button type="submit" className={btn.primary} disabled={demo || m.add.isPending}><Plus />{m.add.isPending ? "Adding…" : "Track"}</button>
-        <span className="self-center px-2 text-[12px] text-muted-foreground">{m.add.isPending ? "Reading public profiles, about 5 s each" : `${list.length} of ${cs.data?.limit ?? 10}`}</span>
+        <span className="self-center px-2 text-caption text-muted-foreground">{m.add.isPending ? "Reading public profiles, about 5 s each" : `${list.length} of ${cs.data?.limit ?? 10}`}</span>
       </form>
       {failed.length > 0 && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-ui text-amber-900">
           <b className="font-medium">Not added:</b>
           <ul className="mt-1 list-disc pl-5">{failed.map((x) => <li key={x.username}>@{x.username}: {x.error}</li>)}</ul>
-          <p className="mt-1 text-[12px]">Only Business and Creator accounts can be tracked. Check the spelling, then try again.</p>
+          <p className="mt-1 text-caption">Only Business and Creator accounts can be tracked. Check the spelling, then try again.</p>
         </div>
       )}
 
       <div className="space-y-5">
         <Card title="You against them" aside={bench ? `Benchmark ${bench.benchmark.er_pct}% for ${bench.benchmark.er_basis}` : ""} pad={false}>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-[13px] tnum">
-              <thead><tr className="border-y border-line text-left text-[12px] text-muted-foreground">{["Account", "Followers", "7 days", "Engagement", "Reel views", "Posts a week", ""].map((h) => <th key={h} className="px-5 py-2.5 font-normal">{h}</th>)}</tr></thead>
+            <table className="w-full min-w-[620px] text-ui tnum">
+              <thead><tr className="border-y border-line text-left text-caption text-muted-foreground">{["Account", "Followers", "7 days", "Engagement", "Reel views", "Posts a week", ""].map((h) => <th key={h} className="px-5 py-2.5 font-normal">{h}</th>)}</tr></thead>
               <tbody>
                 {rows.map((r) => {
                   const c = list.find((x) => x.username === r.username);
                   return (
                     <tr key={r.username} className={cn("border-b border-line last:border-0", r.own && "bg-brand/[.04]")}>
-                      <td className="px-5 py-3"><span role={r.own ? undefined : "button"} tabIndex={r.own || demo ? undefined : 0} onClick={() => !r.own && !demo && setOpen(r.username)} onKeyDown={(e) => e.key === "Enter" && !r.own && !demo && setOpen(r.username)} className={cn("flex items-center gap-2.5", !r.own && !demo && "cursor-pointer hover:text-brand-ink")}>{r.own && <span className="h-6 w-[3px] rounded-full bg-brand" />}<IgAvatar name={r.username} className="size-7" /><b className="font-medium">@{r.username}</b>{r.own && <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10.5px] font-medium text-brand-ink">You</span>}</span></td>
+                      <td className="px-5 py-3"><span role={r.own ? undefined : "button"} tabIndex={r.own || demo ? undefined : 0} onClick={() => !r.own && !demo && setOpen(r.username)} onKeyDown={(e) => e.key === "Enter" && !r.own && !demo && setOpen(r.username)} className={cn("flex items-center gap-2.5", !r.own && !demo && "cursor-pointer hover:text-brand-ink")}>{r.own && <span className="h-6 w-[3px] rounded-full bg-brand" />}<IgAvatar name={r.username} className="size-7" /><b className="font-medium">@{r.username}</b>{r.own && <span className="rounded-full bg-brand-soft px-2 py-0.5 text-micro font-medium text-brand-ink">You</span>}</span></td>
                       <td className="px-5">{compact(r.followers)}</td>
                       <td title={c?.followers_7d == null ? "Needs a week of daily snapshots" : undefined} className={cn("px-5", (c?.followers_7d ?? 0) > 0 ? "text-emerald-700" : (c?.followers_7d ?? 0) < 0 ? "text-rose-700" : "text-muted-foreground")}>{c?.followers_7d != null ? (c.followers_7d > 0 ? "+" : "") + compact(c.followers_7d) : "–"}</td>
-                      <td className="px-5 font-medium">{r.er_median_pct != null ? r.er_median_pct + "%" : "–"}{r.own && r.followers < 1000 && <span className="ml-1 text-[11px] font-normal text-muted-foreground" title="Small accounts get much higher engagement rates; compare with accounts of a similar size.">small account</span>}</td>
+                      <td className="px-5 font-medium">{r.er_median_pct != null ? r.er_median_pct + "%" : "–"}{r.own && r.followers < 1000 && <span className="ml-1 text-micro font-normal text-muted-foreground" title="Small accounts get much higher engagement rates; compare with accounts of a similar size.">small account</span>}</td>
                       <td className="px-5">{compact(r.views_median)}</td>
                       <td className="px-5">{r.posts_per_week ?? "–"}</td>
                       <td className="px-5 text-right">{!r.own && !demo && <button type="button" className={btn.icon} aria-label={`Stop tracking ${r.username}`} onClick={async () => { if (await confirmAsk({ title: `Stop tracking @${r.username}?`, body: "They leave your comparison and alerts. History is kept, so adding them back later picks up where it left off.", confirm: "Stop tracking" })) m.remove.mutate(r.username); }}><X /></button>}</td>
@@ -94,12 +89,12 @@ export default function Competitors() {
                 <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", a.kind === "post_spike" ? "bg-brand-soft text-brand" : a.kind === "follower_spike" ? "bg-emerald-50 text-emerald-700" : "bg-surface-2 text-ink")}>
                   {a.kind === "post_spike" ? <ArrowUpRight className="size-4" /> : a.kind === "follower_spike" ? <TrendingUp className="size-4" /> : <AtSign className="size-4" />}
                 </span>
-                <div className="min-w-0 text-[13px]">
+                <div className="min-w-0 text-ui">
                   <div className="font-medium leading-snug text-ink">{a.title}{!a.seen_at && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-brand align-middle" />}</div>
-                  <div className="text-[12px] text-muted-foreground">{a.body.split(" https")[0]}</div>
+                  <div className="text-caption text-muted-foreground">{a.body.split(" https")[0]}</div>
                 </div>
               </motion.a>
-            )) : <p className="py-6 text-[13px] text-muted-foreground">Spikes, follower jumps and paid partnerships show up here.</p>}
+            )) : <p className="py-6 text-ui text-muted-foreground">Spikes, follower jumps and paid partnerships show up here.</p>}
           </div>
         </Card>
       </div>

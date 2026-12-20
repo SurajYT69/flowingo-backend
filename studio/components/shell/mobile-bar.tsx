@@ -30,7 +30,7 @@ export function MobileBar() {
               {NAV.flatMap((g) => g.items).map((it) => (
                 <li key={it.href}>
                   <Link href={it.href} onClick={() => setOpen(false)} aria-current={it.match(path) ? "page" : undefined}
-                    className={cn("flex h-11 items-center gap-3 rounded-md px-3 text-[15px]", it.match(path) ? "bg-white font-medium text-ink shadow-xs" : "text-ink-2")}>
+                    className={cn("flex h-11 items-center gap-3 rounded-md px-3 text-lead", it.match(path) ? "bg-white font-medium text-ink shadow-xs" : "text-ink-2")}>
                     <it.icon className="size-4" aria-hidden />{it.label}
                   </Link>
                 </li>

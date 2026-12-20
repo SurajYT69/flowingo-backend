@@ -50,13 +50,13 @@ export function CampaignsView() {
                     <Link href={`/campaigns/?id=${c.id}`} aria-current={c.id === id ? "page" : undefined}
                       className={cn("relative flex items-center gap-3 rounded-md px-3 py-2 transition-colors", c.id === id ? "text-ink" : "text-ink-2 hover:bg-black/[.035]")}>
                       {c.id === id && <motion.span layoutId="camp-pill" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgb(0_0_0/.05),0_0_0_1px_var(--line)]" transition={{ type: "spring", stiffness: 380, damping: 34 }} />}
-                      <span className="relative min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium">{c.name}</span><span className="block truncate text-[12px] text-muted-foreground">{c.client || (c.brand ? "@" + c.brand : "No client")}</span></span>
-                      <span className="relative font-mono text-[11px] text-muted-foreground tnum">{c.posts}</span>
+                      <span className="relative min-w-0 flex-1"><span className="block truncate text-body font-medium">{c.name}</span><span className="block truncate text-caption text-muted-foreground">{c.client || (c.brand ? "@" + c.brand : "No client")}</span></span>
+                      <span className="relative font-mono text-micro text-muted-foreground tnum">{c.posts}</span>
                     </Link>
                   </li>
                 ))}
               </ul>
-            ) : <p className="px-3 text-[13px] text-muted-foreground">No campaigns yet.</p>}
+            ) : <p className="px-3 text-ui text-muted-foreground">No campaigns yet.</p>}
           </nav>
         </div>
         {id && camps.data?.some((c) => c.id === id) ? <Detail id={id} /> : <Empty title="Pick or create a campaign">Then paste the links of live posts to track them.</Empty>}
@@ -82,8 +82,8 @@ function Detail({ id }: { id: number }) {
   return (
     <motion.div key={id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-[20px] font-semibold tracking-[-0.02em] text-ink">{c.name}</h2>
-          <p className="text-[13px] text-muted-foreground">{c.client || "No client"}{c.brand ? " · @" + c.brand : ""}{c.budget ? " · budget " + inr(c.budget) : ""}</p></div>
+        <div><h2 className="text-h3 font-semibold tracking-[-0.02em] text-ink">{c.name}</h2>
+          <p className="text-ui text-muted-foreground">{c.client || "No client"}{c.brand ? " · @" + c.brand : ""}{c.budget ? " · budget " + inr(c.budget) : ""}</p></div>
         <div className="flex gap-2">
           <button type="button" className={btn.secondary} onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw aria-hidden className={cn(refresh.isPending && "animate-spin")} />Refresh numbers</button>
           <a className={btn.primary} href={`/report/?campaign=${id}`} target="_blank" rel="noreferrer"><FileText aria-hidden />Client report</a>
@@ -116,17 +116,17 @@ function PostsTable({ c }: { c: Campaign }) {
   const G = "grid grid-cols-[44px_minmax(0,1fr)_72px_80px] md:grid-cols-[44px_minmax(0,1.4fr)_repeat(6,minmax(64px,1fr))] items-center gap-x-4";
   return (
     <div className="card-surface overflow-hidden">
-      <div className={cn(G, "h-10 border-b border-line px-4 text-right text-[12px] text-muted-foreground")}>
+      <div className={cn(G, "h-10 border-b border-line px-4 text-right text-caption text-muted-foreground")}>
         <span /><span className="text-left">Creator</span><span className="hidden md:block">Views</span><span>Likes</span><span className="hidden md:block">Comments</span><span className="hidden md:block">Engagement</span><span className="hidden md:block">Media value</span><span>Cost</span>
       </div>
       <ul>
         {c.posts.map((p) => (
-          <li key={p.shortcode} className={cn(G, "h-16 border-b border-line px-4 text-right text-[13.5px] text-ink last:border-0 tnum")}>
+          <li key={p.shortcode} className={cn(G, "h-16 border-b border-line px-4 text-right text-body text-ink last:border-0 tnum")}>
             <a href={p.url} target="_blank" rel="noreferrer" className="block size-11 overflow-hidden rounded-md bg-surface-2 ring-1 ring-line">
               {p.thumb && <img src={img(p.thumb)!} alt="" className="size-full object-cover" />}
             </a>
             <span className="min-w-0 text-left"><Link href={`/creator/?u=${encodeURIComponent(p.username)}`} className="block truncate font-medium hover:underline">@{p.username}</Link>
-              <span className="block truncate text-[12px] text-muted-foreground">{p.kind || "post"} {p.date ? shortDate(p.date) : ""} · {p.snapshots.length} snapshot{p.snapshots.length === 1 ? "" : "s"}</span></span>
+              <span className="block truncate text-caption text-muted-foreground">{p.kind || "post"} {p.date ? shortDate(p.date) : ""} · {p.snapshots.length} snapshot{p.snapshots.length === 1 ? "" : "s"}</span></span>
             <span className="hidden md:block">{compact(p.views)}</span><span>{compact(p.likes)}</span><span className="hidden md:block">{compact(p.comments)}</span>
             <span className="hidden md:block">{pct(p.er)}</span><span className="hidden md:block">{inr(p.emv)}</span><span>{p.cost ? inr(p.cost) : "–"}</span>
           </li>
@@ -145,8 +145,8 @@ function Utm({ name, creators }: { name: string; creators: string[] }) {
   });
   return (
     <section className="card-surface p-5" aria-labelledby="utm-h">
-      <h3 id="utm-h" className="text-[15px] font-semibold text-ink">Tracking links</h3>
-      <p className="mt-0.5 text-[12.5px] text-muted-foreground">One UTM link per creator in this campaign, for Google Analytics.</p>
+      <h3 id="utm-h" className="text-lead font-semibold text-ink">Tracking links</h3>
+      <p className="mt-0.5 text-ui text-muted-foreground">One UTM link per creator in this campaign, for Google Analytics.</p>
       <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (url.trim()) make.mutate(); }}>
         <input className={field} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Landing page, like yourbrand.in/diwali" aria-label="Landing page" required />
         <button className={cn(btn.secondary, "h-10")}><Link2 aria-hidden />Make links</button>
@@ -154,9 +154,9 @@ function Utm({ name, creators }: { name: string; creators: string[] }) {
       {!!links.length && (
         <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
           {links.map(([u, l]) => (
-            <li key={u} className="flex items-center gap-3 px-3.5 py-2.5 text-[13px]">
+            <li key={u} className="flex items-center gap-3 px-3.5 py-2.5 text-ui">
               <span className="w-32 shrink-0 truncate font-medium text-ink">@{u}</span>
-              <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-2">{l}</code>
+              <code className="min-w-0 flex-1 truncate font-mono text-caption text-ink-2">{l}</code>
               <button type="button" className={btn.icon} aria-label={`Copy link for @${u}`} onClick={() => navigator.clipboard.writeText(l).then(() => toast("Link copied"))}><Copy /></button>
             </li>
           ))}

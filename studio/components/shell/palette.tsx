@@ -51,7 +51,7 @@ export function CommandPalette() {
             <CommandItem key={c.username} value={`creator ${c.username} ${c.name}`} onSelect={() => go(`/creator/?u=${encodeURIComponent(c.username)}`)} className="h-10 rounded-md">
               <Avatar src={img(c.picture)} name={c.name || c.username} size={22} />
               <span className="truncate">{c.name || c.username}</span><span className="truncate text-muted-foreground">@{c.username}</span>
-              <span className="ml-auto text-[11px] text-muted-foreground tnum">{compact(c.followers)}</span>
+              <span className="ml-auto text-micro text-muted-foreground tnum">{compact(c.followers)}</span>
             </CommandItem>
           ))}
         </CommandGroup>

@@ -61,11 +61,11 @@ export function LineChart({ data, height = 240, format, xFormat, tip, label }: {
         {ticks.map((t) => (
           <g key={t}>
             <line x1={m.l} x2={w - m.r} y1={y(t)} y2={y(t)} stroke="var(--line)" />
-            <text x={m.l - 10} y={y(t)} dy="0.32em" textAnchor="end" className="fill-muted-foreground text-[11px] tnum">{format(t)}</text>
+            <text x={m.l - 10} y={y(t)} dy="0.32em" textAnchor="end" className="fill-muted-foreground text-micro tnum">{format(t)}</text>
           </g>
         ))}
         {xticks.map((p, i) => (
-          <text key={i} x={x(p.x)} y={height - 6} textAnchor="middle" className="fill-muted-foreground text-[11px] tnum">{xFormat(p.x)}</text>
+          <text key={i} x={x(p.x)} y={height - 6} textAnchor="middle" className="fill-muted-foreground text-micro tnum">{xFormat(p.x)}</text>
         ))}
         <motion.path key={"a" + path.length + w} d={fill} fill={`url(#${gid})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 0.2 }} />
         <motion.path key={"l" + path.length + w} d={path} fill="none" stroke="var(--ink)" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"
@@ -80,7 +80,7 @@ export function LineChart({ data, height = 240, format, xFormat, tip, label }: {
       <AnimatePresence>
         {cur && hi != null && (
           <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}
-            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-white px-3 py-2 text-[12px] shadow-lg"
+            className="pointer-events-none absolute top-0 z-10 rounded-lg bg-white px-3 py-2 text-caption shadow-lg"
             style={{ left: Math.min(Math.max(0, x(cur.x) + 12), w - 200) }}>
             {tip ? tip(cur, hi) : (<><div className="font-semibold text-ink tnum">{format(cur.y)}</div><div className="text-muted-foreground">{xFormat(cur.x)}</div></>)}
           </motion.div>
@@ -97,7 +97,7 @@ export function Bars({ rows, format = (n: number) => n + "%" }: { rows: { label:
     <ul className="space-y-3">
       {rows.map((r, i) => (
         <li key={r.label}>
-          <div className="mb-1.5 flex items-baseline justify-between text-[13px]"><span className="text-ink-2">{r.label}</span><span className="font-medium text-ink tnum">{format(r.value)}</span></div>
+          <div className="mb-1.5 flex items-baseline justify-between text-ui"><span className="text-ink-2">{r.label}</span><span className="font-medium text-ink tnum">{format(r.value)}</span></div>
           <div className="h-1.5 overflow-hidden rounded-full bg-black/[.05]">
             <motion.div className="h-full rounded-full bg-ink" initial={{ width: 0 }} animate={{ width: (r.value / max) * 100 + "%" }} transition={{ duration: 0.7, delay: 0.05 * i, ease: [0.22, 1, 0.36, 1] }} />
           </div>

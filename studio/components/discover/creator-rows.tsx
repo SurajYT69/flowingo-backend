@@ -28,7 +28,7 @@ export function CreatorRows({ rows, loading, sort, dir, onSort, selected, onSele
   const allOn = !!selected && rows.length > 0 && rows.every((r) => selected.has(r.username));
   return (
     <div className="card-surface overflow-hidden">
-      <div className={cn(GRID, "h-10 border-b border-line px-4 text-[12px] text-muted-foreground")}>
+      <div className={cn(GRID, "h-10 border-b border-line px-4 text-caption text-muted-foreground")}>
         {onSelect ? <Checkbox aria-label="Select all" checked={allOn} onCheckedChange={(c) => rows.forEach((r) => onSelect(r.username, !!c))} /> : <span />}
         <span>Creator</span>
         <span className="hidden md:block">Niche</span>
@@ -44,7 +44,7 @@ export function CreatorRows({ rows, loading, sort, dir, onSort, selected, onSele
       {loading ? (
         <ul aria-busy>{Array.from({ length: 8 }, (_, i) => (
           <li key={i} className={cn(GRID, "h-[64px] border-b border-line px-4 last:border-0")}>
-            <Skeleton className="size-4 rounded-[4px]" />
+            <Skeleton className="size-4 rounded-sm" />
             <div className="flex items-center gap-3"><Skeleton className="size-9 rounded-full" /><div className="space-y-1.5"><Skeleton className="h-3 w-36" /><Skeleton className="h-3 w-24" /></div></div>
             <Skeleton className="hidden h-3 w-20 md:block" />
             {cols.map((c) => <Skeleton key={c.key} className="ml-auto hidden h-3 w-12 md:block" />)}
@@ -53,8 +53,8 @@ export function CreatorRows({ rows, loading, sort, dir, onSort, selected, onSele
         </ul>
       ) : rows.length === 0 ? (
         empty ?? <div className="px-6 py-16 text-center">
-          <div className="text-[15px] font-medium text-ink">No creators match</div>
-          <p className="mt-1 text-[13px] text-muted-foreground">Loosen a filter, or add handles from Add creators.</p>
+          <div className="text-lead font-medium text-ink">No creators match</div>
+          <p className="mt-1 text-ui text-muted-foreground">Loosen a filter, or add handles from Add creators.</p>
         </div>
       ) : (
         <ul>
@@ -71,11 +71,11 @@ export function CreatorRows({ rows, loading, sort, dir, onSort, selected, onSele
                   <Link href={`/creator/?u=${encodeURIComponent(r.username)}`} className="flex min-w-0 items-center gap-3 outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring">
                     <Avatar src={img(r.picture)} name={r.name || r.username} size={36} className="transition-transform duration-200 group-hover:scale-[1.04]" />
                     <span className="min-w-0">
-                      <span className="block truncate text-[14px] font-medium text-ink">{r.name || r.username}</span>
-                      <span className="block truncate text-[12.5px] text-muted-foreground">@{r.username}{r.city?.tier1?.[0] || r.city?.tier2?.[0] ? " · " + cap(r.city.tier1[0] || r.city.tier2[0]) : ""}</span>
+                      <span className="block truncate text-body font-medium text-ink">{r.name || r.username}</span>
+                      <span className="block truncate text-ui text-muted-foreground">@{r.username}{r.city?.tier1?.[0] || r.city?.tier2?.[0] ? " · " + cap(r.city.tier1[0] || r.city.tier2[0]) : ""}</span>
                     </span>
                   </Link>
-                  <span className="hidden truncate text-[13px] text-ink-2 md:block">{r.niches.slice(0, 2).map(cap).join(", ") || "–"}</span>
+                  <span className="hidden truncate text-ui text-ink-2 md:block">{r.niches.slice(0, 2).map(cap).join(", ") || "–"}</span>
                   <Num>{compact(r.followers)}</Num>
                   <Num muted={weak} title={weak ? "Under 1K followers: too few to compare fairly" : undefined}>{pct(r.er_median)}</Num>
                   <Num>{compact(r.views_median)}</Num>
@@ -95,5 +95,5 @@ export function CreatorRows({ rows, loading, sort, dir, onSort, selected, onSele
 }
 
 function Num({ children, muted, title }: { children: React.ReactNode; muted?: boolean; title?: string }) {
-  return <span title={title} className={cn("hidden text-right text-[13.5px] tnum md:block", muted ? "text-faint" : "text-ink")}>{children}</span>;
+  return <span title={title} className={cn("hidden text-right text-body tnum md:block", muted ? "text-faint" : "text-ink")}>{children}</span>;
 }

@@ -32,11 +32,11 @@ export function Asker() {
     <Dialog open={!!q} onOpenChange={(o) => !o && close(false)}>
       {q && (
         <DialogContent className="gap-0 rounded-2xl p-6 shadow-lg sm:max-w-[420px]" showCloseButton={false}>
-          <DialogTitle className="text-[17px] font-semibold text-ink">{q.title}</DialogTitle>
-          {q.body && <DialogDescription className="mt-1.5 text-[13px] text-muted-foreground">{q.body}</DialogDescription>}
+          <DialogTitle className="text-title font-semibold text-ink">{q.title}</DialogTitle>
+          {q.body && <DialogDescription className="mt-1.5 text-ui text-muted-foreground">{q.body}</DialogDescription>}
           <form className="mt-5" onSubmit={(e) => { e.preventDefault(); if (q.kind === "text" && !v.trim()) return; close(true); }}>
             {q.kind === "text" && (
-              <label className="block"><span className="mb-1.5 block text-[12px] text-muted-foreground">{q.label}</span>
+              <label className="block"><span className="mb-1.5 block text-caption text-muted-foreground">{q.label}</span>
                 <textarea autoFocus rows={3} className={cn(field, "h-auto py-2")} value={v} onChange={(e) => setV(e.target.value)} placeholder={q.placeholder} /></label>
             )}
             <div className="mt-5 flex justify-end gap-2">

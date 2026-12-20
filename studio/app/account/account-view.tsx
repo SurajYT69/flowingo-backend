@@ -76,7 +76,7 @@ export function AccountView() {
       </PageHeader>
 
       {quiet && (
-        <div className="mb-6 flex items-start gap-2.5 rounded-xl bg-black/[.035] px-4 py-3 text-[13px] text-ink-2">
+        <div className="mb-6 flex items-start gap-2.5 rounded-xl bg-black/[.035] px-4 py-3 text-ui text-ink-2">
           <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <p><span className="font-medium text-ink">No activity in the last {days} days.</span> Instagram reports no views or reach for @{pr?.username} in this period. Numbers appear here after you post. Read-only: Flowingo never posts for you.</p>
         </div>
@@ -90,9 +90,9 @@ export function AccountView() {
             <Tag key={c.key} {...(c.chart ? { type: "button" as const, onClick: () => setMetric(c.chart!), "aria-pressed": on } : {})}
               className={cn("relative border-b border-r border-line px-5 py-4 text-left md:border-b-0 last:border-r-0", c.chart && "transition-colors hover:bg-black/[.02]", on && "bg-white")}>
               {on && <motion.span layoutId="metric-bar" className="absolute inset-x-0 top-0 h-[2px] bg-ink" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
-              <div className={cn("text-[12px]", on ? "text-ink" : "text-muted-foreground")}>{c.label || <Skeleton className="h-3 w-20" />}</div>
-              <div className="mt-1 text-[20px] font-semibold tracking-[-0.02em] text-ink tnum">{c.v != null ? compact(c.v) : <Skeleton className="mt-1.5 h-5 w-16" />}</div>
-              <div className="mt-0.5 truncate text-[11.5px] text-muted-foreground">{c.hint}</div>
+              <div className={cn("text-caption", on ? "text-ink" : "text-muted-foreground")}>{c.label || <Skeleton className="h-3 w-20" />}</div>
+              <div className="mt-1 text-h3 font-semibold tracking-[-0.02em] text-ink tnum">{c.v != null ? compact(c.v) : <Skeleton className="mt-1.5 h-5 w-16" />}</div>
+              <div className="mt-0.5 truncate text-caption text-muted-foreground">{c.hint}</div>
             </Tag>
           );
         })}
@@ -101,22 +101,22 @@ export function AccountView() {
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <section className="card-surface p-5" aria-labelledby="chart-h">
           <div className="mb-4 flex items-baseline justify-between">
-            <h2 id="chart-h" className="text-[15px] font-semibold text-ink">Daily {metric === "followers" ? "new followers" : "reach"}</h2>
-            <span className="text-[12px] text-muted-foreground">Last {days} days</span>
+            <h2 id="chart-h" className="text-lead font-semibold text-ink">Daily {metric === "followers" ? "new followers" : "reach"}</h2>
+            <span className="text-caption text-muted-foreground">Last {days} days</span>
           </div>
           {!ins ? <Skeleton className="h-[260px] w-full rounded-lg" /> : series.some((x) => x.value > 0) ? (
             <motion.div key={metric + days} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }}>
               <LineChart label={`Daily ${metric}`} height={260} format={compact} xFormat={(x) => x.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                 data={series.map((x) => ({ x: new Date(x.date + "T12:00:00"), y: x.value }))} />
             </motion.div>
-          ) : <p className="grid h-[260px] place-items-center rounded-lg bg-[linear-gradient(180deg,transparent,rgb(0_0_0/.025))] text-[13px] text-muted-foreground">{metric === "followers" ? "No new followers" : "No reach"} in the last {days} days</p>}
+          ) : <p className="grid h-[260px] place-items-center rounded-lg bg-[linear-gradient(180deg,transparent,rgb(0_0_0/.025))] text-ui text-muted-foreground">{metric === "followers" ? "No new followers" : "No reach"} in the last {days} days</p>}
         </section>
         <Card title="Where views come from">
           {!ins ? <Skeleton className="h-40" /> : ins.views_by_format.length || ins.views_by_audience.length ? (<>
             <Bars rows={share([...ins.views_by_format].sort((x, y) => y.value - x.value))} />
             <div className="my-5 h-px bg-line" />
             <Bars rows={share(ins.views_by_audience.filter((r) => r.key !== "UNKNOWN"))} />
-          </>) : <p className="text-[13px] text-muted-foreground">No views in this period.</p>}
+          </>) : <p className="text-ui text-muted-foreground">No views in this period.</p>}
         </Card>
       </div>
 
@@ -125,7 +125,7 @@ export function AccountView() {
         {(["age", "gender", "city"] as const).map((k) => (
           <Card key={k} title={k === "city" ? "Top cities" : cap(k)} aside="Of followers">
             {!d ? <Skeleton className="h-36" /> : d.audience[k]?.length ? <Bars rows={share(d.audience[k].slice(0, k === "gender" ? 3 : 5), (x) => (k === "gender" ? LABELS[x] || x : x))} />
-              : <p className="text-[13px] text-muted-foreground">Instagram shares audience data from 100 followers.</p>}
+              : <p className="text-ui text-muted-foreground">Instagram shares audience data from 100 followers.</p>}
           </Card>
         ))}
       </div>
@@ -133,20 +133,20 @@ export function AccountView() {
       <div className="mt-6">
         <Card title="Best time to post" aside={bt?.slots.length && !bt.enough ? `Based on ${bt.posts_analysed} posts. Post 10+ for a reliable answer` : "IST, by median interactions"}>
           {bt?.slots.length ? <Bars format={(n) => compact(n)} rows={bt.slots.map((s) => ({ label: `${DAYS[s.weekday]} ${String(s.block * 3).padStart(2, "0")}–${String(s.block * 3 + 3).padStart(2, "0")}h`, value: Math.round(s.median_engagement) }))} />
-            : <p className="text-[13px] text-muted-foreground">No posts yet.</p>}
+            : <p className="text-ui text-muted-foreground">No posts yet.</p>}
         </Card>
       </div>
 
       <section className="mt-8" aria-labelledby="posts-h">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="posts-h" className="text-[15px] font-semibold text-ink">Posts</h2>
-          {sm && sm.posts > 0 && <span className="text-[12px] text-muted-foreground tnum">{sm.posts} posts · median {compact(sm.median_views)} views · {pct(sm.median_engagement_on_reach)} engagement on reach</span>}
+          <h2 id="posts-h" className="text-lead font-semibold text-ink">Posts</h2>
+          {sm && sm.posts > 0 && <span className="text-caption text-muted-foreground tnum">{sm.posts} posts · median {compact(sm.median_views)} views · {pct(sm.median_engagement_on_reach)} engagement on reach</span>}
         </div>
         {!p.data ? <Skeleton className="h-60 rounded-xl" /> : !posts.length ? (
-          <div className="card-surface px-6 py-12 text-center text-[13px] text-muted-foreground">No posts yet.</div>
+          <div className="card-surface px-6 py-12 text-center text-ui text-muted-foreground">No posts yet.</div>
         ) : (
           <div className="card-surface overflow-hidden">
-            <div className={cn(PG, "h-10 border-b border-line px-4 text-right text-[12px] text-muted-foreground")}>
+            <div className={cn(PG, "h-10 border-b border-line px-4 text-right text-caption text-muted-foreground")}>
               <span /><SortH sort={sort} setSort={setSort} k="date" label="Post" cls="justify-start text-left" />
               <SortH sort={sort} setSort={setSort} k="views" label="Views" /><SortH sort={sort} setSort={setSort} k="reach" label="Reach" />
               <SortH sort={sort} setSort={setSort} k="likes" label="Likes" cls="hidden md:inline-flex" /><SortH sort={sort} setSort={setSort} k="comments" label="Comments" cls="hidden md:inline-flex" /><SortH sort={sort} setSort={setSort} k="shares" label="Shares" cls="hidden md:inline-flex" />
@@ -157,12 +157,12 @@ export function AccountView() {
                 const K = x.kind === "reel" || x.kind === "video" ? Play : x.kind === "carousel" ? Layers : ImageIcon;
                 const small = (x.reach || 0) < 50;
                 return (
-                  <motion.li layout key={x.id} transition={{ type: "spring", stiffness: 380, damping: 34 }} className={cn(PG, "h-16 border-b border-line px-4 text-right text-[13.5px] text-ink last:border-0 hover:bg-black/[.018] tnum")}>
+                  <motion.li layout key={x.id} transition={{ type: "spring", stiffness: 380, damping: 34 }} className={cn(PG, "h-16 border-b border-line px-4 text-right text-body text-ink last:border-0 hover:bg-black/[.018] tnum")}>
                     <a href={x.url} target="_blank" rel="noreferrer" className="relative grid size-11 place-items-center overflow-hidden rounded-md bg-[linear-gradient(135deg,#F4F4F5,#E9E9EC)] text-ink-2 ring-1 ring-line">
                       {x.thumb ? <img src={img(x.thumb)!} alt="" className="size-full object-cover" /> : <K className="size-4" aria-hidden />}
                       {x.id === sm?.best_post && <Star className="absolute left-1 top-1 size-3 fill-white text-white drop-shadow" aria-label="Best post" />}
                     </a>
-                    <span className="min-w-0 text-left"><span className="block truncate">{x.caption || "(no caption)"}</span><span className="block text-[12px] text-muted-foreground">{cap(x.kind)} · {shortDate(x.date)}</span></span>
+                    <span className="min-w-0 text-left"><span className="block truncate">{x.caption || "(no caption)"}</span><span className="block text-caption text-muted-foreground">{cap(x.kind)} · {shortDate(x.date)}</span></span>
                     <span>{compact(x.views)}</span><span>{compact(x.reach)}</span>
                     <span className="hidden md:block">{compact(x.likes)}</span><span className="hidden md:block">{compact(x.comments)}</span><span className="hidden md:block">{compact(x.shares)}</span>
                     <span className="hidden md:block">{compact(x.saves)}</span><span className="hidden md:block">{x.watch_s != null ? x.watch_s + "s" : "–"}</span>

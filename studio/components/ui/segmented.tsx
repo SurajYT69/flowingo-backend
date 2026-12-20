@@ -14,8 +14,8 @@ export function Segmented<T extends string | number>({ value, onChange, options,
         const on = o.value === value;
         return (
           <button key={String(o.value)} type="button" role="radio" aria-checked={on} onClick={() => onChange(o.value)}
-            className={cn("relative h-full rounded-[6px] px-3 text-[13px] font-medium transition-colors duration-150", on ? "text-ink" : "text-muted-foreground hover:text-ink")}>
-            {on && <motion.span layoutId={id} className="absolute inset-0 rounded-[6px] bg-white shadow-[0_1px_2px_rgb(0_0_0/.08),0_0_0_.5px_rgb(0_0_0/.06)]" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
+            className={cn("relative h-full rounded-sm px-3 text-ui font-medium transition-colors duration-150", on ? "text-ink" : "text-muted-foreground hover:text-ink")}>
+            {on && <motion.span layoutId={id} className="absolute inset-0 rounded-sm bg-white shadow-[0_1px_2px_rgb(0_0_0/.08),0_0_0_.5px_rgb(0_0_0/.06)]" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
             <span className="relative tnum">{o.label}</span>
           </button>
         );

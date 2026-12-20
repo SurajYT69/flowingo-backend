@@ -43,8 +43,8 @@ export function ReportView() {
         <Link href={camp ? `/campaigns/?id=${camp}` : list ? `/lists/?id=${list}` : "/"} className={btn.ghost}><ArrowLeft aria-hidden />Back to Flowingo</Link>
         <div className="flex items-center gap-2">
           {list ? (
-            <label className="flex items-center gap-2 text-[13px] text-ink-2">Sort by
-              <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-9 rounded-md border border-line-strong bg-white px-2 text-[13px] text-ink">
+            <label className="flex items-center gap-2 text-ui text-ink-2">Sort by
+              <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-9 rounded-md border border-line-strong bg-white px-2 text-ui text-ink">
                 {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
@@ -55,7 +55,7 @@ export function ReportView() {
       </div>
       <article className="mx-auto mb-12 mt-2 w-[210mm] max-w-[calc(100vw-32px)] bg-white px-[16mm] py-[18mm] shadow-[0_8px_32px_-8px_rgb(0_0_0/.12)] print:m-0 print:w-auto print:max-w-none print:p-0 print:shadow-none">
         {camp ? <CampaignReport id={camp} onDoc={setDoc} /> : list ? <ListReport id={list} sort={sort} onDoc={setDoc} /> : <p>Open a report from a shortlist or a campaign.</p>}
-        <footer className="mt-8 flex justify-between gap-6 border-t border-line pt-3 text-[11px] text-muted-foreground">
+        <footer className="mt-8 flex justify-between gap-6 border-t border-line pt-3 text-micro text-muted-foreground">
           <span>Prepared {today()}</span>
           <span className="text-right">Engagement is the median of posts older than 48 hours. Costs and media value are estimates. Public data via Instagram.</span>
         </footer>
@@ -68,15 +68,15 @@ export function ReportView() {
 function Cover({ kicker, title, meta }: { kicker: string; title: string; meta: string }) {
   return (
     <header className="mb-7 flex items-start justify-between border-b border-line pb-5">
-      <div><div className="text-[12px] text-muted-foreground">{kicker}</div>
-        <h1 className="mt-1 text-[34px] font-semibold leading-tight tracking-[-0.03em] text-ink">{title}</h1>
-        <div className="mt-1 text-[13px] text-muted-foreground">{meta}</div></div>
+      <div><div className="text-caption text-muted-foreground">{kicker}</div>
+        <h1 className="mt-1 text-h1 font-semibold leading-tight tracking-[-0.03em] text-ink">{title}</h1>
+        <div className="mt-1 text-ui text-muted-foreground">{meta}</div></div>
       <Logo className="h-[22px] w-auto" />
     </header>
   );
 }
 const Fig = ({ label, value }: { label: string; value: string }) => (
-  <div className="rounded-lg bg-surface-2 px-4 py-3"><div className="text-[11px] text-muted-foreground">{label}</div><div className="mt-1 text-[20px] font-semibold tracking-[-0.02em] text-ink tnum">{value}</div></div>
+  <div className="rounded-lg bg-surface-2 px-4 py-3"><div className="text-micro text-muted-foreground">{label}</div><div className="mt-1 text-h3 font-semibold tracking-[-0.02em] text-ink tnum">{value}</div></div>
 );
 
 const FOOTER: [string, string] = ["", "Engagement is the median of posts older than 48 hours. Costs and media value are estimates. Public data via Instagram."];
@@ -138,11 +138,11 @@ function ListReport({ id, sort, onDoc }: { id: number; sort: Sort; onDoc: (d: Pd
         <section key={b.u} className="grid grid-cols-[1fr_210px] gap-5 border-t border-line py-4 [break-inside:avoid]">
           <div>
             <div className="flex items-center gap-3"><Avatar src={b.avatar} name={b.name} size={42} />
-              <div><div className="text-[15px] font-semibold text-ink">{b.name}</div><div className="text-[12px] text-muted-foreground">{b.sub}</div></div></div>
-            <dl className="mt-3 grid grid-cols-4 gap-2 text-[11px] text-muted-foreground">
-              {b.stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="mt-0.5 text-[14px] font-medium text-ink tnum">{v}</dd></div>)}
+              <div><div className="text-lead font-semibold text-ink">{b.name}</div><div className="text-caption text-muted-foreground">{b.sub}</div></div></div>
+            <dl className="mt-3 grid grid-cols-4 gap-2 text-micro text-muted-foreground">
+              {b.stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="mt-0.5 text-body font-medium text-ink tnum">{v}</dd></div>)}
             </dl>
-            <p className="mt-2 text-[12px] leading-5 text-ink-2">{b.note}</p>
+            <p className="mt-2 text-caption leading-5 text-ink-2">{b.note}</p>
           </div>
           <div className="grid grid-cols-3 gap-1">
             {b.thumbs.map((t, i) => t ? <img key={b.ids[i]} src={t} alt="" className="aspect-[4/5] w-full rounded object-cover" /> : <span key={b.ids[i]} className="aspect-[4/5] rounded bg-surface-2" />)}
@@ -175,7 +175,7 @@ function CampaignReport({ id, onDoc }: { id: number; onDoc: (d: PdfDoc | null) =
     <>
       <Cover {...view.cover} />
       <div className="mb-7 grid grid-cols-4 gap-2">{view.figs.map(([k, v]) => <Fig key={k} label={k} value={v} />)}</div>
-      <table className="w-full border-collapse text-[12px]">
+      <table className="w-full border-collapse text-caption">
         <thead><tr className="border-b border-line text-left text-muted-foreground">
           {HEAD.map((h, i) => <th key={h} className={"py-2 font-normal " + (i > 1 ? "text-right" : "")}>{h}</th>)}
         </tr></thead>

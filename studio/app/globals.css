@@ -50,6 +50,17 @@
   --color-warn: var(--warn);
   --color-bad: var(--bad);
 
+  /* Type scale (Phase 1, 2026-12-21): use these, never text-[Npx]. */
+  --text-micro: 11px;   --text-micro--line-height: 14px;
+  --text-caption: 12px; --text-caption--line-height: 16px;
+  --text-ui: 13px;      --text-ui--line-height: 18px;
+  --text-body: 14px;    --text-body--line-height: 20px;
+  --text-lead: 16px;    --text-lead--line-height: 24px;
+  --text-title: 18px;   --text-title--line-height: 24px;
+  --text-h3: 20px;      --text-h3--line-height: 26px;
+  --text-kpi: 26px;     --text-kpi--line-height: 32px;
+  --text-h1: 32px;      --text-h1--line-height: 38px;
+
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;

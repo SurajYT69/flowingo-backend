@@ -33,13 +33,13 @@ export default function Suggestions() {
         <Empty title="No suggestions yet">Add more creators: the accounts they tag show up here.</Empty>
       ) : (
         <div className="card-surface overflow-hidden">
-          <div className={cn(GRID, "h-10 border-b border-line px-4 text-[12px] text-muted-foreground")}>
+          <div className={cn(GRID, "h-10 border-b border-line px-4 text-caption text-muted-foreground")}>
             <span /><span>Account</span><span className="hidden md:block">Tagged by</span><span className="text-right">Posts</span><span className="hidden text-right md:block">Sponsored</span>
           </div>
           <ul>
             {s.data.filter((x) => !saved.has(x.handle)).map((x, i) => (
               <motion.li key={x.handle} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 20) * 0.012 }}
-                className={cn(GRID, "h-12 border-b border-line px-4 text-[13px] last:border-0", sel.has(x.handle) ? "bg-black/[.025]" : "hover:bg-black/[.018]")}>
+                className={cn(GRID, "h-12 border-b border-line px-4 text-ui last:border-0", sel.has(x.handle) ? "bg-black/[.025]" : "hover:bg-black/[.018]")}>
                 <Checkbox aria-label={`Select @${x.handle}`} checked={sel.has(x.handle)} onCheckedChange={(c) => setSel((p) => { const n = new Set(p); if (c) n.add(x.handle); else n.delete(x.handle); return n; })} />
                 <a href={`https://instagram.com/${x.handle}`} target="_blank" rel="noreferrer" className="truncate font-medium text-ink hover:underline">@{x.handle}</a>
                 <span className="hidden truncate text-muted-foreground md:block">
@@ -52,7 +52,7 @@ export default function Suggestions() {
           </ul>
         </div>
       )}
-      <p className="mt-3 text-[12.5px] text-muted-foreground">Detected from caption credits, because Instagram&apos;s API removes the @ from captions. Some may be brands, friends or private.</p>
+      <p className="mt-3 text-ui text-muted-foreground">Detected from caption credits, because Instagram&apos;s API removes the @ from captions. Some may be brands, friends or private.</p>
     </>
   );
 }

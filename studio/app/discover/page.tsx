@@ -91,11 +91,11 @@ export default function Discover() {
         <span className="sr-only">Search creators</span>
         <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} type="search" autoComplete="off"
           placeholder="Food creators in Delhi, 50k se zyada followers, 2%+ engagement"
-          className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-faint" />
+          className="h-full min-w-0 flex-1 bg-transparent text-lead text-ink outline-none placeholder:text-faint" />
         {res.isFetching && <span className="size-3.5 animate-spin rounded-full border-[1.5px] border-line-strong border-t-ink" aria-label="Searching" />}
-        <kbd className="hidden rounded-[5px] border border-line bg-surface-2 px-1.5 font-mono text-[11px] leading-[18px] text-muted-foreground sm:block">/</kbd>
+        <kbd className="hidden rounded-sm border border-line bg-surface-2 px-1.5 font-mono text-micro leading-[18px] text-muted-foreground sm:block">/</kbd>
       </label>
-      <p className="mt-2.5 min-h-5 px-1 text-[13px] text-muted-foreground" aria-live="polite">
+      <p className="mt-2.5 min-h-5 px-1 text-ui text-muted-foreground" aria-live="polite">
         {dq.trim() ? (bits.length ? <>Reading this as <span className="font-medium text-ink">{bits.join(" · ")}</span></> : "No filters found in that sentence, showing name and bio matches") : null}
       </p>
 
@@ -108,7 +108,7 @@ export default function Discover() {
         <MultiChip label="Niche" values={niches} options={allNiches.data || []} onChange={setNiches} />
         {anyFilter && (
           <button type="button" onClick={() => { setQ(""); setSize(""); setEr(""); setRisk(""); setLang(""); setTier(""); setNiches([]); }}
-            className="ml-1 h-8 rounded-full px-2 text-[13px] text-muted-foreground underline-offset-4 hover:text-ink hover:underline">Clear all</button>
+            className="ml-1 h-8 rounded-full px-2 text-ui text-muted-foreground underline-offset-4 hover:text-ink hover:underline">Clear all</button>
         )}
       </div>
 

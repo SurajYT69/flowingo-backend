@@ -20,7 +20,7 @@ export function Toaster() {
       <AnimatePresence>
         {m && (
           <motion.div key={m.id} initial={{ opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 4 }}
-            className="rounded-full bg-ink px-4 py-2 text-[13px] text-white shadow-lg">{m.text}</motion.div>
+            className="rounded-full bg-ink px-4 py-2 text-ui text-white shadow-lg">{m.text}</motion.div>
         )}
       </AnimatePresence>
     </div>

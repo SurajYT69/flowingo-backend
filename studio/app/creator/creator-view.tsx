@@ -52,7 +52,7 @@ function Profile({ c }: { c: Creator }) {
 
   return (
     <article>
-      <button type="button" onClick={() => (history.length > 1 ? router.back() : router.push("/discover/"))} className="group mb-6 inline-flex items-center gap-1.5 text-[13px] text-muted-foreground transition-colors hover:text-ink">
+      <button type="button" onClick={() => (history.length > 1 ? router.back() : router.push("/discover/"))} className="group mb-6 inline-flex items-center gap-1.5 text-ui text-muted-foreground transition-colors hover:text-ink">
         <ArrowLeft className="size-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" aria-hidden />Back
       </button>
 
@@ -61,21 +61,21 @@ function Profile({ c }: { c: Creator }) {
           <Avatar src={img(c.profile_picture_url)} name={c.name || c.username} size={76} />
         </motion.div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-[28px] font-semibold leading-[34px] tracking-[-0.025em] text-ink">{c.name || c.username}</h1>
-          <p className="mt-1 text-[14px] text-muted-foreground">
+          <h1 className="text-kpi font-semibold leading-[34px] tracking-[-0.025em] text-ink">{c.name || c.username}</h1>
+          <p className="mt-1 text-body text-muted-foreground">
             @{c.username}{loc ? ` · ${loc}` : ""}{m.languages?.length ? ` · ${m.languages.map(cap).join(", ")}` : ""}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            {m.niches.map((n) => <span key={n} className="rounded-full border border-line-strong px-2.5 py-0.5 text-[12px] text-ink-2">{cap(n)}</span>)}
-            {m.sub_niche && <span className="rounded-full bg-black/[.045] px-2.5 py-0.5 text-[12px] text-ink-2">{m.sub_niche}</span>}
-            <button type="button" onClick={() => setEditNiche(!editNiche)} aria-expanded={editNiche} className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-[12px] text-muted-foreground transition-colors hover:bg-black/5 hover:text-ink">
+            {m.niches.map((n) => <span key={n} className="rounded-full border border-line-strong px-2.5 py-0.5 text-caption text-ink-2">{cap(n)}</span>)}
+            {m.sub_niche && <span className="rounded-full bg-black/[.045] px-2.5 py-0.5 text-caption text-ink-2">{m.sub_niche}</span>}
+            <button type="button" onClick={() => setEditNiche(!editNiche)} aria-expanded={editNiche} className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-caption text-muted-foreground transition-colors hover:bg-black/5 hover:text-ink">
               <Pencil className="size-3" aria-hidden />Edit niche
             </button>
-            <span className="text-[11.5px] text-faint">by {m.niche_source === "gemini" ? "Gemini" : m.niche_source === "manual" ? "you" : "keywords"}</span>
+            <span className="text-caption text-faint">by {m.niche_source === "gemini" ? "Gemini" : m.niche_source === "manual" ? "you" : "keywords"}</span>
           </div>
           {editNiche && <NicheEditor u={c.username} current={m.niches} onDone={() => setEditNiche(false)} />}
-          {c.biography && <p className="mt-3 line-clamp-2 max-w-[68ch] text-[13.5px] text-ink-2">{c.biography.split(/\n+/).map((s) => s.trim()).filter((s) => s && !/^[-–•.]+$/.test(s)).join(" · ")}</p>}
-          {m.brand_safe === false && <p className="mt-2 text-[13px] text-bad">Not brand safe{m.safety_note ? ": " + m.safety_note : ""}</p>}
+          {c.biography && <p className="mt-3 line-clamp-2 max-w-[68ch] text-body text-ink-2">{c.biography.split(/\n+/).map((s) => s.trim()).filter((s) => s && !/^[-–•.]+$/.test(s)).join(" · ")}</p>}
+          {m.brand_safe === false && <p className="mt-2 text-ui text-bad">Not brand safe{m.safety_note ? ": " + m.safety_note : ""}</p>}
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
           <a href={`https://www.instagram.com/${c.username}/`} target="_blank" rel="noreferrer" className={btn.ghost}>Instagram<ArrowUpRight aria-hidden /></a>
@@ -88,7 +88,7 @@ function Profile({ c }: { c: Creator }) {
             <DropdownMenuTrigger className={btn.primary}><Columns3 aria-hidden />{c.pipeline ? cap(c.pipeline.stage) : "Add to pipeline"}<ChevronDown className="opacity-70" aria-hidden /></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48 rounded-xl p-1.5 shadow-lg">
               <DropdownMenuRadioGroup value={c.pipeline?.stage || ""} onValueChange={(s) => pipe.mutate({ users: [c.username], stage: String(s) })}>
-                {stages.map((s) => <DropdownMenuRadioItem key={s} value={s} className="h-8 rounded-md text-[13px]">{cap(s)}</DropdownMenuRadioItem>)}
+                {stages.map((s) => <DropdownMenuRadioItem key={s} value={s} className="h-8 rounded-md text-ui">{cap(s)}</DropdownMenuRadioItem>)}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -109,8 +109,8 @@ function Profile({ c }: { c: Creator }) {
           <section className="card-surface p-5" aria-labelledby="perf-h">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 id="perf-h" className="text-[15px] font-semibold text-ink">Last {posts.length} posts</h2>
-                <p className="text-[12.5px] text-muted-foreground">Hover a point to see the post. Arrow keys work too.</p>
+                <h2 id="perf-h" className="text-lead font-semibold text-ink">Last {posts.length} posts</h2>
+                <p className="text-ui text-muted-foreground">Hover a point to see the post. Arrow keys work too.</p>
               </div>
               <Segmented label="Metric" value={metric} onChange={setMetric}
                 options={[{ value: "er", label: "Engagement" }, ...(hasViews ? [{ value: "views" as Metric, label: "Views" }] : []), { value: "likes", label: "Likes" }, { value: "comments", label: "Comments" }]} />
@@ -119,13 +119,13 @@ function Profile({ c }: { c: Creator }) {
               <LineChart label={`${metric} per post, oldest to newest`} height={250} format={fmt} xFormat={(d) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                 data={posts.map((p) => ({ x: new Date(p.date + "T12:00:00"), y: p[metric] as number | null, id: p.id }))}
                 tip={(pt) => { const p = posts.find((x) => x.id === pt.id)!; return <PostTip p={p} value={fmt(pt.y as number)} best={p.id === m.best_post} />; }} />
-            ) : <p className="py-10 text-center text-[13px] text-muted-foreground">Instagram gives no {metric} for these posts (views come only for reels and videos).</p>}
+            ) : <p className="py-10 text-center text-ui text-muted-foreground">Instagram gives no {metric} for these posts (views come only for reels and videos).</p>}
           </section>
 
           <section aria-labelledby="posts-h">
             <div className="mb-3 flex items-baseline justify-between">
-              <h2 id="posts-h" className="text-[15px] font-semibold text-ink">Recent posts</h2>
-              <span className="flex items-center gap-1 text-[12px] text-muted-foreground"><Star className="size-3 fill-ink text-ink" aria-hidden />Best by engagement · faded: under 48 h, still counting</span>
+              <h2 id="posts-h" className="text-lead font-semibold text-ink">Recent posts</h2>
+              <span className="flex items-center gap-1 text-caption text-muted-foreground"><Star className="size-3 fill-ink text-ink" aria-hidden />Best by engagement · faded: under 48 h, still counting</span>
             </div>
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {(m.posts || []).slice(0, 12).map((p, i) => {
@@ -139,7 +139,7 @@ function Profile({ c }: { c: Creator }) {
                       )}
                       <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-black/35 text-white backdrop-blur-sm"><K className="size-3" aria-hidden /></span>
                       {p.id === m.best_post && <span className="absolute left-2 top-2 grid size-6 place-items-center rounded-full bg-white text-ink shadow-sm" title="Best post by engagement"><Star className="size-3 fill-ink" aria-hidden /></span>}
-                      <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-2.5 pb-2 pt-7 text-[11.5px] font-medium text-white">
+                      <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-2.5 pb-2 pt-7 text-caption font-medium text-white">
                         <span className="inline-flex items-center gap-1 tnum">
                           {p.views != null && <Play className="size-3 fill-white" aria-hidden />}
                           {p.views != null ? compact(p.views) : `${compact(p.likes)} likes`}
@@ -158,16 +158,16 @@ function Profile({ c }: { c: Creator }) {
 
         <aside className="space-y-4">
           <Card title="Fake-follower risk">
-            <RiskDot band={m.risk?.band} className="text-[15px] font-medium text-ink" />
-            <ul className="mt-2 space-y-1.5 text-[13px] text-ink-2">{(m.risk?.reasons || []).map((r) => <li key={r}>{r}</li>)}</ul>
-            <p className="mt-3 text-[12px] text-muted-foreground">Signals from public numbers, not proof. Audience data needs the creator&apos;s own login.</p>
+            <RiskDot band={m.risk?.band} className="text-lead font-medium text-ink" />
+            <ul className="mt-2 space-y-1.5 text-ui text-ink-2">{(m.risk?.reasons || []).map((r) => <li key={r}>{r}</li>)}</ul>
+            <p className="mt-3 text-caption text-muted-foreground">Signals from public numbers, not proof. Audience data needs the creator&apos;s own login.</p>
           </Card>
           <Card title="Cost estimate">
-            <div className="text-[22px] font-semibold tracking-[-0.02em] text-ink tnum">{costRange(m.cost)}<span className="ml-1 text-[13px] font-normal text-muted-foreground">per reel</span></div>
-            {m.cost && <p className="mt-2 text-[12.5px] leading-5 text-muted-foreground">{m.cost.basis}. {m.cost.note}</p>}
+            <div className="text-h3 font-semibold tracking-[-0.02em] text-ink tnum">{costRange(m.cost)}<span className="ml-1 text-ui font-normal text-muted-foreground">per reel</span></div>
+            {m.cost && <p className="mt-2 text-ui leading-5 text-muted-foreground">{m.cost.basis}. {m.cost.note}</p>}
           </Card>
           <Card title="Profile">
-            <dl className="grid grid-cols-[104px_1fr] gap-y-2 text-[13px]">
+            <dl className="grid grid-cols-[104px_1fr] gap-y-2 text-ui">
               <dt className="text-muted-foreground">Style</dt><dd className="text-ink">{cap(m.content_style || "–")}</dd>
               <dt className="text-muted-foreground">Language</dt><dd className="text-ink">{m.content_language || (m.languages || []).map(cap).join(", ") || "–"}</dd>
               <dt className="text-muted-foreground">Location</dt><dd className="text-ink">{loc || "–"}{m.city?.tier ? <span className="text-muted-foreground"> · {m.city.tier}</span> : null}</dd>
@@ -177,7 +177,7 @@ function Profile({ c }: { c: Creator }) {
             </dl>
           </Card>
           <Card title="By format" aside="Engagement · views">
-            <ul className="space-y-2 text-[13px]">
+            <ul className="space-y-2 text-ui">
               {Object.entries(m.by_kind || {}).sort((a, b) => (b[1].er ?? 0) - (a[1].er ?? 0)).map(([k, v]) => (
                 <li key={k} className="flex items-baseline justify-between"><span className="text-ink-2">{cap(k)}s · {v.posts}</span>
                   <span className="text-ink tnum">{pct(v.er)}{v.views != null && <span className="ml-2 text-muted-foreground">{compact(v.views)}</span>}</span></li>
@@ -185,7 +185,7 @@ function Profile({ c }: { c: Creator }) {
             </ul>
           </Card>
           <YouTubeCard c={c} onLinked={() => qc.invalidateQueries({ queryKey: qk.creator(c.username) })} />
-          <p className="px-1 text-[12px] text-muted-foreground">Fetched {(c.fetched_at || "").replace("T", " ").slice(0, 16)} UTC{m.likes_hidden ? " · this creator hides like counts" : ""}</p>
+          <p className="px-1 text-caption text-muted-foreground">Fetched {(c.fetched_at || "").replace("T", " ").slice(0, 16)} UTC{m.likes_hidden ? " · this creator hides like counts" : ""}</p>
         </aside>
       </div>
     </article>
@@ -207,7 +207,7 @@ function NicheEditor({ u, current, onDone }: { u: string; current: string[]; onD
         {all.map((n) => {
           const on = pick.includes(n);
           return <button key={n} type="button" aria-pressed={on} onClick={() => setPick(on ? pick.filter((x) => x !== n) : pick.length < 3 ? [...pick, n] : pick)}
-            className={cn("h-7 rounded-full border px-2.5 text-[12px] transition-colors", on ? "border-ink bg-ink text-white" : "border-line-strong bg-white text-ink-2 hover:border-ink/30")}>{cap(n)}</button>;
+            className={cn("h-7 rounded-full border px-2.5 text-caption transition-colors", on ? "border-ink bg-ink text-white" : "border-line-strong bg-white text-ink-2 hover:border-ink/30")}>{cap(n)}</button>;
         })}
       </div>
       <div className="mt-3 flex items-center gap-2">
@@ -224,7 +224,7 @@ function YouTubeCard({ c, onLinked }: { c: Creator; onLinked: () => void }) {
   return (
     <Card title="YouTube">
       {c.youtube ? (
-        <dl className="grid grid-cols-[104px_1fr] gap-y-2 text-[13px]">
+        <dl className="grid grid-cols-[104px_1fr] gap-y-2 text-ui">
           <dt className="text-muted-foreground">Channel</dt><dd><a className="text-ink underline decoration-line-strong underline-offset-4" href={`https://youtube.com/${c.youtube.handle || "channel/" + c.youtube.id}`} target="_blank" rel="noreferrer">{c.youtube.title}</a></dd>
           <dt className="text-muted-foreground">Subscribers</dt><dd className="text-ink tnum">{compact(c.youtube.subscribers)}</dd>
           <dt className="text-muted-foreground">Median views</dt><dd className="text-ink tnum">{compact(c.youtube.median_views)}<span className="text-muted-foreground"> · last 15</span></dd>
@@ -234,7 +234,7 @@ function YouTubeCard({ c, onLinked }: { c: Creator; onLinked: () => void }) {
           <input className={cn(field, "h-9")} value={h} onChange={(e) => setH(e.target.value)} placeholder="@channelname" aria-label="YouTube handle" />
           <button className={btn.secondary} disabled={link.isPending}>Link</button>
         </form>
-      ) : <p className="text-[13px] text-muted-foreground">YouTube numbers are not switched on for this workspace yet.</p>}
+      ) : <p className="text-ui text-muted-foreground">YouTube numbers are not switched on for this workspace yet.</p>}
     </Card>
   );
 }
@@ -248,25 +248,25 @@ function Tagged({ c }: { c: Creator }) {
   return (
     <section aria-labelledby="tag-h">
       <div className="mb-3 flex items-baseline justify-between">
-        <h2 id="tag-h" className="text-[15px] font-semibold text-ink">Tagged accounts</h2>
-        <span className="flex items-center gap-1 text-[12px] text-muted-foreground"><Star className="size-3 fill-ink text-ink" aria-hidden />in a sponsored post</span>
+        <h2 id="tag-h" className="text-lead font-semibold text-ink">Tagged accounts</h2>
+        <span className="flex items-center gap-1 text-caption text-muted-foreground"><Star className="size-3 fill-ink text-ink" aria-hidden />in a sponsored post</span>
       </div>
       {collabs.length ? (
         <ul className="card-surface divide-y divide-line">
           {collabs.map((x) => (
-            <li key={x.handle} className="flex h-12 items-center gap-3 px-4 text-[13px]">
+            <li key={x.handle} className="flex h-12 items-center gap-3 px-4 text-ui">
               <a href={`https://instagram.com/${x.handle}`} target="_blank" rel="noreferrer" className="min-w-0 truncate font-medium text-ink hover:underline">@{x.handle}</a>
               {x.sponsored > 0 && <Star className="size-3 shrink-0 fill-ink text-ink" aria-label="Sponsored" />}
               <span className="ml-auto shrink-0 text-muted-foreground tnum">{x.posts} post{x.posts > 1 ? "s" : ""} · {shortDate(x.last)}</span>
               {saved.has(x.handle) ? <Link href={`/creator/?u=${encodeURIComponent(x.handle)}`} className={cn(btn.ghost, btn.sm)}>Open</Link>
-                : failed[x.handle] ? <span className="w-16 text-right text-[12px] text-faint" title={failed[x.handle]}>Not public</span>
+                : failed[x.handle] ? <span className="w-16 text-right text-caption text-faint" title={failed[x.handle]}>Not public</span>
                 : <button type="button" className={cn(btn.ghost, btn.sm)} disabled={busy === x.handle}
                     onClick={() => { setBusy(x.handle); f.mutate({ handles: x.handle }, { onSettled: () => setBusy(null), onSuccess: ([r]) => { if (r?.ok) toast("@" + r.handle + " added"); else setFailed((s) => ({ ...s, [x.handle]: r?.message || "Failed" })); } }); }}>
                     {busy === x.handle ? "Fetching…" : "Fetch"}</button>}
             </li>
           ))}
         </ul>
-      ) : <p className="text-[13px] text-muted-foreground">No tagged accounts in the last 25 posts.</p>}
+      ) : <p className="text-ui text-muted-foreground">No tagged accounts in the last 25 posts.</p>}
     </section>
   );
 }
@@ -274,9 +274,9 @@ function Tagged({ c }: { c: Creator }) {
 function Num({ label, value, hint, muted }: { label: string; value: React.ReactNode; hint?: string; muted?: boolean }) {
   return (
     <div className="border-b border-line px-5 py-4 md:border-b-0">
-      <div className="text-[12px] text-muted-foreground">{label}</div>
-      <div className={cn("mt-1 text-[20px] font-semibold tracking-[-0.02em] tnum", muted ? "text-faint" : "text-ink")}>{value}</div>
-      {hint && <div className="mt-0.5 truncate text-[11.5px] text-muted-foreground">{hint}</div>}
+      <div className="text-caption text-muted-foreground">{label}</div>
+      <div className={cn("mt-1 text-h3 font-semibold tracking-[-0.02em] tnum", muted ? "text-faint" : "text-ink")}>{value}</div>
+      {hint && <div className="mt-0.5 truncate text-caption text-muted-foreground">{hint}</div>}
     </div>
   );
 }
@@ -288,7 +288,7 @@ function PostTip({ p, value, best }: { p: Post; value: string; best: boolean }) 
         <img src={img(p.thumb)!} alt="" className="h-14 w-11 shrink-0 rounded-md object-cover" />
       )}
       <div className="min-w-0">
-        <div className="text-[14px] font-semibold text-ink tnum">{value}{best && <Star className="ml-1 inline size-3 fill-ink" aria-label="Best post" />}</div>
+        <div className="text-body font-semibold text-ink tnum">{value}{best && <Star className="ml-1 inline size-3 fill-ink" aria-label="Best post" />}</div>
         <div className="text-muted-foreground">{shortDate(p.date)} · {cap(p.kind)}{p.sponsored ? " · sponsored" : ""}{p.age_h < 48 ? " · still counting" : ""}</div>
         <div className="mt-0.5 line-clamp-1 text-ink-2">{p.caption}</div>
       </div>

@@ -45,26 +45,26 @@ export default function Review() {
     <div className="min-h-dvh bg-background">
       <div className="mx-auto max-w-3xl px-5 py-10">
         <header className="mb-8">
-          <div className="text-[13px] font-medium text-brand-ink">Flowingo · content review</div>
-          <h1 className="mt-1 text-[30px] font-semibold leading-tight text-ink">Posts to review</h1>
-          {data && <p className="mt-1.5 text-[14px] text-muted-foreground">{data.items.length} posts, {waiting} waiting for you. This link works until {new Date(data.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "long" })}.</p>}
+          <div className="text-ui font-medium text-brand-ink">Flowingo · content review</div>
+          <h1 className="mt-1 text-h1 font-semibold leading-tight text-ink">Posts to review</h1>
+          {data && <p className="mt-1.5 text-body text-muted-foreground">{data.items.length} posts, {waiting} waiting for you. This link works until {new Date(data.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "long" })}.</p>}
         </header>
 
-        {err && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13.5px] text-rose-800">{err}</div>}
-        {!err && !data && <p className="text-[14px] text-muted-foreground">Loading…</p>}
+        {err && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-body text-rose-800">{err}</div>}
+        {!err && !data && <p className="text-body text-muted-foreground">Loading…</p>}
 
         {data && (
           <>
-            <label className="mb-6 block max-w-xs text-[12.5px] text-muted-foreground">Your name (shown with your replies)
+            <label className="mb-6 block max-w-xs text-ui text-muted-foreground">Your name (shown with your replies)
               <input className={cn(field, "mt-1")} placeholder="Priya from Chai Co." value={name} onChange={(e) => keepName(e.target.value)} />
             </label>
             <div className="space-y-4">
               {data.items.map((i) => <ItemCard key={i.id} i={i} tok={tok} name={name} onDone={() => load(tok)} />)}
-              {!data.items.length && <p className="text-[14px] text-muted-foreground">Nothing to review in this link.</p>}
+              {!data.items.length && <p className="text-body text-muted-foreground">Nothing to review in this link.</p>}
             </div>
           </>
         )}
-        <p className="mt-10 text-center text-[12px] text-faint">Shared with you by your social media team through Flowingo.</p>
+        <p className="mt-10 text-center text-caption text-faint">Shared with you by your social media team through Flowingo.</p>
       </div>
     </div>
   );
@@ -86,19 +86,19 @@ function ItemCard({ i, tok, name, onDone }: { i: RItem; tok: string; name: strin
 
   return (
     <article className="card-surface p-5">
-      <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+      <div className="flex flex-wrap items-center gap-2 text-ui">
         <span className="font-medium text-ink tnum">{new Date(i.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}{i.time_ist ? ` · ${i.time_ist.slice(0, 5)} IST` : ""}</span>
-        <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium capitalize text-ink-2">{i.format}</span>
-        <span className={cn("ml-auto rounded-full px-2.5 py-0.5 text-[11.5px] font-medium", tone)}>{label}</span>
+        <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-micro font-medium capitalize text-ink-2">{i.format}</span>
+        <span className={cn("ml-auto rounded-full px-2.5 py-0.5 text-caption font-medium", tone)}>{label}</span>
       </div>
-      <h2 className="mt-3 text-[17px] font-semibold leading-snug text-ink">{i.title || i.hook || "Untitled post"}</h2>
-      {i.hook && i.title && <p className="mt-1.5 text-[14px] font-medium text-ink-2">“{i.hook}”</p>}
-      {caption && <p className="mt-3 whitespace-pre-wrap text-[13.5px] leading-relaxed text-ink-2">{caption}</p>}
-      {(i.hashtags || i.cta) && <p className="mt-3 text-[13px] text-muted-foreground">{i.cta && <span className="text-ink-2">{i.cta}</span>}{i.cta && i.hashtags && " · "}{i.hashtags}</p>}
-      {i.permalink && <a href={i.permalink} target="_blank" rel="noreferrer" className="mt-3 inline-block text-[13px] font-medium text-brand-ink hover:underline">See it on Instagram</a>}
+      <h2 className="mt-3 text-title font-semibold leading-snug text-ink">{i.title || i.hook || "Untitled post"}</h2>
+      {i.hook && i.title && <p className="mt-1.5 text-body font-medium text-ink-2">“{i.hook}”</p>}
+      {caption && <p className="mt-3 whitespace-pre-wrap text-body leading-relaxed text-ink-2">{caption}</p>}
+      {(i.hashtags || i.cta) && <p className="mt-3 text-ui text-muted-foreground">{i.cta && <span className="text-ink-2">{i.cta}</span>}{i.cta && i.hashtags && " · "}{i.hashtags}</p>}
+      {i.permalink && <a href={i.permalink} target="_blank" rel="noreferrer" className="mt-3 inline-block text-ui font-medium text-brand-ink hover:underline">See it on Instagram</a>}
 
       {i.comments.length > 0 && (
-        <ul className="mt-4 space-y-1.5 border-t border-line pt-3 text-[12.5px]">
+        <ul className="mt-4 space-y-1.5 border-t border-line pt-3 text-ui">
           {i.comments.filter((c) => c.kind === "comment" || c.body.includes(":")).slice(-5).map((c, n) => (
             <li key={n} className="text-muted-foreground"><b className="font-medium text-ink-2">{c.author_name || "Team"}</b>: {c.kind === "status" ? c.body.replace(/^.*?:\s*/, "") : c.body}</li>
           ))}
@@ -122,7 +122,7 @@ function ItemCard({ i, tok, name, onDone }: { i: RItem; tok: string; name: strin
               <button type="button" className={btn.ghost} onClick={() => setMode("comment")}><MessageSquare />Comment</button>
             </div>
           )}
-          {msg && <p className="mt-2 text-[12.5px] text-muted-foreground">{msg}</p>}
+          {msg && <p className="mt-2 text-ui text-muted-foreground">{msg}</p>}
         </div>
       )}
     </article>

@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { cn } from "@/lib/utils";
 
 const chip = (on: boolean) => cn(
-  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-[background-color,border-color,color] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-ui transition-[background-color,border-color,color] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
   on ? "border-ink/80 bg-ink text-white" : "border-line-strong bg-white text-ink-2 hover:border-ink/30 hover:text-ink");
 
 export function FilterChip({ label, value, options, onChange }: {
@@ -20,7 +20,7 @@ export function FilterChip({ label, value, options, onChange }: {
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56 rounded-xl p-1.5 shadow-lg">
           <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange(String(v))}>
-            {options.map((o) => <DropdownMenuRadioItem key={o.value} value={o.value} className="h-8 rounded-md text-[13px]">{o.label}</DropdownMenuRadioItem>)}
+            {options.map((o) => <DropdownMenuRadioItem key={o.value} value={o.value} className="h-8 rounded-md text-ui">{o.label}</DropdownMenuRadioItem>)}
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -47,7 +47,7 @@ export function MultiChip({ label, values, options, onChange }: {
         </DropdownMenuTrigger>
         <DropdownMenuContent className="max-h-80 w-56 rounded-xl p-1.5 shadow-lg">
           {options.map((o) => (
-            <DropdownMenuCheckboxItem key={o} checked={values.includes(o)} closeOnClick={false} className="h-8 rounded-md text-[13px]"
+            <DropdownMenuCheckboxItem key={o} checked={values.includes(o)} closeOnClick={false} className="h-8 rounded-md text-ui"
               onCheckedChange={(c) => onChange(c ? [...values, o] : values.filter((v) => v !== o))}>{cap(o)}</DropdownMenuCheckboxItem>
           ))}
         </DropdownMenuContent>
