@@ -63,7 +63,7 @@ export default function Settings() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" sub={ws ? `${ws.name} · you are ${ws.role}` : "Workspace, accounts, team and limits"} />
+      <PageHeader title="Settings" sub={ws ? `${ws.name} workspace · ${ws.role}` : "Accounts, team and limits"} />
 
       {note && (
         <div className={cn("flex items-center gap-2.5 rounded-xl border px-4 py-3 text-ui", note.ok ? "border-good/30 bg-good/10 text-good" : "border-bad/30 bg-bad/10 text-bad")}>
@@ -77,9 +77,9 @@ export default function Settings() {
             {(cons.data?.accounts || []).map((a) => (
               <li key={a.ig_user_id} className="flex items-center gap-3 px-5 py-3.5">
                 <IgAvatar src={a.picture} name={a.username} className="size-9" />
-                <div className="min-w-0 flex-1"><div className="font-medium text-ink">@{a.username}</div><div className="text-caption text-muted-foreground">{a.account_type || "Unified"} · connected {a.connected_at ? new Date(a.connected_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : ""}</div></div>
+                <div className="min-w-0 flex-1"><div className="font-medium text-ink">@{a.username}</div><div className="text-caption text-muted-foreground">{(a.account_type || "unified").replace(/^./, (x) => x.toUpperCase())} · connected {a.connected_at ? new Date(a.connected_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : ""}</div></div>
                 {a.status === "active"
-                  ? <span className="rounded-full bg-soft px-2.5 py-1 text-caption font-medium text-ink">Active</span>
+                  ? <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground"><span className="size-2 rounded-full bg-live" />Connected</span>
                   : <button type="button" onClick={connect} className="rounded-full bg-bad/10 px-2.5 py-1 text-caption font-medium text-bad hover:bg-bad/15">Reconnect</button>}
                 {canAdmin && <button type="button" className={btn.icon} aria-label={`Disconnect @${a.username}`} onClick={async () => { if (await confirmAsk({ title: `Disconnect @${a.username}?`, body: "Its DM rules stop, and daily metrics stop saving. Saved history is kept. You can connect it again with Meta.", confirm: "Disconnect" })) team.disconnect.mutate(a.ig_user_id); }}><X /></button>}
               </li>
@@ -93,20 +93,20 @@ export default function Settings() {
           </div>
         </Card>
 
-        <Card title="Usage & limits">
+        <Card title="Limits">
           <div className="space-y-5">
             {usage.data ? (
               <div>
-                <div className="flex items-baseline justify-between text-ui"><span className="flex items-center gap-2 text-ink-2"><Gauge className="size-4 text-brand" />Creator lookups</span><span className="font-medium tnum">{usage.data.used} of {usage.data.limit}</span></div>
+                <div className="flex items-baseline justify-between text-ui"><span className="flex items-center gap-2 text-ink-2"><Gauge className="size-4 text-muted-foreground" />Creator lookups this month</span><span className="font-medium tnum">{usage.data.used} of {usage.data.limit}</span></div>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/[.06]"><span className="block h-full rounded-full bg-brand" style={{ width: `${Math.min(100, (usage.data.used / usage.data.limit) * 100)}%` }} /></div>
                 <p className="mt-1.5 text-caption text-muted-foreground">{usage.data.creators} creators in this workspace. Resets on the 1st (IST).</p>
               </div>
             ) : <p className="text-ui text-muted-foreground">Loading…</p>}
             <div className="rounded-xl border border-line bg-background p-3.5 text-ui leading-relaxed text-ink-2">
-              <b>DMs:</b> up to 500 an hour per account (Meta allows 750). <b>Competitors:</b> 10 per workspace. <b>AI writing:</b> 60 drafts a day. <b>Claude connector:</b> use Flowingo from Claude, see below.
+              <span className="font-medium text-ink">DMs</span> up to 500 an hour per account (Meta allows 750) · <span className="font-medium text-ink">Competitors</span> 10 per workspace · <span className="font-medium text-ink">AI writing</span> 60 drafts a day
             </div>
             <div className="flex flex-wrap gap-3 text-ui">
-              <a href="/ai-privacy" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-ink hover:underline"><Shield className="size-3.5" />AI & LLM Notice</a>
+              <a href="/ai-privacy" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-ink hover:underline"><Shield className="size-3.5" />How AI is used</a>
               <a href="/privacy" target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-ink hover:underline">Privacy policy</a>
               <a href="/data-deletion" target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-ink hover:underline">Data deletion</a>
             </div>
@@ -115,8 +115,8 @@ export default function Settings() {
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card title="Creator opt-in media kit link" aside="DPDP-aligned, read-only">
-          <p className="mb-3 text-ui text-muted-foreground">Invite a creator to share verified audience demographics and Reel/Story reach via Meta Unified login. Revocable anytime.</p>
+        <Card title="Creator media kit link" aside="Read-only, creator can revoke">
+          <p className="mb-3 text-ui text-muted-foreground">A creator connects through Meta and shares their real audience and Reel and Story reach with you. They can take it back anytime</p>
           <form onSubmit={makeOptin} className="flex gap-2">
             <input className={field} placeholder="@creatorhandle (optional)" value={optHandle} onChange={(e) => setOptHandle(e.target.value)} />
             <button type="submit" className={btn.primary}><Link2 className="size-4" />Create link</button>
@@ -129,7 +129,7 @@ export default function Settings() {
           )}
         </Card>
 
-        <Card title="India creator payout calculator" aside="TDS u/s 194C + GST">
+        <Card title="Creator payout" aside="TDS under 194C, plus GST">
           <form onSubmit={calcPayout} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             <label className="text-caption text-muted-foreground">Base fee (INR)<input className={cn(field, "mt-1")} value={gross} onChange={(e) => setGross(e.target.value)} /></label>
             <label className="text-caption text-muted-foreground">TDS (%)<select className={cn(field, "mt-1")} value={tdsPct} onChange={(e) => setTdsPct(e.target.value)}><option value="1">1% (Individual)</option><option value="2">2% (Company)</option><option value="0">0%</option></select></label>
@@ -149,7 +149,7 @@ export default function Settings() {
       </div>
 
       {canAdmin && (
-        <Card title="Claude connector (MCP)" aside="Apps that can use this workspace" pad={false}>
+        <Card title="Claude connector" aside="Apps that can use this workspace" pad={false}>
           <ul className="divide-y divide-line">
             {clients.map((c) => (
               <li key={c.id} className="flex items-center gap-3 px-5 py-3">

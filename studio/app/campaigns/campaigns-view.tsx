@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { Copy, FileText, Link2, Plus, RefreshCw } from "lucide-react";
-import { PageHeader, Stat } from "@/components/ui/page-header";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatGrid } from "@/components/ui/stat";
 import { Empty, ErrorNote, btn, field } from "@/components/ui/kit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
@@ -96,14 +97,21 @@ function Detail({ id }: { id: number }) {
         </div>
       </div>
 
-      <section className="card-surface grid grid-cols-2 gap-6 p-5 md:grid-cols-3 xl:grid-cols-6">
-        <Stat label="Views" value={t.views ? compact(t.views) : "–"} hint={`${c.posts.length} posts · ${creators.length} creators`} />
-        <Stat label="Engagements" value={compact(t.engagements)} hint={`${compact(t.likes)} likes · ${compact(t.comments)} comments`} />
-        <Stat label="Est. media value" value={inr(t.emv)} hint="Estimated" />
-        <Stat label="Spend" value={t.cost ? inr(t.cost) : "–"} hint={c.budget ? pct(t.cost / c.budget) + " of budget" : "Add costs per post"} />
-        <Stat label="Cost / engagement" value={t.cpe ? "₹" + t.cpe : "–"} hint="Spend ÷ likes and comments" />
-        <Stat label="Cost / 1K views" value={t.cpm ? "₹" + t.cpm : "–"} hint="Spend ÷ views × 1,000" />
-      </section>
+      <StatGrid cols={3} items={[
+        {
+          label: "Spend", hero: true,
+          value: t.cost ? inr(t.cost) : null,
+          note: c.budget ? (
+            <span className="flex w-full items-center gap-2">{pct(t.cost / c.budget)} of {inr(c.budget)}
+              <span aria-hidden className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/20"><span className={cn("block h-full rounded-full", t.cost > c.budget ? "bg-[#FFC2C2]" : "bg-white")} style={{ width: `${Math.min(100, (t.cost / c.budget) * 100)}%` }} /></span>
+            </span>) : "Add a cost to each post",
+        },
+        { label: "Views", value: t.views ? compact(t.views) : null, note: t.views ? `${c.posts.length} posts · ${creators.length} creators` : "Views come only from reels and videos" },
+        { label: "Cost per 1K views", value: t.cpm ? "₹" + t.cpm : null, note: t.cpm ? "Spend ÷ views × 1,000" : "Needs spend and views" },
+        { label: "Engagements", value: compact(t.engagements), note: `${compact(t.likes)} likes · ${compact(t.comments)} comments` },
+        { label: "Cost per engagement", value: t.cpe ? "₹" + t.cpe : null, note: t.cpe ? "Spend ÷ likes and comments" : "Needs spend" },
+        { label: "Media value", value: inr(t.emv), note: "Estimate, what this reach would cost as ads", info: "Earned media value: an estimate from views and engagement, not money received." },
+      ]} />
 
       <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_120px_auto]" onSubmit={(e) => { e.preventDefault(); if (p.url && p.username) add.mutate(); }}>
         <input className={field} value={p.url} onChange={(e) => setP({ ...p, url: e.target.value })} placeholder="Post or reel link, like instagram.com/reel/…" aria-label="Post link" required />

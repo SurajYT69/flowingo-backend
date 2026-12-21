@@ -45,7 +45,7 @@ export default function PipelinePage() {
       {p.isError ? <ErrorNote error={p.error} /> : !p.data ? <Skeleton className="h-[420px] rounded-xl" /> : (
         <LayoutGroup>
           {/* Stage picker (on phone selects the visible stage; on desktop scrolls to column) */}
-          <div className="mb-4 flex flex-wrap gap-1.5 text-ui">
+          <div className="mb-4 flex flex-wrap gap-1.5 text-ui md:hidden">
             {stages.map((s) => {
               const n = p.data.items.filter((i) => i.stage === s).length;
               const selected = activePhoneStage === s;
@@ -59,10 +59,10 @@ export default function PipelinePage() {
                   }}
                   className={cn(
                     "min-h-[36px] rounded-full border px-3 py-1 transition-colors",
-                    selected ? "border-brand bg-brand-soft text-brand-ink md:border-line md:bg-card md:text-ink-2" : n ? "border-brand/30 bg-brand-soft text-brand-ink" : "border-line bg-card text-muted-foreground"
+                    selected ? "border-ink bg-ink text-card" : "border-line bg-card text-ink-2"
                   )}
                 >
-                  {cap(s)} <b className="font-medium tnum">{n}</b>
+                  {cap(s)} <span className="tnum opacity-70">{n}</span>
                 </button>
               );
             })}

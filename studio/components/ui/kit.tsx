@@ -18,8 +18,8 @@ export function Card({ title, aside, children, className, pad = true }: { title?
     <section className={cn("card-surface", pad && "p-5", className)}>
       {(title || aside) && (
         <div className={cn("mb-3 flex items-baseline justify-between gap-3", !pad && "px-5 pt-5")}>
-          {title && <h2 className="text-caption font-medium text-muted-foreground">{title}</h2>}
-          {aside && <div className="text-caption text-muted-foreground">{aside}</div>}
+          {title && <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">{title}</h2>}
+          {aside && <div className="text-ui text-muted-foreground">{aside}</div>}
         </div>
       )}
       {children}

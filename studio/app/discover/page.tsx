@@ -3,13 +3,12 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, Plus, Search, Sparkles } from "lucide-react";
-import { PageHeader, Stat } from "@/components/ui/page-header";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatGrid } from "@/components/ui/stat";
 import { FilterChip, MultiChip } from "@/components/discover/filter-chip";
 import { CreatorRows, type SortKey } from "@/components/discover/creator-rows";
 import { SelectionBar } from "@/components/discover/selection-bar";
 import { ErrorNote, btn } from "@/components/ui/kit";
-import { Skeleton } from "@/components/ui/skeleton";
-import { InfoTip } from "@/components/ui/tooltip";
 import { api, csvUrl, type SearchQuery } from "@/lib/api";
 import { qk, useNiches } from "@/lib/queries";
 import type { CreatorRow, SearchFilters } from "@/lib/types";
@@ -177,39 +176,14 @@ export default function Discover() {
         )}
       </div>
 
-      <section aria-label="Summary" className="mt-8 grid grid-cols-2 gap-6 md:grid-cols-4">
-        <Stat
-          label="Creators"
-          value={initialLoading ? <Skeleton className="mt-1 h-6 w-16" /> : stats.n}
-          hint={initialLoading ? undefined : anyFilter ? "Matching your search" : "Saved in database"}
-        />
-        <Stat
-          label="Median engagement on followers"
-          value={initialLoading ? <Skeleton className="mt-1 h-6 w-16" /> : pct(stats.er)}
-          hint="Accounts over 1K followers"
-        />
-        <Stat
-          label={
-            <span className="inline-flex items-center gap-1">
-              Low risk
-              {!initialLoading && (
-                <InfoTip>
-                  {stats.withRisk ? `${stats.lowRisk} of ${stats.withRisk} with data` : "No risk data yet"}
-                </InfoTip>
-              )}
-            </span>
-          }
-          value={initialLoading ? <Skeleton className="mt-1 h-6 w-20" /> : stats.withRisk ? `${stats.lowRisk} of ${stats.withRisk}` : "–"}
-          hint={initialLoading ? undefined : stats.notChecked > 0 ? `${stats.notChecked} not checked` : "With data"}
-        />
-        <Stat
-          label="Median cost per reel"
-          value={initialLoading ? <Skeleton className="mt-1 h-6 w-24" /> : stats.medLow != null && stats.medHigh != null ? `${inr(stats.medLow)}–${lakh(stats.medHigh)}` : "–"}
-          hint="Before agency fee"
-        />
-      </section>
+      <StatGrid className="mt-6" loading={initialLoading} items={[
+        { label: "Median cost per reel", hero: true, value: !initialLoading && stats.medLow != null && stats.medHigh != null ? `${inr(stats.medLow)}–${lakh(stats.medHigh)}` : null, note: initialLoading ? undefined : stats.medLow != null ? "Before agency fee" : "No cost estimates yet" },
+        { label: "Creators", value: initialLoading ? null : stats.n.toLocaleString("en-IN"), note: anyFilter ? "Matching your search" : "In this workspace" },
+        { label: "Median engagement on followers", value: initialLoading || stats.er == null ? null : pct(stats.er), note: "Accounts over 1K followers" },
+        { label: "Low fake-follower risk", value: initialLoading || !stats.withRisk ? null : `${stats.lowRisk} of ${stats.withRisk}`, note: stats.notChecked > 0 ? `${stats.notChecked} not checked yet` : "No risk data yet", info: "From public numbers only: follower growth, engagement and comment patterns. Not proof." },
+      ]} />
 
-      <div className="mt-8">
+      <div className="mt-6">
         {res.isError ? <ErrorNote error={res.error} /> : (
           <CreatorRows
             rows={rows}
