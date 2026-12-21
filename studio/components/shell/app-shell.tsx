@@ -26,7 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex min-w-0 flex-col">
               <TopBar />
               <main id="main" className="relative min-w-0 flex-1">
-                <div className="relative mx-auto w-full max-w-[1280px] px-4 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-12 md:pt-8">
+                <div key={path} data-enter className="relative mx-auto w-full max-w-[1280px] px-4 pb-[calc(88px+env(safe-area-inset-bottom))] pt-6 md:px-8 md:pb-12 md:pt-8">
                   {children}
                 </div>
               </main>

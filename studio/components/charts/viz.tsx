@@ -65,7 +65,7 @@ export function AreaChart({ data, compare, height = 220, format = (v: number) =>
         {[0.25, 0.5, 0.75].map((f) => <line key={f} x1="0" x2={W} y1={H * f} y2={H * f} stroke="rgb(15 20 38 / .06)" vectorEffect="non-scaling-stroke" />)}
         {line.split(" M").map((seg, k) => { const sg = (k ? "M" : "") + seg; const xs = [...sg.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((q) => +q[1]); return <path key={k} d={`${sg} L${Math.max(...xs)},${H} L${Math.min(...xs)},${H} Z`} fill={`url(#${id})`} />; })}
         {prev && <path d={prev} fill="none" stroke="rgb(15 20 38 / .28)" strokeWidth={1.4} strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />}
-        <motion.path d={line} fill="none" stroke={BRAND} strokeWidth={2.2} vectorEffect="non-scaling-stroke" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }} />
+        <motion.path d={line} fill="none" stroke={BRAND} strokeWidth={2.2} vectorEffect="non-scaling-stroke" initial={false} animate={{ d: line }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} />
         {h != null && <line x1={x(h)} x2={x(h)} y1="0" y2={H} stroke="rgb(15 20 38 / .18)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
       </svg>
       <span className="pointer-events-none absolute left-0 top-0 font-mono text-micro text-faint tnum">{format(Math.round(top))}</span>
@@ -109,7 +109,7 @@ export function Bars({ rows, format = (v: number) => v.toLocaleString("en-IN") }
       {rows.map((r) => (
         <div key={r.label} className="grid grid-cols-[minmax(0,110px)_1fr_auto] items-center gap-3 text-ui">
           <span className="truncate text-ink-2">{r.label}</span>
-          <span className="h-2 overflow-hidden rounded-full bg-black/[.05]"><motion.span initial={{ width: 0 }} animate={{ width: `${(r.value / mx) * 100}%` }} transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }} className={cn("block h-full rounded-full", r.hi ? "bg-brand" : "bg-ink/25")} /></span>
+          <span className="h-2 overflow-hidden rounded-full bg-black/[.05]"><motion.span initial={false} animate={{ width: `${(r.value / mx) * 100}%` }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className={cn("block h-full rounded-full", r.hi ? "bg-brand" : "bg-ink/25")} /></span>
           <span className="font-mono text-caption text-muted-foreground tnum">{format(r.value)}</span>
         </div>
       ))}

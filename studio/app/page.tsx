@@ -1,43 +1,46 @@
 "use client";
-import { useState, useSyncExternalStore } from "react";
+/* Home, layout A "Control center" (docs/dashboard-redesign.html §6).
+   Question: what needs me today, and is the account growing?
+   KPI cards → left 8 cols: Needs you (+ setup steps still open), This week → right 4 cols: Messages, Competitor movers.
+   Deviation: the setup steps sit under the attention rows instead of replacing them, so a broken DM never hides
+   behind an unfinished checklist. The big reach chart lives on Analytics now. */
+import { Suspense, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, AtSign, CalendarDays, MessageCircle, Plug, ShieldCheck, Sparkles, Trophy, TrendingUp } from "lucide-react";
-import { AreaChart, Bars, Heatmap } from "@/components/charts/viz";
+import { ArrowRight, Plug, ScrollText } from "lucide-react";
 import {
   addDays,
   dmsSent,
   isoDay,
+  setDemo,
   startOfWeek,
   useAccount,
-  useAlerts,
-  useBenchmark,
+  useAttention,
+  useCompetitors,
   useDemo,
   useDmLog,
   useHealth,
-  useInfluencerUsage,
-  useLeads,
-  useMe,
   useOverview,
   usePlan,
   usePosts,
+  useRules,
   useRulesStatsSummary,
   useWeeklyBrief,
-  setDemo,
   type PlanItem,
 } from "@/lib/v2";
-import { demoAlerts, demoBenchmark, demoHealth, demoLeads, demoOverview, demoPlan, demoPosts, demoRulesSummary, demoUsage } from "@/lib/demo";
-import { FIXTURE_TOTALS } from "@/lib/fixture";
-import { compact, lakh, pct, ppChange } from "@/lib/format";
-import { img } from "@/lib/api";
+import { demoAttention, demoCompetitors, demoHealth, demoOverview, demoPlan, demoPosts, demoRulesSummary } from "@/lib/demo";
+import { compact, pct } from "@/lib/format";
 import { btn } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
 import { StatGrid } from "@/components/ui/stat";
 import { Popover, Tip } from "@/components/ui/tooltip";
+import { DateRange, useRange } from "@/components/ui/date-range";
+import { AttentionList } from "@/components/app/attention-list";
+import { SetupChecklist, type SetupStep } from "@/components/app/setup-checklist";
 
 function Panel({ title, href, aside, className, children }: { title: string; href?: string; aside?: React.ReactNode; className?: string; children: React.ReactNode }) {
   return (
-    <section className={cn("card-surface flex min-w-0 flex-col p-6", className)}>
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <section className={cn("card-surface flex min-w-0 flex-col p-5 md:p-6", className)}>
+      <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">{title}</h2>
         {href ? (
           <Link href={href} className="group inline-flex items-center gap-1 text-ui font-medium text-brand-ink transition-colors hover:text-brand">
@@ -50,68 +53,68 @@ function Panel({ title, href, aside, className, children }: { title: string; hre
   );
 }
 
-const STATUS: Record<string, string> = {
-  idea: "bg-soft text-muted-foreground",
-  draft: "bg-soft text-ink-2",
-  in_review: "bg-warn/15 text-warn",
-  changes: "bg-warn/15 text-warn",
-  approved: "bg-good/10 text-good",
-  posted: "bg-brand text-white",
-  skipped: "bg-soft text-faint",
-};
-const LABEL: Record<string, string> = { idea: "Idea", draft: "Draft", in_review: "In review", changes: "Changes", approved: "Approved", posted: "Posted", skipped: "Skipped" };
-
 const noSub = () => () => {};
-function greeting() {
-  const hour = Number(new Intl.DateTimeFormat("en-IN", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Kolkata" }).format(new Date()));
-  return hour < 5 ? "Hello" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+/** Title = today's date in IST (unslop: name the context, no greeting). */
+function todayTitle() {
+  return new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" }).format(new Date());
+}
+const dayLabel = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
+/** Seven day cells. Chip per planned post: solid = posted, warm = missed, dashed = not done yet. */
+function Week({ items, start }: { items: PlanItem[]; start: Date }) {
+  const today = isoDay(new Date());
+  return (
+    <div className="grid grid-cols-7 gap-1.5">
+      {Array.from({ length: 7 }, (_, i) => {
+        const d = addDays(start, i);
+        const k = isoDay(d);
+        const its = items.filter((x) => x.date === k && x.status !== "skipped");
+        return (
+          <Link key={k} href="/planner/" className={cn("flex min-h-[92px] min-w-0 flex-col gap-1 rounded-xl border p-1.5 transition-colors press hover:bg-soft sm:p-2", k === today ? "border-brand/40 bg-brand-soft/40" : "border-line")}>
+            <span className={cn("text-micro sm:text-caption", k === today ? "font-medium text-brand-ink" : "text-muted-foreground")}>
+              {d.toLocaleDateString("en-IN", { weekday: "short" })} <span className="tnum">{d.getDate()}</span>
+            </span>
+            {its.slice(0, 3).map((x) => (
+              <span key={x.id} title={x.title || x.hook || x.format}
+                className={cn("truncate rounded-md px-1 py-0.5 text-micro font-medium capitalize sm:px-1.5",
+                  x.status === "posted" ? "bg-brand bg-(image:--cobalt-bar) text-white" : x.late && k < today ? "bg-warn/15 text-warn" : "border border-dashed border-line-strong text-ink-2")}>
+                {x.format}
+              </span>
+            ))}
+            {its.length > 3 && <span className="text-micro text-muted-foreground">+{its.length - 3}</span>}
+          </Link>
+        );
+      })}
+    </div>
+  );
 }
 
-export default function Home() {
+function HomeView() {
   const demo = useDemo();
-  const me = useMe();
   const { account, accounts, loading } = useAccount();
-  const ig = account?.ig_user_id;
-  const ov = useOverview(demo ? undefined : ig, 30);
-  const ps = usePosts(demo ? undefined : ig, undefined, 30);
-  const brief = useWeeklyBrief(demo ? undefined : ig);
+  const ig = demo ? undefined : account?.ig_user_id;
+  const { days, compare, set } = useRange();
+  const ov = useOverview(ig, days);
+  const ps = usePosts(ig, undefined, days);
+  const brief = useWeeklyBrief(ig);
   const w0 = startOfWeek(new Date());
-  const plan = usePlan(isoDay(w0), isoDay(addDays(w0, 6)), demo ? undefined : ig);
-  const alerts = useAlerts();
-  const bench = useBenchmark(demo ? undefined : ig);
+  const week = usePlan(isoDay(w0), isoDay(addDays(w0, 6)), ig);
+  const anyPlan = usePlan(isoDay(addDays(new Date(), -90)), isoDay(addDays(new Date(), 90)), ig);
+  const att = useAttention(!demo);
+  const comps = useCompetitors();
   const health = useHealth();
+  const rules = useRules();
   const log = useDmLog();
-  const leads = useLeads();
-  const statsSummary = useRulesStatsSummary(demo ? undefined : ig, 30);
-  const usage = useInfluencerUsage();
-  const [chartKind, setChartKind] = useState<"reach" | "followers">("reach");
-
-  const o = demo ? demoOverview(30) : ov.data;
-  const p = demo ? demoPosts(30) : ps.data;
-  const items: PlanItem[] = demo ? demoPlan() : plan.data?.items || [];
-  const al = (demo ? demoAlerts : alerts.data?.alerts || []).slice(0, 4);
-  const bm = demo ? demoBenchmark : bench.data;
-  const hl = (demo ? demoHealth : health.data || []).find((h) => !ig || demo || h.ig_user_id === ig);
-  const msgCount = demo ? demoRulesSummary.total_messages : statsSummary.data?.total_messages ?? dmsSent(log.data || []);
-  const leadN = demo ? demoLeads : statsSummary.data?.total_leads ?? leads.data?.length ?? 0;
-  const uData = demo ? demoUsage : usage.data;
-
-  const t = o?.insights.totals;
-  const er = p?.summary.median_engagement_on_reach ?? null;
-  const reachDaily = o?.insights.reach_daily || [];
-  const followerDaily = o?.insights.new_followers_daily || [];
-  const top = [...(p?.posts || [])].sort((a, b) => (b.engagement_on_reach || 0) - (a.engagement_on_reach || 0)).slice(0, 3);
-  const hello = useSyncExternalStore(noSub, greeting, () => "Hello"); // build-time HTML can't know the hour
-  const first = me.data?.user?.name?.split(" ")[0];
-
-  const hasBrief = !demo && !!brief.data?.summary && !/not enough/i.test(brief.data.summary);
+  const stats = useRulesStatsSummary(ig, days);
+  const today = useSyncExternalStore(noSub, todayTitle, () => "Today"); // build-time HTML can't know the date
+  const acct = demo ? "chaiandcode" : account?.username;
 
   if (!loading && !accounts.length && !demo) {
     return (
       <div className="mx-auto max-w-xl pt-20 text-center">
-        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand text-white shadow-[0_16px_40px_-12px_rgb(27_54_209/.5)]"><Plug className="size-6" /></span>
+        <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand text-white"><Plug className="size-6" /></span>
         <h1 className="mt-6 text-h1 font-semibold leading-tight text-ink">Connect your Instagram account</h1>
-        <p className="mt-3 text-lead text-muted-foreground">Flowingo connects through Meta Unified login and reads insights, comments, Stories, and messages. It never posts without you.</p>
+        <p className="mt-3 text-lead text-muted-foreground">Flowingo reads insights, comments, Stories and messages through Meta. It never posts without you.</p>
         <div className="mt-7 flex justify-center gap-2">
           <Link href="/settings/" className={btn.primary}>Connect with Meta</Link>
           <button type="button" onClick={() => setDemo(true)} className={btn.secondary}>Try sample data</button>
@@ -120,89 +123,96 @@ export default function Home() {
     );
   }
 
-  const healthScore = hl?.health?.score;
-  const healthTone = healthScore == null ? "text-ink" : healthScore >= 80 ? "text-ink" : healthScore >= 60 ? "text-warn" : "text-bad";
-  const postsUsed = p?.best_times?.posts_used ?? p?.summary?.posts ?? 0;
-  const moreNeeded = Math.max(1, 8 - postsUsed);
+  const o = demo ? demoOverview(days) : ov.data;
+  const p = demo ? demoPosts(days) : ps.data;
+  const t = o?.insights.totals;
+  const hist = o?.history || [];
+  const fHist = hist.filter((h) => h.followers != null);
+  const followers = o?.profile.followers_count ?? null;
+  const fStart = fHist[0];
+  const er = p?.summary.median_engagement_on_reach ?? null;
+  const hl = (demo ? demoHealth : health.data || []).find((h) => demo || !ig || h.ig_user_id === ig);
+  const sum = demo ? demoRulesSummary : stats.data;
+  const msgs = sum?.total_messages ?? dmsSent(log.data || [], days);
+  const items = demo ? demoAttention.items : att.data?.items || [];
+  const weekItems: PlanItem[] = demo ? demoPlan() : week.data?.items || [];
+  const movers = [...(demo ? demoCompetitors : comps.data?.competitors || [])]
+    .filter((c) => c.followers_7d != null)
+    .sort((a, b) => Math.abs(b.followers_7d || 0) - Math.abs(a.followers_7d || 0))
+    .slice(0, 3);
+
+  const steps: SetupStep[] = [
+    { key: "connect", label: "Connect Instagram", done: demo || accounts.length > 0, href: "/settings/", action: "Connect" },
+    { key: "tools", label: "Allow Connected tools in Instagram", done: demo || !!hl?.checks?.connected_tools_ok, href: "/automations/", action: "How to" },
+    { key: "rule", label: "Create your first DM rule", done: demo || (rules.data?.length ?? 0) > 0, href: "/automations/", action: "New rule" },
+    { key: "plan", label: "Plan your first post", done: demo || (anyPlan.data?.items?.length ?? 0) > 0, href: "/planner/", action: "Plan a post" },
+  ];
+  const setupLeft = steps.some((s) => !s.done);
+  const setupLoading = !demo && (rules.isLoading || anyPlan.isLoading || health.isLoading);
+  const hasBrief = !demo && !!brief.data?.summary && !/not enough/i.test(brief.data.summary);
 
   const kpis = [
     {
       label: "Followers",
-      value: o?.profile.followers_count != null ? o.profile.followers_count.toLocaleString("en-IN") : null,
-      cur: o?.profile.followers_count,
-      prev: o?.profile.followers_prev,
-      changeLabel: "vs prior 30d",
+      value: followers != null ? followers.toLocaleString("en-IN") : null,
+      cur: compare && fStart ? followers : undefined,
+      prev: compare && fStart ? fStart.followers : undefined,
+      changeLabel: fStart ? `since ${dayLabel(fStart.date)}` : undefined,
       note: "Right now",
-      info: "People following this account today.",
-      spark: followerDaily.map((d) => d.value),
+      info: "People following this account today, compared with the first day saved in this range.",
+      hero: true,
+      href: "/analytics/",
     },
     {
       label: "Reach",
-      value: t?.reach != null ? lakh(t.reach) : null,
-      cur: t?.reach,
-      prev: o?.previous?.reach,
-      change: o?.change.reach,
-      changeLabel: "vs prior 30d",
-      note: "30 days",
-      info: "Unique accounts that saw any of your posts, Stories or Reels in the last 30 days.",
-      spark: reachDaily.map((d) => d.value),
+      value: t?.reach != null ? (t.reach >= 1e4 ? compact(t.reach) : t.reach.toLocaleString("en-IN")) : null,
+      cur: compare ? t?.reach : undefined,
+      prev: compare ? o?.previous?.reach : undefined,
+      changeLabel: `vs previous ${days}d`,
+      note: `${days} days`,
+      info: "Unique accounts that saw anything you posted in this range.",
+      href: "/analytics/",
     },
     {
       label: "Engagement on reach",
       value: er != null ? pct(er) : null,
-      changePp: demo && er != null ? ppChange(er * 100, FIXTURE_TOTALS.erOnReachPrev * 100) : null,
-      changeLabel: "vs prior 30d",
-      note: "Median post",
+      note: p?.summary.posts ? `Median of ${p.summary.posts} ${p.summary.posts === 1 ? "post" : "posts"}` : `No posts in ${days}d`,
       info: "Median post: (likes + comments + saves + shares) ÷ post reach.",
+      href: "/analytics/",
     },
     {
-      label: "Profile visits",
-      value: t?.profile_views != null ? compact(t.profile_views) : null,
-      cur: t?.profile_views,
-      prev: o?.previous?.profile_views,
-      change: o?.change.profile_views,
-      changeLabel: "vs prior 30d",
-      note: "30 days",
-      info: "Times people opened your profile in the last 30 days.",
+      label: "Messages",
+      value: msgs.toLocaleString("en-IN"),
+      note: `${days} days · ${sum?.total_public_replies ?? 0} public replies`,
+      info: "DMs and private replies sent by your rules, deleted rules included. Public comment replies are counted separately.",
+      href: "/automations/",
     },
   ];
-
-  const activeSeries = chartKind === "followers" && followerDaily.length > 0 ? followerDaily : reachDaily;
 
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4 pb-1">
         <div>
-          <h1 className="text-h1 font-semibold leading-[40px] text-ink">{hello}{first ? `, ${first}` : ""}</h1>
+          <h1 className="text-h1 font-medium tracking-[-0.02em] text-ink">{today}</h1>
+          <div className="mt-1 text-ui text-muted-foreground">{acct ? `@${acct}` : "Your account"} · last {days} days</div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {hasBrief && (
-            <Popover
-              align="end"
-              className="w-[340px] max-w-[calc(100vw-24px)] p-4"
-              trigger={
-                <button type="button" className={btn.secondary}>
-                  <Sparkles className="size-4 text-brand" />
-                  Summarize my week
-                </button>
-              }
-            >
+            <Popover align="end" className="w-[340px] max-w-[calc(100vw-24px)] p-4"
+              trigger={<button type="button" className={btn.secondary}><ScrollText className="size-4 text-muted-foreground" />Weekly brief</button>}>
               <div className="text-ui font-medium text-ink">Last 7 days</div>
-              {brief.data?.bullets?.length ? (
-                <ul className="mt-2 space-y-1.5 text-ui text-ink-2">
-                  {brief.data.bullets.map((b) => <li key={b}>{b}</li>)}
-                </ul>
-              ) : (
-                <p className="mt-2 text-ui text-ink-2">{brief.data?.summary}</p>
-              )}
+              {brief.data?.bullets?.length
+                ? <ul className="mt-2 space-y-1.5 text-ui text-ink-2">{brief.data.bullets.map((b) => <li key={b}>{b}</li>)}</ul>
+                : <p className="mt-2 text-ui text-ink-2">{brief.data?.summary}</p>}
             </Popover>
           )}
-          <Tip content="Daily metrics save after 02:00 IST. Posts update every 6 hours.">
+          <Tip content="Live from Meta, cached 15 minutes. Daily numbers save after 02:00 IST.">
             <span tabIndex={0} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-caption text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-live" aria-hidden />
-              Updated
+              <span className={cn("size-1.5 rounded-full", ov.isFetching && !demo ? "bg-warn" : "bg-live")} aria-hidden />
+              {ov.isFetching && !demo ? "Updating" : "Updated"}
             </span>
           </Tip>
+          <DateRange days={days} compare={compare} onChange={set} />
         </div>
       </header>
 
@@ -212,176 +222,82 @@ export default function Home() {
         </div>
       )}
 
-      <StatGrid loading={!demo && ov.isLoading} items={kpis} />
+      <StatGrid loading={!demo && ov.isLoading} items={kpis} className={cn("transition-opacity", ov.isPlaceholderData && "opacity-60")} />
 
-      {/* Reach / Followers chart with single selectable-tile-style summary */}
-      <Panel title={chartKind === "followers" ? "New followers per day" : "Reach per day"} href="/analytics/" aside="Open analytics">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={chartKind === "reach"}
-              onClick={() => setChartKind("reach")}
-              className={cn(
-                "rounded-xl px-3.5 py-2 text-left transition-colors",
-                chartKind === "reach" ? "bg-brand/[.06] ring-1 ring-inset ring-brand/20" : "hover:bg-soft"
-              )}
-            >
-              <div className={cn("text-caption", chartKind === "reach" ? "font-medium text-ink" : "text-muted-foreground")}>Reach</div>
-              <div className="text-ui font-semibold text-ink tnum">{t?.reach != null ? lakh(t.reach) : "–"} <span className="font-normal text-muted-foreground">· 30d</span></div>
-            </button>
-            {followerDaily.length > 0 && (
-              <button
-                type="button"
-                aria-pressed={chartKind === "followers"}
-                onClick={() => setChartKind("followers")}
-                className={cn(
-                  "rounded-xl px-3.5 py-2 text-left transition-colors",
-                  chartKind === "followers" ? "bg-brand/[.06] ring-1 ring-inset ring-brand/20" : "hover:bg-soft"
-                )}
-              >
-                <div className={cn("text-caption", chartKind === "followers" ? "font-medium text-ink" : "text-muted-foreground")}>New followers</div>
-                <div className="text-ui font-semibold text-ink tnum">{compact(followerDaily.reduce((a, d) => a + d.value, 0))} <span className="font-normal text-muted-foreground">· 30d</span></div>
-              </button>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="space-y-5 lg:col-span-8">
+          <Panel title="Needs you" aside={items.length ? <span className="tnum">{items.reduce((a, i) => a + i.count, 0)}</span> : undefined}>
+            {(items.length > 0 || !setupLeft || (!demo && att.isLoading)) && <AttentionList items={items} loading={!demo && att.isLoading} />}
+            {setupLeft && !setupLoading && (
+              <div className={cn(items.length > 0 && "mt-4 border-t border-line pt-4")}>
+                <div className="mb-2 text-caption font-medium text-muted-foreground">Setup</div>
+                <SetupChecklist steps={steps} />
+              </div>
             )}
-          </div>
-          <div className="flex flex-wrap gap-6 text-ui tnum">
-            <div><span className="text-caption text-muted-foreground">Views </span><b className="font-medium text-ink">{t?.views != null ? lakh(t.views) : "–"}</b></div>
-            <div><span className="text-caption text-muted-foreground">Saves </span><b className="font-medium text-ink">{t?.saves != null ? compact(t.saves) : "–"}</b></div>
-            <div><span className="text-caption text-muted-foreground">Shares </span><b className="font-medium text-ink">{t?.shares != null ? compact(t.shares) : "–"}</b></div>
-          </div>
+          </Panel>
+
+          <Panel title="This week" href="/planner/" aside="Planner">
+            {!demo && week.isLoading ? <div className="h-[92px] animate-pulse rounded-xl bg-soft" /> : <Week items={weekItems} start={w0} />}
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand" />Posted</span>
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-dashed border-line-strong" />Planned</span>
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-warn/30" />Missed</span>
+            </div>
+          </Panel>
         </div>
-        {ov.isLoading && !demo ? (
-          <div className="h-[240px] animate-pulse rounded-lg bg-soft" />
-        ) : (
-          <AreaChart data={activeSeries} height={240} label={chartKind === "followers" ? "New followers" : "Reach"} />
-        )}
-        {(o?.insights.views_by_format?.length || o?.insights.views_by_audience?.length) ? (
-          <div className="mt-6 grid grid-cols-1 gap-6 border-t border-line pt-5 md:grid-cols-2">
-            <div>
-              <div className="mb-2.5 text-caption font-medium text-muted-foreground">Views by format</div>
-              <Bars rows={(o?.insights.views_by_format || []).map((x, idx) => ({ label: x.key, value: x.value, hi: idx === 0 }))} format={(v) => compact(v)} />
-            </div>
-            <div>
-              <div className="mb-2.5 text-caption font-medium text-muted-foreground">Views by audience</div>
-              <Bars rows={(o?.insights.views_by_audience || []).map((x, idx) => ({ label: x.key.replace(/_/g, " "), value: x.value, hi: idx === 0 }))} format={(v) => compact(v)} />
-            </div>
-          </div>
-        ) : null}
-      </Panel>
 
-      {/* Row 3: Top posts | This week's plan */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Top posts, by engagement on reach" href="/analytics/" aside="All posts">
-          <div className={cn("grid gap-3.5", top.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
-            {top.length ? top.map((x, k) => (
-              <a key={x.id} href={x.url} target="_blank" rel="noreferrer" className="group min-w-0">
-                <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-[linear-gradient(160deg,#1B36D1,#0F1426)]" style={k === 1 ? { background: "linear-gradient(160deg,#304DE2,#162052)" } : k === 2 ? { background: "linear-gradient(160deg,#162052,#4A63EB)" } : undefined}>
-                  {x.thumb && <img src={img(x.thumb) || undefined} alt="" className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />}
-                  <span className="absolute bottom-2 left-2 rounded-full bg-black/55 px-2 py-0.5 text-micro capitalize text-white">{x.kind}</span>
-                </div>
-                <div className="mt-2 truncate text-ui font-medium text-ink">{x.caption || "Untitled"}</div>
-                <div className="text-caption text-muted-foreground tnum">{pct(x.engagement_on_reach)} eng. on reach · {compact(x.reach)} post reach</div>
-              </a>
-            )) : <p className="col-span-3 py-8 text-center text-ui text-muted-foreground">No posts with insights yet.</p>}
-          </div>
-        </Panel>
-
-        <Panel title="This week's plan" href="/planner/" aside="Planner">
-          <ul className="divide-y divide-line">
-            {items.length ? items.slice(0, 6).map((x) => (
-              <li key={x.id} className="flex items-center gap-3 py-2.5 text-ui">
-                <span className="w-14 shrink-0 text-caption text-muted-foreground tnum">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })}</span>
-                <span className="rounded-md bg-soft px-2 py-0.5 text-micro font-medium capitalize text-ink-2">{x.format}</span>
-                <span className="min-w-0 flex-1 truncate text-ink">{x.title || x.hook || "Untitled"}</span>
-                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-micro font-medium", x.late ? "bg-warn/15 text-warn" : STATUS[x.status])}>
-                  {x.late ? "Missed" : LABEL[x.status]}
+        <div className="space-y-5 lg:col-span-4">
+          <Panel title="Messages" href="/automations/" aside={hl ? `${hl.rules} live` : "Set up"}>
+            <ul className="divide-y divide-line text-ui">
+              {[
+                { l: "Messages sent", v: msgs, w: msgs ? 1 : 0, lead: false },
+                { l: "Leads", v: sum?.total_leads ?? 0, w: msgs ? (sum?.total_leads ?? 0) / msgs : 0, lead: true },
+              ].map((r) => (
+                <li key={r.l} className="relative flex items-center justify-between py-2.5">
+                  <span className="text-ink-2">{r.l}</span>
+                  <span className="font-medium text-ink tnum">
+                    {compact(r.v)}
+                    {r.lead && msgs > 0 && <span className="ml-1.5 font-normal text-muted-foreground">{Math.round(r.w * 100)}%</span>}
+                  </span>
+                  <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-full bg-soft">
+                    <span className={cn("block h-full rounded-full", r.lead ? "bg-ink/20" : "bg-brand")} style={{ width: `${r.w * 100}%` }} />
+                  </span>
+                </li>
+              ))}
+              <li className="flex items-center justify-between py-2.5">
+                <span className="text-ink-2">This hour</span>
+                <span className={cn("font-medium tnum", hl?.paused_until ? "text-bad" : "text-ink")}>
+                  {hl?.paused_until ? "Paused" : hl ? `${hl.sent_last_hour} / ${hl.hourly_cap}` : "–"}
                 </span>
               </li>
-            )) : (
-              <li className="py-10 text-center text-ui text-muted-foreground">
-                <CalendarDays className="mx-auto mb-2 size-5 text-faint" />
-                Nothing planned this week. <Link href="/planner/" className="font-medium text-brand-ink underline underline-offset-4">Plan a post</Link>
-              </li>
+            </ul>
+          </Panel>
+
+          <Panel title="Competitor movers" href="/competitors/" aside={movers.length ? "All" : "Track"}>
+            {movers.length ? (
+              <ul className="divide-y divide-line text-ui">
+                {movers.map((c) => (
+                  <li key={c.username} className="flex items-center justify-between gap-3 py-2.5">
+                    <span className="min-w-0 truncate font-medium text-ink">@{c.username}</span>
+                    <span className="shrink-0 tnum">
+                      <span className={cn("font-medium", (c.followers_7d || 0) > 0 ? "text-ink" : "text-muted-foreground")}>
+                        {(c.followers_7d || 0) > 0 ? "+" : ""}{compact(c.followers_7d)}
+                      </span>
+                      <span className="ml-1 text-caption text-muted-foreground">7d</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-4 text-ui text-muted-foreground">No competitors yet</p>
             )}
-          </ul>
-        </Panel>
-      </div>
-
-      {/* Row 4: Messages | Competitors */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Messages" href="/automations/" aside={hl ? `${hl.rules} live on this account` : "Set up"}>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              ["Health", healthScore != null && hl?.rules ? `${healthScore}/100` : "–"],
-              ["Messages sent", msgCount.toLocaleString("en-IN")],
-              ["Leads", leadN.toLocaleString("en-IN")],
-              ["This hour", hl ? `${hl.sent_last_hour}/${hl.hourly_cap}` : "–"],
-            ].map(([l, v]) => (
-              <div key={l} className="rounded-xl border border-line bg-page p-3.5">
-                <div className="text-caption text-muted-foreground">{l}</div>
-                <div className={cn("mt-1 font-display text-h3 font-semibold tnum", l === "Health" ? healthTone : "text-ink")}>{v}</div>
-              </div>
-            ))}
-          </div>
-          <p className="mt-4 flex items-center gap-2 text-ui text-ink-2">
-            {hl?.paused_until
-              ? <><MessageCircle className="size-4 text-bad" />Paused until {new Date(hl.paused_until).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}: Instagram temporarily paused messaging.</>
-              : <><ShieldCheck className="size-4 text-brand" />Official API only. Up to {hl?.hourly_cap || 500}/hour.</>}
-          </p>
-        </Panel>
-
-        <Panel title="Competitors & alerts" href="/competitors/" aside={bm?.own_rank?.er_median_pct && (bm.rows?.length || 0) > 1 ? `Eng. on followers rank ${bm.own_rank.er_median_pct}` : "Track rivals"}>
-          {al.length ? al.map((a, k) => (
-            <div key={a.id} className={cn("flex gap-3 py-2.5", k && "border-t border-line")}>
-              <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg", a.kind === "post_spike" ? "bg-brand-soft text-brand" : a.kind === "follower_spike" ? "bg-up/10 text-up" : "bg-soft text-ink")}>
-                {a.kind === "post_spike" ? <ArrowUpRight className="size-3.5" /> : a.kind === "follower_spike" ? <TrendingUp className="size-3.5" /> : <AtSign className="size-3.5" />}
-              </span>
-              <div className="min-w-0 text-ui">
-                <div className="line-clamp-1 font-medium text-ink">{a.title}</div>
-                <div className="truncate text-muted-foreground">{a.body}</div>
-              </div>
-            </div>
-          )) : (
-            <div className="py-8 text-center text-ui text-muted-foreground">
-              <Trophy className="mx-auto mb-2 size-5 text-faint" />No alerts yet.
-            </div>
-          )}
-        </Panel>
-      </div>
-
-      {/* Row 5: Best time to post | Creators */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Best time to post" aside="IST">
-          {p?.best_times?.enough && p.best_times.slots.length ? (
-            <>
-              <Heatmap slots={p.best_times.slots} />
-              <p className="mt-4 border-t border-line pt-3 text-ui text-ink-2">
-                Strongest slot: <b className="font-medium text-ink">{["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][p.best_times.slots[0].weekday]}, {p.best_times.slots[0].block * 3}:00–{p.best_times.slots[0].block * 3 + 3}:00 IST</b>
-              </p>
-            </>
-          ) : (
-            <p className="py-6 text-ui text-muted-foreground">
-              Post {moreNeeded} more {moreNeeded === 1 ? "time" : "times"} to see your best times.
-            </p>
-          )}
-        </Panel>
-
-        <Panel title="Creators" href="/discover/" aside="Discover">
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              ["Lookups used", uData ? `${uData.used} / ${uData.limit}` : "–"],
-              ["Lookups left", uData ? String(uData.left) : "–"],
-              ["Creators saved", uData ? uData.creators.toLocaleString("en-IN") : "–"],
-            ].map(([l, v]) => (
-              <div key={l} className="rounded-xl border border-line bg-page p-3.5">
-                <div className="text-caption text-muted-foreground">{l}</div>
-                <div className={cn("mt-1 truncate font-display text-h3 font-semibold tnum", l === "Lookups used" && uData && uData.used >= 0.8 * uData.limit ? "text-warn" : "text-ink")}>{v}</div>
-              </div>
-            ))}
-          </div>
-        </Panel>
+          </Panel>
+        </div>
       </div>
     </div>
   );
+}
+
+export default function Home() {
+  return <Suspense fallback={null}><HomeView /></Suspense>;
 }

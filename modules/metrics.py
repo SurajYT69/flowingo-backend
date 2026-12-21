@@ -75,8 +75,12 @@ def overview():
         return jsonify(error=prof['profile']['error'].get('message', 'Meta error')), 502
     cur = account.profile_insights(min(days, 30), a['ig_user_id'], t)  # Meta allows 30-day windows
     prev = saved_totals(a['ig_user_id'], days, offset=days)
+    live_prev = account.previous_insights(min(days, 30), a['ig_user_id'], t) if days <= 30 else {}
+    if not prev and live_prev.get('totals'):  # saved history too short: ask Meta for the previous window
+        prev = {k: live_prev['totals'].get(k) for k in DAY_METRICS}
     change = {k: pct(cur['totals'].get(k), prev.get(k)) for k in DAY_METRICS} if prev else {}
     return {'account': a, 'profile': prof['profile'], 'days': days, 'insights': cur, 'previous': prev, 'change': change,
+            'previous_reach_daily': live_prev.get('reach_daily') or [],
             'history': series(a['ig_user_id'], days)}
 
 
@@ -255,8 +259,9 @@ def report():
 
 def series(ig, days):
     since = datetime.now(IST).date() - timedelta(days=days)
-    return rows('select date, followers, follower_change, reach, views, accounts_engaged, total_interactions, profile_views, website_clicks '
-                'from account_daily where workspace_id = ? and ig_user_id = ? and date > ? order by date', (g.ws, ig, since))
+    rs = rows('select date, followers, follower_change, reach, views, accounts_engaged, total_interactions, profile_views, website_clicks '
+              'from account_daily where workspace_id = ? and ig_user_id = ? and date > ? order by date', (g.ws, ig, since))
+    return [{**r, 'date': str(r['date'])[:10]} for r in rs]  # ISO day, not Flask's HTTP-date
 
 
 def saved_totals(ig, days, offset):

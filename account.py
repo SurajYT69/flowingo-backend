@@ -8,7 +8,7 @@ best_times()        when your posts get the most interactions (IST)
 """
 import statistics as st, time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import engine
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -45,6 +45,11 @@ def overview(ig_id=None, token_env=None):
     return {'profile': prof}
 
 
+def day_of(end_time):
+    """Meta stamps a daily value with the END of its day (next morning, ~08:00 UTC). The day it covers is the date before."""
+    return (date.fromisoformat(end_time[:10]) - timedelta(days=1)).isoformat()
+
+
 @cached()
 def profile_insights(days=30, ig_id=None, token_env=None):
     until = int(time.time())
@@ -60,9 +65,23 @@ def profile_insights(days=30, ig_id=None, token_env=None):
             lambda: _insight('follower_count', period='day', since=since, until=until, **acct)])
     split = lambda d: [{'key': r['dimension_values'][0], 'value': r['value']} for r in
                        ((d or {}).get('total_value') or {}).get('breakdowns', [{}])[0].get('results', [])]
-    series = lambda d: [{'date': v['end_time'][:10], 'value': v['value']} for v in (d or {}).get('values', [])]
+    series = lambda d: [{'date': day_of(v['end_time']), 'value': v['value']} for v in (d or {}).get('values', [])]
     return {'days': days, 'totals': totals, 'views_by_format': split(by_type), 'views_by_audience': split(by_follow),
             'reach_daily': series(reach_s), 'new_followers_daily': series(foll_s)}
+
+
+@cached()
+def previous_insights(days=30, ig_id=None, token_env=None):
+    """The same-length window just before the current one: totals (one call for all metrics) + reach per day.
+    For 'compared to the previous period' while saved history (account_daily) is still short. {} on error."""
+    until = int(time.time()) - days * 86400
+    since = until - (days - 1) * 86400
+    r = engine.graph(f'{ig(ig_id)}/insights', token_env, metric=','.join(TOTALS), period='day', metric_type='total_value', since=since, until=until)
+    if 'error' in r:
+        return {}
+    totals = {d['name']: (d.get('total_value') or {}).get('value') for d in r.get('data') or []}
+    reach_s = _insight('reach', period='day', since=since, until=until, ig_id=ig_id, token_env=token_env)
+    return {'totals': totals, 'reach_daily': [{'date': day_of(v['end_time']), 'value': v['value']} for v in (reach_s or {}).get('values', [])]}
 
 
 @cached()

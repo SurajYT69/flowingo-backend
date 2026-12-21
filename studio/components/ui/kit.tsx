@@ -1,9 +1,9 @@
 import { cn } from "@/lib/utils";
 
 /** One button family: primary (ink), secondary (white + hairline), ghost. Press scales to .98. */
-const base = "inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3.5 text-ui font-medium outline-none transition-[background-color,box-shadow,transform,color] duration-150 active:scale-[.98] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0";
+const base = "inline-flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3.5 text-ui font-medium outline-none transition-[background-color,box-shadow,transform,color,filter] duration-150 active:scale-[.98] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0";
 export const btn = {
-  primary: cn(base, "bg-brand text-white shadow-[0_1px_2px_rgb(15_20_38/.08),0_6px_16px_-8px_rgb(27_54_209/.55)] hover:bg-brand-ink"),
+  primary: cn(base, "bg-brand bg-(image:--cobalt-btn) text-white shadow-[inset_0_1px_0_rgb(255_255_255/.18),0_1px_2px_rgb(15_20_38/.10),0_6px_16px_-8px_rgb(27_54_209/.6)] hover:brightness-110 active:scale-[.98]"),
   dark: cn(base, "bg-ink text-card shadow-sm hover:bg-ink/88"),
   secondary: cn(base, "border border-line-strong bg-card text-ink shadow-xs hover:bg-soft"),
   ghost: cn(base, "text-ink-2 hover:bg-soft hover:text-ink"),

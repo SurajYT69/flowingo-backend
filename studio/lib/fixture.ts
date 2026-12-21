@@ -58,6 +58,8 @@ export function fixtureOverview(days: number): Overview {
   const websiteClicks = Math.round(210 * scale);
   const websiteClicksPrev = Math.round(195 * scale);
 
+  const avgReach = reachSlice.reduce((a, b) => a + b, 0) / Math.max(1, n);
+  const shape = (v: number, i: number, k: number) => (v / avgReach) * (0.88 + 0.24 * (Math.sin(i * k) * 0.5 + 0.5));
   return {
     account: { ig_user_id: "demo", username: "chaiandcode", status: "active" },
     days,
@@ -108,6 +110,20 @@ export function fixtureOverview(days: number): Overview {
       profile_views: +((profileViews - profileViewsPrev) / profileViewsPrev).toFixed(4),
       website_clicks: +((websiteClicks - websiteClicksPrev) / websiteClicksPrev).toFixed(4),
     },
+    // Previous window, same length, day by day (a little lower and flatter than this one).
+    previous_reach_daily: reachSlice.map((v, i) => ({ date: iso(shift(today, i - 2 * n + 1)), value: Math.round(v * 0.82 + ((i * 37) % 11) * 12) })),
+    // Saved nightly history: per-day views, interactions, profile visits, web taps, followers.
+    history: reachSlice.map((v, i) => ({
+      date: iso(shift(today, i - n)),
+      followers: FIXTURE_TOTALS.followers - folSlice.slice(i + 1).reduce((a, b) => a + b, 0),
+      follower_change: folSlice[i],
+      reach: v,
+      // Follow reach's own shape (real accounts move together) with a little deterministic jitter.
+      views: Math.round((views / n) * shape(v, i, 1.7)),
+      total_interactions: Math.round((interactions / n) * shape(v, i, 2.3)),
+      profile_views: Math.round((profileViews / n) * shape(v, i, 3.1)),
+      website_clicks: Math.round((websiteClicks / n) * shape(v, i, 4.7)),
+    })),
   };
 }
 

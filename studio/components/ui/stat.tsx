@@ -1,5 +1,5 @@
 "use client";
-import { Sparkline } from "@/components/charts/viz";
+import { Roll } from "@/components/ui/roll";
 import { InfoTip } from "@/components/ui/tooltip";
 import { compact, pctChange } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,8 @@ export interface StatProps {
   changeLabel?: string;             // "vs prior 30d"
   note?: React.ReactNode;           // shown when there is no change
   info?: React.ReactNode;           // plain-words explanation behind the (i)
-  spark?: number[];
+  spark?: number[];                 // ignored: stat cards are numbers (unslop), kept so callers compile
+  hero?: boolean;                   // the one cobalt tile on a screen
   tone?: "default" | "good" | "warn" | "bad";
   loading?: boolean;
   href?: string;
@@ -41,7 +42,7 @@ export function StatCard({
   changeLabel = "vs before",
   note,
   info,
-  spark,
+  hero,
   tone = "default",
   loading,
   href,
@@ -56,13 +57,13 @@ export function StatCard({
     const pc = pctChange(cur, prev, minBase, 1);
     if (pc === null) {
       deltaBadge = (
-        <span className="ml-auto rounded-full bg-soft px-2 py-0.5 text-caption font-medium text-muted-foreground tnum">
+        <span className="delta ml-auto shrink-0 whitespace-nowrap rounded-full bg-soft px-2 py-0.5 text-caption font-medium text-muted-foreground tnum">
           was {formatPrev(prev)}
         </span>
       );
     } else if (pc === 0) {
       deltaBadge = (
-        <span className="ml-auto rounded-full bg-soft px-2 py-0.5 text-caption font-medium text-muted-foreground tnum">
+        <span className="delta ml-auto shrink-0 whitespace-nowrap rounded-full bg-soft px-2 py-0.5 text-caption font-medium text-muted-foreground tnum">
           ±0%
         </span>
       );
@@ -72,7 +73,7 @@ export function StatCard({
       deltaBadge = (
         <span
           className={cn(
-            "ml-auto rounded-full px-2 py-0.5 text-caption font-medium tnum",
+            "delta ml-auto shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium tnum",
             neutralDelta ? "bg-soft text-muted-foreground" : good ? "bg-up/10 text-up" : "bg-down/10 text-down"
           )}
         >
@@ -87,7 +88,7 @@ export function StatCard({
     deltaBadge = (
       <span
         className={cn(
-          "ml-auto rounded-full px-2 py-0.5 text-caption font-medium tnum",
+          "delta ml-auto shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium tnum",
           neutralDelta || changePp === 0 ? "bg-soft text-muted-foreground" : good ? "bg-up/10 text-up" : "bg-down/10 text-down"
         )}
       >
@@ -98,7 +99,7 @@ export function StatCard({
     hasDelta = true;
     if (prev != null && prev < minBase) {
       deltaBadge = (
-        <span className="ml-auto rounded-full bg-soft px-2 py-0.5 text-caption font-medium text-muted-foreground tnum">
+        <span className="delta ml-auto shrink-0 whitespace-nowrap rounded-full bg-soft px-2 py-0.5 text-caption font-medium text-muted-foreground tnum">
           was {formatPrev(prev)}
         </span>
       );
@@ -109,7 +110,7 @@ export function StatCard({
       deltaBadge = (
         <span
           className={cn(
-            "ml-auto rounded-full px-2 py-0.5 text-caption font-medium tnum",
+            "delta ml-auto shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium tnum",
             neutralDelta || pc === 0 ? "bg-soft text-muted-foreground" : good ? "bg-up/10 text-up" : "bg-down/10 text-down"
           )}
         >
@@ -122,24 +123,26 @@ export function StatCard({
   const body = (
     <>
       <div className="flex items-center gap-1.5">
-        <span className="text-ui font-medium leading-tight text-muted-foreground">{label}</span>
+        <span className={cn("text-ui font-medium leading-tight", hero ? "text-white/75" : "text-muted-foreground")}>{label}</span>
         {info && <InfoTip>{info}</InfoTip>}
         {deltaBadge}
       </div>
       {loading && empty
-        ? <div aria-label="Loading" className="mt-2.5 h-7 w-24 animate-pulse rounded-md bg-soft" />
-        : <div className={cn("mt-2 font-display text-kpi font-semibold tracking-[-0.03em] tnum md:text-h1", TONE[tone], empty && "text-faint")}>{empty ? "–" : value}</div>}
-      {(hasDelta || note || (spark && spark.length > 1)) && (
-        <div className="mt-1.5 flex min-h-6 items-end justify-between gap-3">
-          <span className="text-caption text-muted-foreground">{hasDelta ? changeLabel : note}</span>
-          {spark && spark.length > 1 && <div className="hidden w-24 shrink-0 sm:block"><Sparkline values={spark} className="h-6" /></div>}
+        ? <div aria-label="Loading" className={cn("mt-2.5 h-7 w-24 rounded-md", hero ? "bg-white/15" : "bg-soft")} />
+        : <div className={cn("mt-2 font-display text-kpi font-medium tracking-[-0.02em] tnum md:text-h1", hero ? "text-white" : TONE[tone], empty && (hero ? "text-white/50" : "text-faint"))}><Roll>{empty ? "–" : value}</Roll></div>}
+      {(hasDelta || note) && (
+        <div className="mt-1.5 flex min-h-6 items-end">
+          <span className={cn("text-caption", hero ? "text-white/65" : "text-muted-foreground")}>{hasDelta ? changeLabel : note}</span>
         </div>
       )}
     </>
   );
-  const cls = "flex min-w-0 flex-col p-4 shadow-[inset_-1px_-1px_0_var(--line)] md:p-5";
+  const cls = cn("flex min-w-0 flex-col p-4 md:p-5",
+    hero
+      ? "cobalt-hero !shadow-none [&_.delta]:bg-white/15 [&_.delta]:text-white [&_button]:text-white/60"
+      : "shadow-[inset_-1px_-1px_0_var(--line)]");
   return href
-    ? <a href={href} className={cn(cls, "transition-colors hover:bg-soft/60")}>{body}</a>
+    ? <a href={href} className={cn(cls, hero ? "transition-[filter] hover:brightness-110" : "transition-colors hover:bg-soft/60")}>{body}</a>
     : <div className={cls}>{body}</div>;
 }
 

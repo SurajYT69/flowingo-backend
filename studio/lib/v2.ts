@@ -17,6 +17,8 @@ export interface Overview {
   insights: { totals: Totals; reach_daily: { date: string; value: number }[]; new_followers_daily: { date: string; value: number }[]; views_by_format: { key: string; value: number }[]; views_by_audience: { key: string; value: number }[] };
   previous?: Totals | null;
   change: Partial<Record<keyof Totals, number | null>>;
+  previous_reach_daily?: { date: string; value: number }[];
+  history?: ({ date: string; followers: number | null; follower_change: number | null } & Totals)[];
 }
 export interface Post { id: string; url: string; thumb: string | null; kind: string; date: string; caption: string; views: number | null; reach: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; interactions: number | null; engagement_on_reach: number | null }
 export interface Slot { weekday: number; block: number; posts: number; median_engagement: number }

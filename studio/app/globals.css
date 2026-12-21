@@ -107,6 +107,10 @@
   --brand: #1B36D1;        /* Flowingo Primary: cobalt blue */
   --brand-ink: #122596;    /* high-contrast cobalt text on light grounds (>8:1) */
   --brand-soft: #EEF1FD;   /* soft ice-cobalt tint */
+  /* Cobalt gradients (owner, 2026-12-21: #1B36D1 may carry gradients). One hero surface per screen + primary buttons. */
+  --cobalt-hero: radial-gradient(120% 140% at 100% 0%, #3B57F2 0%, transparent 55%), linear-gradient(155deg, #2440E4 0%, #1B36D1 42%, #0F2189 100%);
+  --cobalt-btn: linear-gradient(180deg, #2E49E8 0%, #1B36D1 100%);
+  --cobalt-bar: linear-gradient(180deg, #3C58F0 0%, #1B36D1 100%);
   --red: var(--brand);     /* legacy alias kept until all classes migrate */
   --red-ink: var(--brand-ink);
   --red-soft: var(--brand-soft);
@@ -197,4 +201,36 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+}
+
+/* Cobalt hero: the one rich surface on a screen. White text, hairline highlight, soft cobalt depth. */
+.cobalt-hero {
+  background: var(--cobalt-hero);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), 0 0 0 1px rgb(15 33 137 / .35), 0 18px 40px -22px rgb(27 54 209 / .75);
+}
+.cobalt-hero .hero-muted { color: rgb(255 255 255 / .68); }
+.cobalt-hero .hero-line { border-color: rgb(255 255 255 / .16); }
+
+/* Motion system (unslop pass 9, 2026-12-21). One curve (--ease-out), three durations:
+   fast 140 ms = hover/press feedback · base 240 ms = menus, selection · enter 480 ms = the one page entrance, chart draw.
+   Everything here is off under prefers-reduced-motion. */
+:root { --dur-fast: 140ms; --dur-base: 240ms; --dur-enter: 480ms; }
+@keyframes fg-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* The one entrance: each top-level section of a page rises in, 55 ms apart (capped at 6 steps). */
+[data-enter] > * > * { animation: fg-rise var(--dur-enter) var(--ease-out) both; }
+[data-enter] > * > *:nth-child(2) { animation-delay: 55ms; }
+[data-enter] > * > *:nth-child(3) { animation-delay: 110ms; }
+[data-enter] > * > *:nth-child(4) { animation-delay: 165ms; }
+[data-enter] > * > *:nth-child(5) { animation-delay: 220ms; }
+[data-enter] > * > *:nth-child(n+6) { animation-delay: 275ms; }
+/* Press feedback for anything clickable that opts in. */
+.press { transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.press:active { transform: scale(.98); }
+/* Card hover: a surface step and a hairline that darkens, never a lift. */
+.hover-card { transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.hover-card:hover { box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-xs); }
+@media (prefers-reduced-motion: reduce) {
+  [data-enter] > * > * { animation: none; }
+  .press:active { transform: none; }
 }
