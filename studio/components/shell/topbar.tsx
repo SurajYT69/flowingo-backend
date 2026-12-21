@@ -80,10 +80,11 @@ export function TopBar() {
     <div className="sticky top-0 z-30 print:hidden">
       <header className="flex h-14 items-center justify-between gap-3 border-b border-line bg-card/95 px-4 backdrop-blur-md md:px-8">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Link href="/" className="md:hidden" aria-label="Flowingo home">
-            <img src="/brand/flowingo-symbol-small.svg" alt="Flowingo" className="size-6 shrink-0" width={24} height={24} />
+          <Link href="/" className="shrink-0 md:hidden" aria-label="Flowingo home">
+            <img src="/brand/flowingo-symbol-small.svg" alt="Flowingo" className="size-6" width={24} height={24} />
           </Link>
-          <span className="truncate font-display text-title font-semibold tracking-[-0.02em] text-ink">{title}</span>
+          {/* Phones: every page already has its own big heading right below, and the bar is full. */}
+          <span className="hidden truncate md:inline font-display text-title font-semibold tracking-[-0.02em] text-ink">{title}</span>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">

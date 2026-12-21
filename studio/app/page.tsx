@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, AtSign, CalendarDays, MessageCircle, Plug, ShieldCheck, Sparkles, Trophy, TrendingUp } from "lucide-react";
 import { AreaChart, Bars, Heatmap } from "@/components/charts/viz";
@@ -61,6 +61,12 @@ const STATUS: Record<string, string> = {
 };
 const LABEL: Record<string, string> = { idea: "Idea", draft: "Draft", in_review: "In review", changes: "Changes", approved: "Approved", posted: "Posted", skipped: "Skipped" };
 
+const noSub = () => () => {};
+function greeting() {
+  const hour = Number(new Intl.DateTimeFormat("en-IN", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Kolkata" }).format(new Date()));
+  return hour < 5 ? "Hello" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
 export default function Home() {
   const demo = useDemo();
   const me = useMe();
@@ -95,8 +101,7 @@ export default function Home() {
   const reachDaily = o?.insights.reach_daily || [];
   const followerDaily = o?.insights.new_followers_daily || [];
   const top = [...(p?.posts || [])].sort((a, b) => (b.engagement_on_reach || 0) - (a.engagement_on_reach || 0)).slice(0, 3);
-  const hour = Number(new Intl.DateTimeFormat("en-IN", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Kolkata" }).format(new Date()));
-  const hello = hour < 5 ? "Hello" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const hello = useSyncExternalStore(noSub, greeting, () => "Hello"); // build-time HTML can't know the hour
   const first = me.data?.user?.name?.split(" ")[0];
 
   const hasBrief = !demo && !!brief.data?.summary && !/not enough/i.test(brief.data.summary);
