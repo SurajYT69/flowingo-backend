@@ -44,8 +44,8 @@ const BUCKET: Record<string, string> = { most_relevant: "Worth replying first", 
 const KIND: Record<string, string> = { public_reply: "Public reply", private_reply: "Reply to comment", dm: "DM" };
 const NEED: Record<string, string> = { link: "Link to send", price_link: "Price list link", file_link: "File or freebie link", code: "Discount code", shop_link: "Shop link", form_link: "Form link", rules_link: "Giveaway rules link", email: "Email for collabs", freebie: "Freebie name", brand: "Brand name" };
 // Server defaults (modules/automation.py) so the thread shows what really goes out when a text is left empty.
-const OPENER = "Tap the button below and I will send it right away.";
-const GATE = "This is for followers only. Follow the account, then tap the button below.";
+const OPENER = "Hey {username}! Tap the button below and I will send it right away.";
+const GATE = "You are one step away {username}! This is for followers only. Follow the account, then tap the button below.";
 const ASK = "Reply with your email or phone number and I will send the link.";
 const btnList = (b: Rule["buttons"]) => { try { return typeof b === "string" ? (JSON.parse(b || "[]") as { title: string; url: string }[]) : b || []; } catch { return []; } };
 const when = (at: string) => new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -426,7 +426,7 @@ export default function Automations() {
 
       <AnimatePresence>{newOpen && <NewRuleDialog onClose={() => setNewOpen(false)} onPick={(t) => { setNewOpen(false); setPick(t); }} />}</AnimatePresence>
       <AnimatePresence>{edit && <RuleEditor key={edit.id} rule={edit} onClose={() => setEdit(null)} />}</AnimatePresence>
-      <AnimatePresence>{pick && <TemplateDialog t={pick} ig={account?.ig_user_id} onClose={() => setPick(null)} create={m.fromTemplate} />}</AnimatePresence>
+      <AnimatePresence>{pick && <TemplateDialog t={pick} ig={account?.ig_user_id} onClose={() => setPick(null)} create={m.fromTemplate} onCreated={setEdit} />}</AnimatePresence>
       <AnimatePresence>{rewind && <RewindDialog preview={rewind} onClose={() => setRewind(null)} onRun={() => m.rewind.mutate({ id: rewind.rule_id, dry_run: false }, { onSuccess: (r) => { toast(`Queued ${r.queued_now} missed comments`); setRewind(null); } })} running={m.rewind.isPending} />}</AnimatePresence>
     </div>
   );
@@ -543,12 +543,12 @@ function RewindDialog({ preview, onClose, onRun, running }: { preview: RewindPre
   );
 }
 
-function TemplateDialog({ t, ig, onClose, create }: { t: Template; ig?: string; onClose: () => void; create: ReturnType<typeof useRuleMutations>["fromTemplate"] }) {
+function TemplateDialog({ t, ig, onClose, create, onCreated }: { t: Template; ig?: string; onClose: () => void; create: ReturnType<typeof useRuleMutations>["fromTemplate"]; onCreated?: (r: Rule) => void }) {
   const [vars, setVars] = useState<Record<string, string>>({});
   const [kw, setKw] = useState("");
   return (
     <Modal onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); create.mutate({ key: t.key, ig, vars, ...(kw.trim() ? { keywords: kw.split(/[,\s]+/).filter(Boolean) } : {}) }, { onSuccess: onClose }); }}>
+      <form onSubmit={(e) => { e.preventDefault(); create.mutate({ key: t.key, ig, vars, ...(kw.trim() ? { keywords: kw.split(/[,\s]+/).filter(Boolean) } : {}) }, { onSuccess: (r) => { onClose(); onCreated?.(r as Rule); } }); }}>
         <ModalHead title={t.title} sub={t.about} onClose={onClose} />
         <div className="mt-5 space-y-3">
           {t.needs.map((n) => (
