@@ -11,6 +11,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LineChart } from "@/components/charts/line-chart";
 import { Card, Empty, btn, field } from "@/components/ui/kit";
+import { StatGrid } from "@/components/ui/stat";
 import { AddToListMenu } from "@/components/app/add-to-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { InfoTip } from "@/components/ui/tooltip";
@@ -60,7 +61,7 @@ function Profile({ c }: { c: Creator }) {
       <header className="flex flex-wrap items-start gap-5">
         <Avatar src={img(c.profile_picture_url)} name={c.name || c.username} size={76} />
         <div className="min-w-0 flex-1">
-          <h1 className="text-kpi font-semibold leading-[34px] tracking-[-0.025em] text-ink">{c.name || c.username}</h1>
+          <h1 className="line-clamp-2 text-kpi font-medium leading-[34px] tracking-[-0.02em] text-ink">{c.name || c.username}</h1>
           <p className="mt-1 text-body text-muted-foreground">
             @{c.username}{loc ? ` · ${loc}` : ""}{m.languages?.length ? ` · ${m.languages.map(cap).join(", ")}` : ""}
           </p>
@@ -94,22 +95,27 @@ function Profile({ c }: { c: Creator }) {
         </div>
       </header>
 
-      <section aria-label="Key numbers" className="card-surface mt-8 grid grid-cols-2 divide-line md:grid-cols-6 md:divide-x">
-        <Num label="Followers" value={compact(m.followers)} hint={m.growth_30d != null ? `${m.growth_30d >= 0 ? "+" : ""}${pct(m.growth_30d, 1)} in 30 days` : `${compact(m.total_posts)} posts · ${cap(m.tier || "")}`} />
-        <Num label="Engagement on followers" value={pct(m.er_median)} hint={weak ? "Under 1K followers: unreliable" : `Median · avg ${pct(m.er_avg)}`} muted={weak} />
-        <Num label="Median reel views" value={compact(m.views_median)} hint="Reels and videos" />
-        <Num label="Posts a week" value={m.posts_per_week ?? "–"} hint={"Last post " + ago(m.last_post)} />
-        <Num label="Est. cost per reel" value={costRange(m.cost)} hint="Before agency fee" />
-        <Num label="Sponsored" value={pct(m.sponsored_share ?? 0, 0)} hint="Of recent posts" />
-      </section>
+      <StatGrid cols={3} className="mt-8" items={[
+        { label: "Cost per reel", hero: true, value: m.cost ? costRange(m.cost) : null, note: m.cost ? "Estimate before agency fee" : "Not enough data to price" },
+        {
+          label: "Followers", value: compact(m.followers),
+          ...(m.growth_30d != null ? { cur: m.followers, prev: Math.round(m.followers / (1 + m.growth_30d)), changeLabel: "in 30 days" } : {}),
+          note: `${compact(m.total_posts)} posts · ${cap(m.tier || "")}`,
+        },
+        { label: "Engagement on followers", value: m.er_median != null ? pct(m.er_median) : null, tone: weak ? "warn" : "default",
+          note: weak ? "Under 1K followers, read with care" : `Median, average ${pct(m.er_avg)}`, info: "Median post: (likes + comments) ÷ followers. Small accounts score higher, so compare similar sizes." },
+        { label: "Median reel views", value: m.views_median != null ? compact(m.views_median) : null, note: m.views_median != null ? "Reels and videos" : "No reels in recent posts" },
+        { label: "Posts a week", value: m.posts_per_week != null ? String(m.posts_per_week) : null, note: "Last post " + ago(m.last_post) },
+        { label: "Sponsored", value: pct(m.sponsored_share ?? 0, 0), note: "Of recent posts" },
+      ]} />
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <div className="min-w-0 space-y-6">
           <section className="card-surface p-5" aria-labelledby="perf-h">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 id="perf-h" className="text-lead font-semibold text-ink">Last {posts.length} posts</h2>
-                <p className="text-ui text-muted-foreground">Hover a point to see the post. Arrow keys work too.</p>
+                <h2 id="perf-h" className="text-body font-semibold tracking-[-0.01em] text-ink">Last {posts.length} posts</h2>
+                <p className="text-ui text-muted-foreground">Each pin is a post. Hover one, or use the arrow keys</p>
               </div>
               <Segmented label="Metric" value={metric} onChange={setMetric}
                 options={[{ value: "er", label: "Eng. on followers" }, ...(hasViews ? [{ value: "views" as Metric, label: "Views" }] : []), { value: "likes", label: "Likes" }, { value: "comments", label: "Comments" }]} />
@@ -117,14 +123,15 @@ function Profile({ c }: { c: Creator }) {
             {posts.some((p) => p[metric] != null) ? (
               <LineChart label={`${metric} per post, oldest to newest`} height={250} format={fmt} xFormat={(d) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                 data={posts.map((p) => ({ x: new Date(p.date + "T12:00:00"), y: p[metric] as number | null, id: p.id }))}
+                pin={(pt) => { const p = posts.find((x) => x.id === pt.id); return p?.thumb ? img(p.thumb) : null; }}
                 tip={(pt) => { const p = posts.find((x) => x.id === pt.id)!; return <PostTip p={p} value={fmt(pt.y as number)} best={p.id === m.best_post} />; }} />
             ) : <p className="py-10 text-center text-ui text-muted-foreground">Instagram gives no {metric} for these posts (views come only for reels and videos).</p>}
           </section>
 
           <section aria-labelledby="posts-h">
             <div className="mb-3 flex items-baseline justify-between">
-              <h2 id="posts-h" className="text-lead font-semibold text-ink">Recent posts</h2>
-              <span className="flex items-center gap-1 text-caption text-muted-foreground"><Star className="size-3 fill-ink text-ink" aria-hidden />Best by engagement on followers · faded: under 48 h</span>
+              <h2 id="posts-h" className="text-body font-semibold tracking-[-0.01em] text-ink">Recent posts</h2>
+              <span className="flex items-center gap-1 text-caption text-muted-foreground"><Star className="size-3 fill-ink text-ink" aria-hidden />Best post · faded = under 48 hours old</span>
             </div>
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {(m.posts || []).slice(0, 12).map((p) => {
@@ -277,16 +284,6 @@ function Tagged({ c }: { c: Creator }) {
         </ul>
       ) : <p className="text-ui text-muted-foreground">No tagged accounts in the last 25 posts.</p>}
     </section>
-  );
-}
-
-function Num({ label, value, hint, muted }: { label: string; value: React.ReactNode; hint?: string; muted?: boolean }) {
-  return (
-    <div className="border-b border-line px-5 py-4 md:border-b-0">
-      <div className="text-caption text-muted-foreground">{label}</div>
-      <div className={cn("mt-1 text-h3 font-semibold tracking-[-0.02em] tnum", muted ? "text-faint" : "text-ink")}>{value}</div>
-      {hint && <div className="mt-0.5 truncate text-caption text-muted-foreground">{hint}</div>}
-    </div>
   );
 }
 

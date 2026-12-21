@@ -3,13 +3,16 @@ import { scaleLinear, scaleTime } from "d3-scale";
 import { area, curveMonotoneX, line } from "d3-shape";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 
 export interface Pt { x: Date; y: number | null; id?: string }
 
 /** Single-colour line with hairline axes, a soft gradient wash, a crosshair and keyboard support (arrows). */
-export function LineChart({ data, height = 240, format, xFormat, tip, label }: {
+export function LineChart({ data, height = 240, format, xFormat, tip, label, pin }: {
   data: Pt[]; height?: number; format: (n: number) => string; xFormat: (d: Date) => string;
   tip?: (p: Pt, i: number) => React.ReactNode; label: string;
+  /** Post pins: a 4:5 thumbnail under each point (the post that point is). Return null for no picture. */
+  pin?: (p: Pt) => string | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(720);
@@ -54,8 +57,8 @@ export function LineChart({ data, height = 240, format, xFormat, tip, label }: {
         }}>
         <defs>
           <linearGradient id={gid} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="var(--ink)" stopOpacity={0.10} />
-            <stop offset="100%" stopColor="var(--ink)" stopOpacity={0} />
+            <stop offset="0%" stopColor="var(--brand)" stopOpacity={0.16} />
+            <stop offset="100%" stopColor="var(--brand)" stopOpacity={0} />
           </linearGradient>
         </defs>
         {ticks.map((t) => (
@@ -68,15 +71,34 @@ export function LineChart({ data, height = 240, format, xFormat, tip, label }: {
           <text key={i} x={x(p.x)} y={height - 6} textAnchor="middle" className="fill-muted-foreground text-micro tnum">{xFormat(p.x)}</text>
         ))}
         <motion.path key={"a" + path.length + w} d={fill} fill={`url(#${gid})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 0.2 }} />
-        <motion.path key={"l" + path.length + w} d={path} fill="none" stroke="var(--ink)" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"
+        <motion.path key={"l" + path.length + w} d={path} fill="none" stroke="var(--brand)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
           initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.9, ease: [0.65, 0, 0.35, 1] }} />
+        {pin && pts.map((p, i) => (
+          <motion.circle key={"d" + i + w} cx={x(p.x)} cy={y(p.y)} r={2.5} fill="var(--brand)" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.9 + i * 0.015 }} />
+        ))}
         {cur && (
           <g>
             <line x1={x(cur.x)} x2={x(cur.x)} y1={m.t} y2={height - m.b} stroke="var(--line-strong)" />
-            <circle cx={x(cur.x)} cy={y(cur.y)} r={4.5} fill="white" stroke="var(--ink)" strokeWidth={1.75} />
+            <circle cx={x(cur.x)} cy={y(cur.y)} r={4.5} fill="white" stroke="var(--brand)" strokeWidth={2} />
           </g>
         )}
       </svg>
+      {pin && (
+        <div aria-hidden className="relative mt-1 h-7">
+          {pts.map((p, i) => {
+            const src = pin(p);
+            const on = hi === i;
+            return (
+              <motion.span key={(p.id || i) + ":" + w} onPointerEnter={() => setHi(i)}
+                initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: on ? -3 : 0 }} transition={{ delay: hi == null ? 0.6 + i * 0.02 : 0, duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                className={cn("absolute top-0 h-[22px] w-[18px] -translate-x-1/2 overflow-hidden rounded-[4px] bg-soft shadow-[0_0_0_1px_var(--line)] transition-shadow", on && "z-10 shadow-[0_0_0_2px_var(--brand)]")}
+                style={{ left: x(p.x) }}>
+                {src && <img src={src} alt="" loading="lazy" className="size-full object-cover" />}
+              </motion.span>
+            );
+          })}
+        </div>
+      )}
       <AnimatePresence>
         {cur && hi != null && (
           <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}
