@@ -85,6 +85,15 @@ def legacy_login():
     return r
 
 
+@bp.post('/api/logout')
+def logout():
+    """Clear both login cookies (fg_key is httponly, so the browser can't drop it itself)."""
+    r = jsonify(ok=True)
+    for c in ('fg_key', 'fg_at'):
+        r.delete_cookie(c, path='/', secure=request.is_secure, samesite='Lax')
+    return r
+
+
 _FACE = {}
 
 

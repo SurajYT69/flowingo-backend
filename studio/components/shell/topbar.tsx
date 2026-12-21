@@ -69,10 +69,10 @@ export function TopBar() {
   const userRole = me.data?.workspace?.role || me.data?.role || "owner";
   const wsName = me.data?.workspace?.name || "Workspace";
 
-  const signOut = () => {
-    if (typeof document !== "undefined") {
-      document.cookie = "fg_at=; Path=/; Max-Age=0; SameSite=Lax";
-    }
+  const signOut = async () => {
+    // fg_key is httponly: only the server can clear it.
+    await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+    document.cookie = "fg_at=; Path=/; Max-Age=0; SameSite=Lax";
     router.push("/login/");
   };
 
