@@ -26,12 +26,12 @@ export default function Suggestions() {
   };
   return (
     <>
-      <PageHeader title="Suggestions" sub="Accounts your saved creators tag in their captions. Fetch them to see if they are creators or brands.">
+      <PageHeader title="Suggestions" sub="Accounts your saved creators credit in their captions. Fetch them to see who is a creator and who is a brand">
         <Link href="/discover/" className={btn.secondary}>Back to Discover</Link>
         <button type="button" className={btn.primary} onClick={fetchSel} disabled={f.isPending}><Plus aria-hidden />{f.isPending ? "Fetching…" : sel.size ? `Fetch ${sel.size}` : "Fetch selected"}</button>
       </PageHeader>
       {s.isError ? <ErrorNote error={s.error} /> : !s.data ? <Skeleton className="h-[480px] rounded-xl" /> : !s.data.length ? (
-        <Empty title="No suggestions yet">Add more creators: the accounts they tag show up here.</Empty>
+        <Empty title="No suggestions yet">Add more creators, and the accounts they tag show up here</Empty>
       ) : (
         <div className="card-surface overflow-hidden">
           <div className={cn(GRID, "h-10 border-b border-line px-4 text-caption text-muted-foreground")}>
@@ -40,7 +40,7 @@ export default function Suggestions() {
           <ul>
             {s.data.filter((x) => !saved.has(x.handle)).map((x, i) => (
               <motion.li key={x.handle} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 20) * 0.012 }}
-                className={cn(GRID, "h-12 border-b border-line px-4 text-ui last:border-0", sel.has(x.handle) ? "bg-black/[.025]" : "hover:bg-black/[.018]")}>
+                className={cn(GRID, "h-12 border-b border-line px-4 text-ui last:border-0", sel.has(x.handle) ? "bg-brand-soft/50" : "hover:bg-soft/60")}>
                 <Checkbox aria-label={`Select @${x.handle}`} checked={sel.has(x.handle)} onCheckedChange={(c) => setSel((p) => { const n = new Set(p); if (c) n.add(x.handle); else n.delete(x.handle); return n; })} />
                 <a href={`https://instagram.com/${x.handle}`} target="_blank" rel="noreferrer" className="truncate font-medium text-ink hover:underline">@{x.handle}</a>
                 <span className="hidden truncate text-muted-foreground md:block">

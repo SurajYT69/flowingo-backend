@@ -7,6 +7,7 @@ import { ArrowLeft, Download, Loader2, Printer } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Avatar } from "@/components/ui/avatar";
 import { btn } from "@/components/ui/kit";
+import { toast } from "@/components/ui/toast";
 import { api, img } from "@/lib/api";
 import { compact, costRange, inr, lakh, median, pct, shortDate } from "@/lib/format";
 import type { PdfCreator, PdfDoc } from "@/lib/pdf";
@@ -34,7 +35,7 @@ export function ReportView() {
     if (!doc) return;
     setBusy(true);
     try { await (await import("@/lib/pdf")).savePdf(doc); }
-    catch (e) { alert("PDF failed: " + (e as Error).message + ". Use Print instead."); }
+    catch (e) { toast("PDF failed: " + (e as Error).message + ". Use Print instead"); }
     finally { setBusy(false); }
   }
   return (
@@ -69,14 +70,18 @@ function Cover({ kicker, title, meta }: { kicker: string; title: string; meta: s
   return (
     <header className="mb-7 flex items-start justify-between border-b border-line pb-5">
       <div><div className="text-caption text-muted-foreground">{kicker}</div>
-        <h1 className="mt-1 text-h1 font-semibold leading-tight tracking-[-0.03em] text-ink">{title}</h1>
+        <h1 className="mt-1 text-h1 font-medium leading-tight tracking-[-0.02em] text-ink">{title}</h1>
         <div className="mt-1 text-ui text-muted-foreground">{meta}</div></div>
       <Logo className="h-[22px] w-auto" />
     </header>
   );
 }
-const Fig = ({ label, value }: { label: string; value: string }) => (
-  <div className="rounded-lg bg-surface-2 px-4 py-3"><div className="text-micro text-muted-foreground">{label}</div><div className="mt-1 text-h3 font-semibold tracking-[-0.02em] text-ink tnum">{value}</div></div>
+/** Headline figures. The first is the report's one cobalt figure (prints with its colour). */
+const Fig = ({ label, value, hero }: { label: string; value: string; hero?: boolean }) => (
+  <div className={hero ? "cobalt-hero rounded-lg px-4 py-3 [print-color-adjust:exact]" : "rounded-lg bg-surface-2 px-4 py-3"}>
+    <div className={hero ? "text-micro text-white/75" : "text-micro text-muted-foreground"}>{label}</div>
+    <div className={hero ? "mt-1 text-h3 font-medium tracking-[-0.02em] text-white tnum" : "mt-1 text-h3 font-medium tracking-[-0.02em] text-ink tnum"}>{value}</div>
+  </div>
 );
 
 const FOOTER: [string, string] = ["", "Engagement is the median of posts older than 48 hours. Costs and media value are estimates. Public data via Instagram."];
@@ -133,12 +138,12 @@ function ListReport({ id, sort, onDoc }: { id: number; sort: Sort; onDoc: (d: Pd
   return (
     <>
       <Cover {...view.cover} />
-      <div className="mb-7 grid grid-cols-4 gap-2">{view.figs.map(([k, v]) => <Fig key={k} label={k} value={v} />)}</div>
+      <div className="mb-7 grid grid-cols-4 gap-2">{view.figs.map(([k, v], i) => <Fig key={k} label={k} value={v} hero={i === 0} />)}</div>
       {view.blocks.map((b) => (
         <section key={b.u} className="grid grid-cols-[1fr_210px] gap-5 border-t border-line py-4 [break-inside:avoid]">
           <div>
             <div className="flex items-center gap-3"><Avatar src={b.avatar} name={b.name} size={42} />
-              <div><div className="text-lead font-semibold text-ink">{b.name}</div><div className="text-caption text-muted-foreground">{b.sub}</div></div></div>
+              <div><div className="text-lead font-medium text-ink">{b.name}</div><div className="text-caption text-muted-foreground">{b.sub}</div></div></div>
             <dl className="mt-3 grid grid-cols-4 gap-2 text-micro text-muted-foreground">
               {b.stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="mt-0.5 text-body font-medium text-ink tnum">{v}</dd></div>)}
             </dl>
@@ -174,7 +179,7 @@ function CampaignReport({ id, onDoc }: { id: number; onDoc: (d: PdfDoc | null) =
   return (
     <>
       <Cover {...view.cover} />
-      <div className="mb-7 grid grid-cols-4 gap-2">{view.figs.map(([k, v]) => <Fig key={k} label={k} value={v} />)}</div>
+      <div className="mb-7 grid grid-cols-4 gap-2">{view.figs.map(([k, v], i) => <Fig key={k} label={k} value={v} hero={i === 0} />)}</div>
       <table className="w-full border-collapse text-caption">
         <thead><tr className="border-b border-line text-left text-muted-foreground">
           {HEAD.map((h, i) => <th key={h} className={"py-2 font-normal " + (i > 1 ? "text-right" : "")}>{h}</th>)}
