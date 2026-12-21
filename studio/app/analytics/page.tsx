@@ -9,7 +9,7 @@ import { Suspense, useState } from "react";
 import { ExternalLink, ScrollText } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Heatmap } from "@/components/charts/viz";
-import { TimeChart, fillDays, pinsOf, type Day } from "@/components/charts/time-chart";
+import { TimeChart, fillDays, isBars, pinsOf, type Day } from "@/components/charts/time-chart";
 import { useAccount, useAudience, useDemo, useOverview, usePosts, useWeeklyBrief, type Overview, type Totals } from "@/lib/v2";
 import { demoOverview, demoPosts } from "@/lib/demo";
 import { compact, pct, pctChange } from "@/lib/format";
@@ -39,14 +39,16 @@ const TILES: { key: Key; label: string; info: string }[] = [
 
 const dayLabel = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-/** Change vs the previous period. On the cobalt hero: soft mint up / soft rose down, both above 4.5:1 on #1B36D1. */
+/** Change vs the previous period, same rule as the stat cards: under 100 before, show the plain difference in grey
+    ("14 fewer"), never a coloured percentage. On the cobalt hero: soft mint up / soft rose down. */
 function Delta({ cur, prev, tone }: { cur?: number | null; prev?: number | null; tone?: "hero" }) {
   if (cur == null || prev == null) return null;
   const hero = tone === "hero";
   const quiet = hero ? "text-white/65" : "text-muted-foreground";
-  const pc = pctChange(cur, prev, 5, 0);
-  if (pc === null) return <span className={cn("text-caption tnum", quiet)}>was {compact(prev)}</span>;
-  if (pc === 0) return <span className={cn("text-caption tnum", quiet)}>±0% vs prev</span>;
+  const diff = cur - prev;
+  if (diff === 0) return <span className={cn("text-caption tnum", quiet)}>No change</span>;
+  if (prev < 100) return <span className={cn("text-caption tnum", quiet)}><span className={hero ? "text-white/90" : "text-ink-2"}>{diff > 0 ? `+${compact(diff)}` : `${compact(-diff)} fewer`}</span> vs prev</span>;
+  const pc = pctChange(cur, prev, 1, 0) ?? 0;
   return (
     <span className="text-caption tnum">
       <span className={cn("font-medium", pc > 0 ? (hero ? "text-[#8FF5C4]" : "text-up") : hero ? "text-[#FFC2C2]" : "text-down")}>
@@ -125,9 +127,9 @@ function AnalyticsView() {
           </Popover>
         )}
         <Tip content="Live from Meta, cached 15 minutes. Daily numbers save after 02:00 IST.">
-          <span tabIndex={0} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-caption text-muted-foreground">
+          <span tabIndex={0} className="inline-flex h-8 items-center gap-1.5 px-1 text-caption text-muted-foreground outline-none">
             <span className={cn("size-1.5 rounded-full", ov.isFetching && !demo ? "bg-warn" : "bg-live")} aria-hidden />
-            {ov.isFetching && !demo ? "Updating" : "Updated"}
+            {ov.isFetching && !demo ? "Updating" : "Up to date"}
           </span>
         </Tip>
         <DateRange days={days} compare={compare} onChange={(n) => { set(n); setShowAllPosts(false); setScrub(null); }} />
@@ -169,8 +171,8 @@ function AnalyticsView() {
               {firstSaved && <span>Saved daily from {dayLabel(firstSaved)}</span>}
               {compare && s.prev?.length ? (
                 <span className="flex items-center gap-3">
-                  <span className="flex items-center gap-1.5"><span className="h-0.5 w-3.5 rounded bg-white" />This period</span>
-                  <span className="flex items-center gap-1.5"><span className="w-3.5 border-t-[1.5px] border-dashed border-white/50" />Previous</span>
+                  <span className="flex items-center gap-1.5"><span className={isBars(s.data) ? "h-2.5 w-2 rounded-[2px] bg-white" : "h-0.5 w-3.5 rounded bg-white"} />This period</span>
+                  <span className="flex items-center gap-1.5"><span className={isBars(s.data) ? "h-2.5 w-2 rounded-[2px] border border-dashed border-white/60" : "w-3.5 border-t-[1.5px] border-dashed border-white/50"} />Previous</span>
                 </span>
               ) : null}
             </span>

@@ -32,7 +32,7 @@ export function RankedList({
             <span className="min-w-0 flex-1 truncate text-ink-2">{r.label}</span>
             {r.aside && <span className="shrink-0 text-caption text-muted-foreground">{r.aside}</span>}
             <span className="w-14 shrink-0 text-right font-medium text-ink tnum">{format(r.value)}</span>
-            {share && <span className="w-11 shrink-0 text-right text-caption text-muted-foreground tnum">{total ? `${Math.round((r.value / total) * 100)}%` : "–"}</span>}
+            {share && <span className="w-11 shrink-0 text-right text-caption text-muted-foreground tnum">{!total ? "–" : r.value > 0 && r.value / total < 0.005 ? "<1%" : `${Math.round((r.value / total) * 100)}%`}</span>}
             <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-full bg-soft">
               <motion.span className={cn("block h-full w-full origin-left rounded-full", i === 0 ? "bg-brand bg-(image:--cobalt-bar)" : "bg-ink/20")}
                 initial={{ scaleX: 0 }} animate={{ scaleX: r.value / max }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1], delay: 0.15 + i * 0.06 }} />

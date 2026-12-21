@@ -18,7 +18,6 @@ import {
   X,
 } from "lucide-react";
 import { IgAvatar } from "./account-bar";
-import { pageTitleForPath } from "./nav";
 import { setPalette } from "./palette";
 import { setShortcutsOpen } from "./shortcuts";
 import { setAccount, setDemo, useAccount, useAttention, useDemo, useMe } from "@/lib/v2";
@@ -60,7 +59,6 @@ export function TopBar() {
   const [acctOpenPath, setAcctOpenPath] = useState<string | null>(null);
   const acctOpen = acctOpenPath === path;
 
-  const title = pageTitleForPath(path);
   const items = demo ? demoAttention.items : attention.data?.items || [];
   const badgeCount = items.reduce((sum, it) => sum + (it.count || 0), 0);
   const hasData = demo || (accounts.length > 0 && (account?.latest?.followers != null || account?.latest?.reach != null));
@@ -83,8 +81,7 @@ export function TopBar() {
           <Link href="/" className="shrink-0 md:hidden" aria-label="Flowingo home">
             <img src="/brand/flowingo-symbol-small.svg" alt="Flowingo" className="size-6" width={24} height={24} />
           </Link>
-          {/* Phones: every page already has its own big heading right below, and the bar is full. */}
-          <span className="hidden truncate md:inline font-display text-title font-semibold tracking-[-0.02em] text-ink">{title}</span>
+          {/* No page title here: every page has its own heading right below (say it once). */}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">

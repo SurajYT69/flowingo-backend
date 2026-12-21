@@ -74,7 +74,7 @@ export function TimeChart({
   const vals = data.map((d) => d.value).filter((v): v is number => v != null);
   const prevVals = (previous || []).filter((v): v is number => v != null);
   const top = niceMax(Math.max(0, ...vals, ...prevVals));
-  const bars = Math.max(0, ...vals) < 20;
+  const bars = isBars(data);
   const y = (v: number) => H - (v / top) * (H - 8);
   const slot = W / Math.max(1, n);
   const cx = (i: number) => (bars ? slot * i + slot / 2 : n > 1 ? (i / (n - 1)) * W : W / 2);
@@ -161,7 +161,14 @@ export function TimeChart({
                 <motion.path initial={{ d: linePath, pathLength: 0 }} animate={{ d: linePath, pathLength: 1 }} transition={{ d: { duration: 0.4, ease }, pathLength: { duration: 0.7, ease } }} fill="none" stroke={ink} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
               </>
             )}
-          {prevPath && (
+          {/* Bars: the previous period is a ghost bar behind each day (a dashed zigzag over 0-3 counts drowns the data). */}
+          {bars && previous?.length ? previous.slice(0, n).map((v, i) => {
+            if (v == null || v <= 0) return null;
+            const bw = Math.min(26, Math.max(2, slot * 0.62));
+            return <rect key={"p" + i} x={slot * i + (slot - bw) / 2} width={bw} y={y(v)} height={H - y(v)} rx={Math.min(3, bw / 3)}
+              fill="none" stroke={hero ? "rgb(255 255 255 / .45)" : "var(--faint)"} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />;
+          }) : null}
+          {prevPath && !bars && (
             <path d={prevPath} fill="none" stroke={hero ? "rgb(255 255 255 / .5)" : "var(--faint)"} strokeWidth={1.5} strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
           )}
           {h != null && !bars && <line x1={cx(h)} x2={cx(h)} y1="0" y2={H} stroke={hero ? "rgb(255 255 255 / .35)" : "var(--line-strong)"} vectorEffect="non-scaling-stroke" />}
@@ -229,3 +236,6 @@ export function fillDays(rows: { date: string; value: number | null }[], days: n
 /** Posts → pins (only posts inside the chart's days show up). */
 export const pinsOf = (posts: { id: string; date: string; thumb?: string | null; url?: string; caption?: string; kind?: string }[] | undefined): Pin[] =>
   (posts || []).map((p) => ({ id: p.id, date: p.date.slice(0, 10), thumb: p.thumb, url: p.url, label: p.caption, kind: p.kind }));
+
+/** Same switch the chart uses: bars when the busiest day is under 20 (legends follow it). */
+export const isBars = (data: Day[]) => Math.max(0, ...data.map((d) => d.value ?? 0)) < 20;

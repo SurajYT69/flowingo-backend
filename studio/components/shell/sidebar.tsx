@@ -5,7 +5,7 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { NAV, type NavKey } from "./nav";
 import { toggleSidebar, useSidebarCollapsed } from "./shortcuts";
-import { useAttention, useDemo, useMe } from "@/lib/v2";
+import { useAttention, useDemo } from "@/lib/v2";
 import { demoAttention } from "@/lib/demo";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -24,9 +24,6 @@ export function Sidebar() {
   const path = usePathname();
   const collapsed = useSidebarCollapsed();
   const counts = useCounts();
-  const me = useMe();
-  const userName = me.data?.user?.name || "Owner";
-  const userRole = me.data?.workspace?.role || me.data?.role || "owner";
 
   return (
     <aside
@@ -84,7 +81,7 @@ export function Sidebar() {
                   aria-current={on ? "page" : undefined}
                   aria-label={collapsed ? it.label : undefined}
                   className={cn(
-                    "relative flex h-9 items-center rounded-md text-body transition-colors duration-150",
+                    "relative flex h-9 items-center rounded-md text-body outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring/50",
                     collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
                     on ? "bg-card font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/.04),0_0_0_1px_var(--line)]" : "text-ink-2 hover:bg-soft hover:text-ink"
                   )}
@@ -118,21 +115,6 @@ export function Sidebar() {
         </nav>
       ))}
 
-      <div className={cn("mt-auto flex w-full items-center border-t border-line pt-3", collapsed ? "justify-center px-0" : "gap-2.5 px-2")}>
-        {me.data?.user?.avatar ? (
-          <img src={me.data.user.avatar} alt="" className="size-7 shrink-0 rounded-full object-cover" />
-        ) : (
-          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-soft text-caption font-medium text-ink">
-            {userName.slice(0, 1).toUpperCase()}
-          </span>
-        )}
-        {!collapsed && (
-          <div className="min-w-0 text-caption leading-4">
-            <div className="truncate font-medium text-ink">{userName}</div>
-            <div className="truncate capitalize text-muted-foreground">{userRole}</div>
-          </div>
-        )}
-      </div>
     </aside>
   );
 }

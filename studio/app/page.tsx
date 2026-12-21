@@ -6,7 +6,7 @@
    behind an unfinished checklist. The big reach chart lives on Analytics now. */
 import { Suspense, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowRight, Plug, ScrollText } from "lucide-react";
+import { ArrowRight, CheckCircle2, Plug, ScrollText } from "lucide-react";
 import {
   addDays,
   dmsSent,
@@ -58,6 +58,7 @@ const noSub = () => () => {};
 function todayTitle() {
   return new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" }).format(new Date());
 }
+const dayShort = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 const dayLabel = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
 /** Seven day cells. Chip per planned post: solid = posted, warm = missed, dashed = not done yet. */
@@ -194,24 +195,24 @@ function HomeView() {
       <header className="flex flex-wrap items-end justify-between gap-4 pb-1">
         <div>
           <h1 className="text-h1 font-medium tracking-[-0.02em] text-ink">{today}</h1>
-          <div className="mt-1 text-ui text-muted-foreground">{acct ? `@${acct}` : "Your account"} · last {days} days</div>
+          <Tip content="Live from Meta, cached 15 minutes. Daily numbers save after 02:00 IST.">
+            <div tabIndex={0} className="mt-1 inline-flex items-center gap-2 text-ui text-muted-foreground outline-none">
+              {acct ? `@${acct}` : "Your account"}
+              <span aria-hidden className={cn("size-1.5 rounded-full transition-colors", ov.isFetching && !demo ? "bg-warn" : "bg-live")} />
+              {ov.isFetching && !demo ? "Updating" : "Up to date"}
+            </div>
+          </Tip>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {hasBrief && (
             <Popover align="end" className="w-[340px] max-w-[calc(100vw-24px)] p-4"
-              trigger={<button type="button" className={btn.secondary}><ScrollText className="size-4 text-muted-foreground" />Weekly brief</button>}>
+              trigger={<button type="button" className={btn.ghost}><ScrollText className="size-4" />Weekly brief</button>}>
               <div className="text-ui font-medium text-ink">Last 7 days</div>
               {brief.data?.bullets?.length
                 ? <ul className="mt-2 space-y-1.5 text-ui text-ink-2">{brief.data.bullets.map((b) => <li key={b}>{b}</li>)}</ul>
                 : <p className="mt-2 text-ui text-ink-2">{brief.data?.summary}</p>}
             </Popover>
           )}
-          <Tip content="Live from Meta, cached 15 minutes. Daily numbers save after 02:00 IST.">
-            <span tabIndex={0} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-caption text-muted-foreground">
-              <span className={cn("size-1.5 rounded-full", ov.isFetching && !demo ? "bg-warn" : "bg-live")} aria-hidden />
-              {ov.isFetching && !demo ? "Updating" : "Updated"}
-            </span>
-          </Tip>
           <DateRange days={days} compare={compare} onChange={set} />
         </div>
       </header>
@@ -226,54 +227,73 @@ function HomeView() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-8">
-          <Panel title="Needs you" aside={items.length ? <span className="tnum">{items.reduce((a, i) => a + i.count, 0)}</span> : undefined}>
+          {!items.length && !setupLeft && !(!demo && att.isLoading) ? (
+            // Nothing to do: one quiet line, not an empty card.
+            <div className="card-surface flex items-center gap-2.5 px-5 py-4 text-ui">
+              <CheckCircle2 className="size-4 shrink-0 text-good" />
+              <span className="font-medium text-ink">Nothing needs you</span>
+              <span className="text-muted-foreground">· rules, posts and competitors look fine</span>
+            </div>
+          ) : (
+          <Panel title={items.length || !setupLeft ? "Needs you" : "Finish setup"} aside={items.length ? <span className="tnum">{items.reduce((a, i) => a + i.count, 0)}</span> : undefined}>
             {(items.length > 0 || !setupLeft || (!demo && att.isLoading)) && <AttentionList items={items} loading={!demo && att.isLoading} />}
             {setupLeft && !setupLoading && (
               <div className={cn(items.length > 0 && "mt-4 border-t border-line pt-4")}>
-                <div className="mb-2 text-caption font-medium text-muted-foreground">Setup</div>
                 <SetupChecklist steps={steps} />
               </div>
             )}
           </Panel>
+          )}
 
           <Panel title="This week" href="/planner/" aside="Planner">
-            {!demo && week.isLoading ? <div className="h-[92px] animate-pulse rounded-xl bg-soft" /> : <Week items={weekItems} start={w0} />}
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">
-              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand" />Posted</span>
-              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-dashed border-line-strong" />Planned</span>
-              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-warn/30" />Missed</span>
-            </div>
+            {!demo && week.isLoading ? <div className="h-[92px] rounded-xl bg-soft" />
+              : weekItems.length ? (
+                <>
+                  <Week items={weekItems} start={w0} />
+                  <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">
+                    {weekItems.some((x) => x.status === "posted") && <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand" />Posted</span>}
+                    {weekItems.some((x) => x.status !== "posted" && x.status !== "skipped") && <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-dashed border-line-strong" />Planned</span>}
+                    {weekItems.some((x) => x.late) && <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-warn/30" />Missed</span>}
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center gap-4 rounded-xl border border-dashed border-line-strong px-4 py-4">
+                  <span className="flex shrink-0 gap-1" aria-hidden>{[0, 1, 2].map((i) => <span key={i} className="h-5 w-4 rounded-[3px] border border-dashed border-line-strong" />)}</span>
+                  <span className="min-w-0 flex-1 text-ui text-muted-foreground">Nothing planned for {dayShort(w0)} – {dayShort(addDays(w0, 6))}</span>
+                  {!steps.find((x) => x.key === "plan" && !x.done) && <Link href="/planner/" className={cn(btn.secondary, btn.sm)}>Plan a post</Link>}
+                </div>
+              )}
           </Panel>
         </div>
 
         <div className="space-y-5 lg:col-span-4">
-          <Panel title="Messages" href="/automations/" aside={hl ? `${hl.rules} live` : "Set up"}>
-            <ul className="divide-y divide-line text-ui">
-              {[
-                { l: "Messages sent", v: msgs, w: msgs ? 1 : 0, lead: false },
-                { l: "Leads", v: sum?.total_leads ?? 0, w: msgs ? (sum?.total_leads ?? 0) / msgs : 0, lead: true },
-              ].map((r) => (
-                <li key={r.l} className="relative flex items-center justify-between py-2.5">
-                  <span className="text-ink-2">{r.l}</span>
-                  <span className="font-medium text-ink tnum">
-                    {compact(r.v)}
-                    {r.lead && msgs > 0 && <span className="ml-1.5 font-normal text-muted-foreground">{Math.round(r.w * 100)}%</span>}
+          <Panel title="DM rules" href="/automations/" aside={hl ? `${hl.rules} live` : "Set up"}>
+            {/* Sent count lives in the KPI above (say it once); this panel is what the rules turned into and how much room is left. */}
+            <dl className="space-y-4 text-ui">
+              <div>
+                <div className="flex items-baseline justify-between">
+                  <dt className="text-ink-2">Leads</dt>
+                  <dd className="tnum"><span className="font-medium text-ink">{compact(sum?.total_leads ?? 0)}</span>
+                    {msgs > 0 && <span className="ml-1.5 text-caption text-muted-foreground">of {compact(msgs)} messages</span>}</dd>
+                </div>
+              </div>
+              <div>
+                <div className="flex items-baseline justify-between">
+                  <dt className="text-ink-2">Sent this hour</dt>
+                  <dd className={cn("tnum", hl?.paused_until ? "font-medium text-bad" : "text-ink")}>
+                    {hl?.paused_until ? "Paused" : hl ? <><span className="font-medium">{hl.sent_last_hour}</span><span className="text-muted-foreground"> / {hl.hourly_cap}</span></> : "–"}
+                  </dd>
+                </div>
+                {hl && !hl.paused_until && (
+                  <span aria-hidden className="mt-2 block h-[3px] overflow-hidden rounded-full bg-soft">
+                    <span className="block h-full rounded-full bg-brand" style={{ width: `${Math.min(100, (hl.sent_last_hour / Math.max(1, hl.hourly_cap)) * 100)}%` }} />
                   </span>
-                  <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-full bg-soft">
-                    <span className={cn("block h-full rounded-full", r.lead ? "bg-ink/20" : "bg-brand")} style={{ width: `${r.w * 100}%` }} />
-                  </span>
-                </li>
-              ))}
-              <li className="flex items-center justify-between py-2.5">
-                <span className="text-ink-2">This hour</span>
-                <span className={cn("font-medium tnum", hl?.paused_until ? "text-bad" : "text-ink")}>
-                  {hl?.paused_until ? "Paused" : hl ? `${hl.sent_last_hour} / ${hl.hourly_cap}` : "–"}
-                </span>
-              </li>
-            </ul>
+                )}
+              </div>
+            </dl>
           </Panel>
 
-          <Panel title="Competitor movers" href="/competitors/" aside={movers.length ? "All" : "Track"}>
+          <Panel title="Competitor movers" href={movers.length ? "/competitors/" : undefined} aside={movers.length ? "All" : undefined}>
             {movers.length ? (
               <ul className="divide-y divide-line text-ui">
                 {movers.map((c) => (
@@ -289,7 +309,10 @@ function HomeView() {
                 ))}
               </ul>
             ) : (
-              <p className="py-4 text-ui text-muted-foreground">No competitors yet</p>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-ui text-muted-foreground">Nobody tracked yet</span>
+                <Link href="/competitors/" className={cn(btn.secondary, btn.sm)}>Add one</Link>
+              </div>
             )}
           </Panel>
         </div>
