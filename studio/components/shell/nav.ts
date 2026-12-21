@@ -1,6 +1,6 @@
 import { BarChart3, CalendarDays, Compass, Flag, House, ListChecks, Columns3, MessageCircle, Settings, Swords } from "lucide-react";
 
-export type NavKey = "review" | "alerts";
+export type NavKey = "review" | "alerts" | "messages";
 
 export interface NavItem {
   href: string;
@@ -25,7 +25,7 @@ export const NAV: NavGroup[] = [
       { href: "/analytics/", label: "Analytics", icon: BarChart3, match: (p) => p.startsWith("/analytics") || p.startsWith("/account") },
       { href: "/planner/", label: "Planner", icon: CalendarDays, count: "review", match: (p) => p.startsWith("/planner") },
       { href: "/competitors/", label: "Competitors", icon: Swords, count: "alerts", match: (p) => p.startsWith("/competitors") },
-      { href: "/automations/", label: "Messages", icon: MessageCircle, match: (p) => p.startsWith("/automations") },
+      { href: "/automations/", label: "Messages", icon: MessageCircle, count: "messages", match: (p) => p.startsWith("/automations") },
     ],
   },
   {

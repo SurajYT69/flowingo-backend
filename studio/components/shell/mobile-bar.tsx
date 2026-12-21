@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { motion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BarChart3, CalendarDays, Columns3, Compass, Flag, Grid2X2, House, ListChecks, MessageCircle, Settings, Swords, X } from "lucide-react";
@@ -79,7 +80,7 @@ export function MobileBar() {
                     <it.icon className={cn("size-5", on && "text-brand")} strokeWidth={1.5} aria-hidden />
                     <span className="truncate">{it.label}</span>
                     {!!alertCount && (
-                      <span className="absolute right-2 top-2 rounded-full bg-warn px-1.5 font-mono text-micro font-medium text-white tnum">
+                      <span className="absolute right-2 top-2 min-w-4 rounded-full bg-warn px-1 text-center text-micro font-medium leading-4 text-white tnum">
                         {alertCount}
                       </span>
                     )}
@@ -98,7 +99,8 @@ export function MobileBar() {
         <div className="grid h-14 grid-cols-5">
           {PRIMARY.map((it) => {
             const on = it.match(path);
-            const reviewCount = it.href === "/planner/" ? counts.review : undefined;
+            const reviewCount = it.href === "/planner/" ? counts.review : it.href === "/automations/" ? counts.messages : undefined;
+            const urgent = it.href === "/automations/";
             return (
               <Link
                 key={it.href}
@@ -109,10 +111,11 @@ export function MobileBar() {
                   on ? "font-medium text-brand-ink" : "text-muted-foreground hover:text-ink"
                 )}
               >
-                <it.icon className={cn("size-5", on && "text-brand")} strokeWidth={1.5} aria-hidden />
+                {on && <motion.span layoutId="tab-active" aria-hidden className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-brand" transition={{ type: "spring", stiffness: 520, damping: 42 }} />}
+                <it.icon className={cn("size-5", on && "text-brand")} strokeWidth={1.75} aria-hidden />
                 <span>{it.label}</span>
                 {!!reviewCount && (
-                  <span className="absolute right-3 top-1.5 rounded-full bg-warn px-1 font-mono text-micro leading-[14px] text-white tnum">
+                  <span className={cn("absolute left-1/2 top-1 ml-1.5 min-w-4 rounded-full px-1 text-center text-micro font-medium leading-4 text-white tnum", urgent ? "bg-bad" : "bg-warn")}>
                     {reviewCount}
                   </span>
                 )}
