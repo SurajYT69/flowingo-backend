@@ -6,7 +6,7 @@
    behind an unfinished checklist. The big reach chart lives on Analytics now. */
 import { Suspense, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Plug, ScrollText } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clapperboard, GalleryHorizontal, Image as ImageIcon, Plug, ScrollText } from "lucide-react";
 import {
   addDays,
   dmsSent,
@@ -26,9 +26,11 @@ import {
   useRulesStatsSummary,
   useWeeklyBrief,
   type PlanItem,
+  type Post,
 } from "@/lib/v2";
 import { demoAttention, demoCompetitors, demoHealth, demoOverview, demoPlan, demoPosts, demoRulesSummary } from "@/lib/demo";
 import { compact, pct } from "@/lib/format";
+import { img } from "@/lib/api";
 import { btn } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
 import { StatGrid } from "@/components/ui/stat";
@@ -90,6 +92,39 @@ function Week({ items, start }: { items: PlanItem[]; start: Date }) {
   );
 }
 
+/** Best post of the period: the one card on Home that shows the account's own content (the post-pin world, full size). */
+function BestPost({ post, days }: { post: Post; days: number }) {
+  const Icon = post.kind === "reel" || post.kind === "video" ? Clapperboard : post.kind === "carousel" ? GalleryHorizontal : ImageIcon;
+  const stats = [
+    { l: "Reach", v: post.reach == null ? "–" : compact(post.reach) },
+    { l: "Engagement", v: post.engagement_on_reach == null ? "–" : pct(post.engagement_on_reach) },
+    { l: "Saves", v: post.saves == null ? "–" : compact(post.saves) },
+    { l: "Shares", v: post.shares == null ? "–" : compact(post.shares) },
+  ];
+  return (
+    <a href={post.url} target="_blank" rel="noreferrer" className="group -m-2 flex gap-4 rounded-xl p-2 outline-none transition-colors hover:bg-soft/60 focus-visible:ring-2 focus-visible:ring-ring">
+      <span className="relative aspect-[4/5] w-24 shrink-0 overflow-hidden rounded-lg bg-brand bg-(image:--cobalt-hero) shadow-[0_0_0_1px_var(--line),0_6px_16px_-8px_rgb(15_33_137/.5)]">
+        {post.thumb
+          ? <img src={img(post.thumb) || undefined} alt="" className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+          : <span className="absolute inset-0 grid place-items-center text-white/85"><Icon className="size-6" strokeWidth={1.5} /></span>}
+        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/45 px-1.5 py-0.5 text-micro font-medium capitalize text-white backdrop-blur-sm">{post.kind}</span>
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="line-clamp-2 text-ui font-medium leading-snug text-ink">{post.caption || "Untitled post"}</span>
+        <span className="mt-1 text-caption text-muted-foreground">{dayLabel(post.date.slice(0, 10))} · top of {days} days</span>
+        <span className="mt-auto grid grid-cols-2 gap-x-4 gap-y-2 pt-3">
+          {stats.map((x) => (
+            <span key={x.l} className="min-w-0">
+              <span className="block text-micro text-muted-foreground">{x.l}</span>
+              <span className={cn("block text-body font-medium tnum", x.l === "Engagement" ? "text-brand-ink" : "text-ink")}>{x.v}</span>
+            </span>
+          ))}
+        </span>
+      </span>
+    </a>
+  );
+}
+
 function HomeView() {
   const demo = useDemo();
   const { account, accounts, loading } = useAccount();
@@ -132,6 +167,7 @@ function HomeView() {
   const followers = o?.profile.followers_count ?? null;
   const fStart = fHist[0];
   const er = p?.summary.median_engagement_on_reach ?? null;
+  const best = [...(p?.posts || [])].filter((x) => x.engagement_on_reach != null).sort((a, b) => (b.engagement_on_reach || 0) - (a.engagement_on_reach || 0))[0];
   const hl = (demo ? demoHealth : health.data || []).find((h) => demo || !ig || h.ig_user_id === ig);
   const sum = demo ? demoRulesSummary : stats.data;
   const msgs = sum?.total_messages ?? dmsSent(log.data || [], days);
@@ -291,6 +327,15 @@ function HomeView() {
                 )}
               </div>
             </dl>
+          </Panel>
+
+          <Panel title="Best post" href="/analytics/" aside="All posts">
+            {best ? <BestPost post={best} days={days} />
+              : !demo && ps.isLoading ? <div className="h-[120px] rounded-xl bg-soft" />
+              : <div className="flex items-center gap-3">
+                  <span className="aspect-[4/5] w-10 shrink-0 rounded-md border border-dashed border-line-strong" aria-hidden />
+                  <span className="text-ui text-muted-foreground">No posts in the last {days} days</span>
+                </div>}
           </Panel>
 
           <Panel title="Competitor movers" href={movers.length ? "/competitors/" : undefined} aside={movers.length ? "All" : undefined}>
