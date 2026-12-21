@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CalendarDays, CheckCheck, ChevronLeft, ChevronRight, Columns3, Copy, Download, Link2, MessageCircle, PartyPopper, Plus, Send, Sparkles, Trash2, X } from "lucide-react";
-import { addDays, dmCodes, isoDay, monthKey, startOfWeek, stripDm, useAccount, useDemo, useFestivals, usePlan, usePlanItem, usePlanMutations, usePlanSummary, useRules, type Festival, type PlanItem, type PlanStatus } from "@/lib/v2";
+import { AlertTriangle, CalendarDays, CalendarRange, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, Clapperboard, Columns3, Copy, Download, GalleryHorizontal, Hourglass, Image as ImageIcon, Link2, MessageCircle, PartyPopper, Plus, Send, Sparkles, Trash2, X } from "lucide-react";
+import { addDays, dmCodes, isoDay, monthKey, startOfWeek, stripDm, useAccount, useDemo, useFestivals, usePlan, usePlanItem, usePlanMutations, useRules, type Festival, type PlanItem, type PlanStatus } from "@/lib/v2";
 import { demoPlan } from "@/lib/demo";
 import { btn, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
@@ -15,26 +15,139 @@ import { toast } from "@/components/ui/toast";
 const COLS: { s: PlanStatus; l: string }[] = [{ s: "idea", l: "Ideas" }, { s: "draft", l: "Drafts" }, { s: "in_review", l: "In review" }, { s: "approved", l: "Approved" }, { s: "posted", l: "Posted" }];
 const NEXT: Partial<Record<PlanStatus, PlanStatus>> = { idea: "draft", draft: "in_review", changes: "in_review", in_review: "approved", approved: "posted" };
 const NEXT_LABEL: Partial<Record<PlanStatus, string>> = { idea: "Start a draft", draft: "Send for review", changes: "Send for review", in_review: "Approve", approved: "Mark posted" };
-const TONE: Record<PlanStatus, string> = { idea: "bg-soft text-muted-foreground", draft: "bg-soft text-ink-2", in_review: "bg-warn/15 text-warn", changes: "bg-warn/15 text-warn", approved: "bg-good/10 text-good", posted: "bg-ink text-card", skipped: "bg-soft text-faint" };
+const TONE: Record<PlanStatus, string> = { idea: "bg-soft text-muted-foreground", draft: "bg-soft text-ink-2", in_review: "bg-warn/15 text-warn", changes: "bg-warn/15 text-warn", approved: "bg-good/10 text-good", posted: "bg-brand text-white", skipped: "bg-soft text-faint" };
 const FORMATS = ["reel", "carousel", "photo", "story"];
+
+const FMT_ICON: Record<string, typeof Clapperboard> = { reel: Clapperboard, carousel: GalleryHorizontal, photo: ImageIcon, story: CircleDashed };
+const STATUS_WORD: Record<PlanStatus, string> = { idea: "Idea", draft: "Draft", in_review: "In review", changes: "Changes asked", approved: "Approved", posted: "Posted", skipped: "Skipped" };
+const rangeLabel = (a: Date, b: Date) => `${a.toLocaleDateString("en-IN", { day: "numeric", month: a.getMonth() === b.getMonth() ? undefined : "short" })} – ${b.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`;
+
+/** One planned post as a 4:5-ish tile (the post-pin world). Posted = cobalt, missed = warm dashed, waiting = hairline. */
+function PostTile({ x, onOpen, onHero, i }: { x: PlanItem; onOpen: (x: PlanItem) => void; onHero?: boolean; i: number }) {
+  const Icon = FMT_ICON[x.format] || ImageIcon;
+  const posted = x.status === "posted";
+  return (
+    <motion.button layout type="button" onClick={() => onOpen(x)}
+      initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.03 * i, duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+      className={cn("group flex w-full flex-col rounded-xl p-2.5 text-left outline-none transition-[background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring",
+        posted ? "bg-brand bg-(image:--cobalt-bar) text-white shadow-[0_6px_16px_-10px_rgb(15_33_137/.7)]"
+          : x.late ? cn("border border-dashed border-warn/70", onHero ? "bg-white" : "bg-warn/[.06] hover:bg-warn/10")
+          : onHero ? "bg-white shadow-[0_1px_2px_rgb(15_20_38/.12)] hover:bg-white/95"
+          : "bg-card shadow-[0_0_0_1px_var(--line)] hover:bg-soft/60")}>
+      <span className={cn("flex items-center gap-1.5 text-micro", posted ? "text-white/75" : "text-muted-foreground")}>
+        <Icon className="size-3.5" strokeWidth={1.75} />
+        <span className="capitalize">{x.format}</span>
+        {x.time_ist && <span className="ml-auto tnum">{x.time_ist}</span>}
+      </span>
+      <span className={cn("mt-1.5 line-clamp-3 text-caption font-medium leading-snug", posted ? "text-white" : "text-ink")}>{x.title || x.hook || "Untitled"}</span>
+      <span className={cn("mt-2 text-micro", posted ? "text-white/75" : x.late ? "font-medium text-warn" : x.status === "changes" || x.status === "in_review" ? "text-warn" : "text-muted-foreground")}>
+        {x.late && !posted ? "Missed" : STATUS_WORD[x.status]}
+      </span>
+    </motion.button>
+  );
+}
+
+function WeekGrid({ start, items, fests, onOpen, onNew, onFest }: { start: Date; items: PlanItem[]; fests: Festival[]; onOpen: (x: PlanItem) => void; onNew: (d: string) => void; onFest: (x: Festival) => void }) {
+  const today = isoDay(new Date());
+  return (
+    <div className="-mx-1 overflow-x-auto px-1 pb-1">
+      <div className="grid min-w-[760px] grid-cols-7 gap-2">
+        {Array.from({ length: 7 }, (_, i) => {
+          const d = addDays(start, i), k = isoDay(d), isToday = k === today;
+          const list = items.filter((x) => x.date === k && x.status !== "skipped").sort((a, b) => (a.time_ist || "99").localeCompare(b.time_ist || "99"));
+          const fs = fests.filter((x) => x.date === k);
+          return (
+            <div key={k} className={cn("group flex min-h-[340px] flex-col rounded-2xl p-2", isToday ? "cobalt-hero" : "bg-soft/70")}>
+              <div className="flex items-baseline justify-between px-1 pb-2 pt-0.5">
+                <span className={cn("text-caption", isToday ? "text-white/75" : "text-muted-foreground")}>{d.toLocaleDateString("en-IN", { weekday: "short" })}</span>
+                <span className={cn("text-title font-medium tnum", isToday ? "text-white" : k < today ? "text-ink-2" : "text-ink")}>{d.getDate()}</span>
+              </div>
+              {fs.map((x) => (
+                <button key={x.name} type="button" title={x.angle} onClick={() => onFest(x)}
+                  className={cn("mb-2 flex items-center gap-1 truncate rounded-lg border border-dashed px-2 py-1 text-left text-micro transition-colors",
+                    isToday ? "border-white/40 text-white hover:bg-white/10" : "border-brand/30 text-brand-ink hover:bg-brand-soft")}>
+                  <PartyPopper className="size-3 shrink-0" /><span className="truncate">{x.name}</span>
+                </button>
+              ))}
+              <div className="flex flex-1 flex-col gap-2">
+                {list.map((x, j) => <PostTile key={x.id} x={x} onOpen={onOpen} onHero={isToday} i={i + j} />)}
+                <button type="button" aria-label={`Plan a post on ${k}`} onClick={() => onNew(k)}
+                  className={cn("grid flex-1 min-h-10 place-items-center rounded-xl text-micro opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100",
+                    isToday ? "text-white/80 hover:bg-white/10" : "text-muted-foreground hover:bg-card", !list.length && "opacity-60")}>
+                  <span className="inline-flex items-center gap-1"><Plus className="size-3.5" />{list.length ? "Add" : "Plan a post"}</span>
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Things that need someone: missed slots, posts waiting on review or changes, festivals within 5 days with nothing planned. */
+function StuckRail({ items, fests, onOpen, onFest }: { items: PlanItem[]; fests: Festival[]; onOpen: (x: PlanItem) => void; onFest: (x: Festival) => void }) {
+  const [today] = useState(() => isoDay(new Date()));
+  const [soon] = useState(() => isoDay(addDays(new Date(), 5)));
+  const missed = items.filter((x) => x.late && x.status !== "posted" && x.status !== "skipped");
+  const waiting = items.filter((x) => x.status === "in_review" || x.status === "changes");
+  const bare = fests.filter((f) => f.date >= today && f.date <= soon && !items.some((x) => x.date === f.date || x.occasion === f.name));
+  const rows: { key: string; icon: typeof AlertTriangle; tone: string; title: string; sub: string; act: string; go: () => void }[] = [
+    ...missed.map((x) => ({ key: "m" + x.id, icon: AlertTriangle, tone: "text-warn", title: x.title || x.hook || "Untitled", sub: `Missed · ${new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })}`, act: "Open", go: () => onOpen(x) })),
+    ...waiting.map((x) => ({ key: "w" + x.id, icon: Hourglass, tone: "text-ink-2", title: x.title || x.hook || "Untitled", sub: x.status === "changes" ? "Changes asked" : "Waiting for review", act: "Review", go: () => onOpen(x) })),
+    ...bare.map((f) => ({ key: "f" + f.name, icon: PartyPopper, tone: "text-brand-ink", title: f.name, sub: `${new Date(f.date + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · nothing planned`, act: "Plan", go: () => onFest(f) })),
+  ];
+  return (
+    <section className="card-surface p-4">
+      <div className="mb-2 flex items-baseline justify-between px-1">
+        <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">Stuck</h2>
+        <span className="text-caption text-muted-foreground tnum">{rows.length || ""}</span>
+      </div>
+      {rows.length ? (
+        <ul className="space-y-1">
+          <AnimatePresence initial={false}>
+            {rows.map((r) => (
+              <motion.li key={r.key} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: 16 }}>
+                <button type="button" onClick={r.go} className="flex w-full items-start gap-2.5 rounded-lg px-1 py-2 text-left outline-none transition-colors hover:bg-soft focus-visible:ring-2 focus-visible:ring-ring">
+                  <r.icon className={cn("mt-0.5 size-4 shrink-0", r.tone)} strokeWidth={1.75} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-ui font-medium text-ink">{r.title}</span>
+                    <span className="block text-caption text-muted-foreground">{r.sub}</span>
+                  </span>
+                  <span className="shrink-0 text-caption font-medium text-brand-ink">{r.act}</span>
+                </button>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+      ) : (
+        <p className="flex items-center gap-2 px-1 py-2 text-ui text-muted-foreground"><CheckCircle2 className="size-4 text-good" />Nothing stuck</p>
+      )}
+    </section>
+  );
+}
 
 export default function Planner() {
   const demo = useDemo();
   const { account } = useAccount();
   const ig = demo ? undefined : account?.ig_user_id;
-  const [view, setView] = useState<"board" | "calendar">("board");
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const from = isoDay(startOfWeek(month)), to = isoDay(addDays(startOfWeek(new Date(month.getFullYear(), month.getMonth() + 1, 0)), 6));
+  const [view, setView] = useState<"week" | "month" | "board">("week");
+  const [anchor, setAnchor] = useState(() => new Date());
+  const month = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  const w0 = startOfWeek(anchor);
+  const from = view === "week" ? isoDay(w0) : isoDay(startOfWeek(month));
+  const to = view === "week" ? isoDay(addDays(w0, 6)) : isoDay(addDays(startOfWeek(new Date(month.getFullYear(), month.getMonth() + 1, 0)), 6));
   const plan = usePlan(from, to, ig);
-  const sum = usePlanSummary(monthKey(month), ig);
   const m = usePlanMutations();
   const [open, setOpen] = useState<PlanItem | "new" | null>(null);
   const [review, setReview] = useState<{ url: string; expires_at: string } | null>(null);
   const fest = useFestivals();
   const fests = (fest.data || []).filter((x) => x.date >= from && x.date <= to);
+  const allFests = fest.data || [];
   const planFor = (x: Festival) => setOpen({ ...blank(), date: isoDay(addDays(new Date(x.date + "T00:00"), -1)), occasion: x.name, title: `${x.name}: `, brief: x.angle });
   const csv = "/api/planner/export.csv?month=" + monthKey(month) + (ig ? "&ig=" + encodeURIComponent(ig) : "");
   const items = demo ? demoPlan() : plan.data?.items || [];
+  const step = (n: number) => setAnchor(view === "week" ? addDays(anchor, 7 * n) : new Date(anchor.getFullYear(), anchor.getMonth() + n, 1));
   useEffect(() => {
     if (!new URLSearchParams(location.search).get("new")) return;
     history.replaceState(null, "", "/planner/");
@@ -48,46 +161,62 @@ export default function Planner() {
     return () => window.removeEventListener("fg:new", onNew);
   }, []);
 
+  // Numbers for what is on screen: planned (not skipped), posted, missed; on plan = posted of the slots already due.
+  const live = items.filter((x) => x.status !== "skipped");
+  const posted = live.filter((x) => x.status === "posted").length;
+  const missed = live.filter((x) => x.late && x.status !== "posted").length;
+  const due = posted + missed;
+  const onPlan = due ? Math.round((posted / due) * 100) : null;
+  const label = view === "week" ? rangeLabel(w0, addDays(w0, 6)) : month.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  const isNow = view === "week" ? isoDay(w0) === isoDay(startOfWeek(new Date())) : monthKey(month) === monthKey(new Date());
+
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader title="Planner"
         more={demo ? [] : [
-          { label: m.reviewLink.isPending ? "Making link…" : "Client review link", icon: Link2, disabled: m.reviewLink.isPending, onClick: () => m.reviewLink.mutate({ ig, from: isoDay(month), to: isoDay(new Date(month.getFullYear(), month.getMonth() + 1, 0)), days: 7 }, { onSuccess: setReview }) },
+          { label: m.reviewLink.isPending ? "Making link…" : "Client review link", icon: Link2, disabled: m.reviewLink.isPending, onClick: () => m.reviewLink.mutate({ ig, from, to, days: 7 }, { onSuccess: setReview }) },
           { label: "Export CSV", icon: Download, href: csv },
           { label: m.match.isPending ? "Checking…" : "Check what went live", icon: CheckCheck, disabled: m.match.isPending, onClick: () => m.match.mutate(ig) },
         ]}>
-        <Tip content="Planned posts are matched against live posts every hour.">
-          <span tabIndex={0} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-caption text-muted-foreground">
-            <span className="size-1.5 rounded-full bg-live" aria-hidden />
-            Updated
-          </span>
-        </Tip>
         <button type="button" className={btn.secondary} disabled={demo || m.ideas.isPending} onClick={() => m.ideas.mutate({ ig, from: isoDay(addDays(new Date(), 1)), to: isoDay(addDays(new Date(), 14)), count: 6, save: true })}>
-          <Sparkles className="text-brand" />{m.ideas.isPending ? "Thinking…" : "6 ideas with AI"}
+          <Sparkles className="text-brand" />{m.ideas.isPending ? "Thinking…" : "6 ideas"}
         </button>
         <button type="button" className={btn.primary} onClick={() => setOpen("new")}><Plus />New post</button>
       </PageHeader>
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex items-center gap-1">
-          <button type="button" className={btn.icon} aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft /></button>
-          <div className="min-w-36 text-center font-display text-title font-semibold">{month.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</div>
-          <button type="button" className={btn.icon} aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight /></button>
+          <button type="button" className={btn.icon} aria-label={view === "week" ? "Previous week" : "Previous month"} onClick={() => step(-1)}><ChevronLeft /></button>
+          <div className="min-w-40 text-center text-title font-medium text-ink tnum">{label}</div>
+          <button type="button" className={btn.icon} aria-label={view === "week" ? "Next week" : "Next month"} onClick={() => step(1)}><ChevronRight /></button>
+          {!isNow && <button type="button" className={cn(btn.ghost, btn.sm)} onClick={() => setAnchor(new Date())}>Today</button>}
         </div>
-        {!demo && sum.data && (
-          <div className="flex flex-wrap gap-2 text-ui">
-            {[["Planned", sum.data.planned], ["Posted", sum.data.posted], ["Missed", sum.data.missed], ["On plan", sum.data.adherence_pct != null ? sum.data.adherence_pct + "%" : "–"]].map(([l, v]) => (
-              <span key={l as string} className="rounded-full border border-line bg-white px-3 py-1 shadow-xs"><span className="text-muted-foreground">{l}</span> <b className="font-medium tnum">{v}</b></span>
-            ))}
+        <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-ui">
+          {[["Planned", live.length], ["Posted", posted], ["Missed", missed]].map(([l, v]) => (
+            <div key={l as string} className="flex items-baseline gap-1.5"><dt className="text-muted-foreground">{l}</dt><dd className={cn("font-medium tnum", l === "Missed" && (v as number) > 0 ? "text-warn" : "text-ink")}>{v}</dd></div>
+          ))}
+          <div className="flex items-center gap-2">
+            <dt className="text-muted-foreground">On plan</dt>
+            <dd className="flex items-center gap-2 font-medium text-ink tnum">
+              {onPlan == null ? <span className="font-normal text-muted-foreground">nothing due yet</span> : <>{onPlan}%
+                {/* Bullet: posted share of due slots, tick at the 80% target. */}
+                <Tip content="Posted out of the slots already due. The tick is the 80% target.">
+                  <span tabIndex={0} aria-hidden className="relative block h-1.5 w-20 overflow-hidden rounded-full bg-soft outline-none">
+                    <motion.span className={cn("absolute inset-y-0 left-0 rounded-full", onPlan >= 80 ? "bg-brand" : "bg-warn")} initial={{ width: 0 }} animate={{ width: `${onPlan}%` }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} />
+                    <span className="absolute inset-y-0 left-[80%] w-px bg-ink/50" />
+                  </span>
+                </Tip>
+              </>}
+            </dd>
           </div>
-        )}
-        <Segment value={view} onChange={setView} items={[{ value: "board", label: "Board", icon: Columns3 }, { value: "calendar", label: "Calendar", icon: CalendarDays }]} />
+        </dl>
+        <Segment value={view} onChange={setView} items={[{ value: "week", label: "Week", icon: CalendarRange }, { value: "month", label: "Month", icon: CalendarDays }, { value: "board", label: "Board", icon: Columns3 }]} />
       </div>
 
       {review && (
-        <div className="mb-5 rounded-xl border border-brand/20 bg-brand-soft/60 p-4">
+        <div className="rounded-xl border border-brand/20 bg-brand-soft/60 p-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="text-ui text-ink"><b className="font-medium">Send this to your client.</b> They can approve posts, ask for changes and comment for {month.toLocaleDateString("en-IN", { month: "long" })}, without an account. Expires {new Date(review.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}.</div>
+            <div className="text-ui text-ink"><span className="font-medium">Send this to your client.</span> They can approve posts, ask for changes and comment, without an account. Expires {new Date(review.expires_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</div>
             <button type="button" className={btn.icon} aria-label="Close" onClick={() => setReview(null)}><X /></button>
           </div>
           <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-ui">
@@ -96,33 +225,24 @@ export default function Planner() {
           </div>
         </div>
       )}
-      {view === "board" && fests.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 text-ui">
-          <span className="flex items-center gap-1.5 text-muted-foreground"><PartyPopper className="size-3.5" />Coming up</span>
-          {fests.map((x) => (
-            <button key={x.date + x.name} type="button" title={x.angle} onClick={() => planFor(x)} className="rounded-full border border-line bg-white px-3 py-1 shadow-xs hover:border-brand/40 hover:bg-brand-soft/50">
-              <span className="text-muted-foreground tnum">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span> <b className="font-medium">{x.name}</b> <span className="text-brand-ink">· Plan</span>
-            </button>
-          ))}
+
+      {view === "week" ? (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <div className="min-w-0 xl:col-span-9">
+            <WeekGrid start={w0} items={items} fests={fests} onOpen={setOpen} onNew={(d) => setOpen({ ...blank(), date: d })} onFest={planFor} />
+          </div>
+          <div className="xl:col-span-3"><StuckRail items={items} fests={allFests} onOpen={setOpen} onFest={planFor} /></div>
         </div>
-      )}
-      {view === "board" ? (
+      ) : view === "board" ? (
         <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
           {COLS.map((c) => {
             const list = items.filter((x) => x.status === c.s || (c.s === "in_review" && x.status === "changes"));
             return (
-              <div key={c.s} className="rounded-2xl bg-black/[.03] p-2">
-                <div className="flex items-center justify-between px-2 pb-2 pt-1 text-ui font-medium text-ink-2">{c.l}<span className="font-mono text-micro text-muted-foreground">{list.length}</span></div>
+              <div key={c.s} className="rounded-2xl bg-soft/70 p-2">
+                <div className="flex items-center justify-between px-2 pb-2 pt-1 text-ui font-medium text-ink-2">{c.l}<span className="text-caption font-normal text-muted-foreground tnum">{list.length}</span></div>
                 <div className="space-y-2">
-                  {list.map((x) => (
-                    <motion.button layout key={x.id} type="button" onClick={() => setOpen(x)}
-                      className={cn("w-full rounded-xl border border-line bg-card p-3 text-left shadow-xs transition-colors hover:bg-soft/50", x.status === "changes" && "shadow-[inset_3px_0_0_var(--warn)]", x.late && "ring-1 ring-bad/50")}>
-                      <div className="flex items-center gap-1.5"><span className="rounded-md bg-soft px-1.5 py-0.5 text-micro font-medium capitalize text-ink-2">{x.format}</span>{x.late && <span className="text-micro font-medium text-bad">Missed</span>}{x.status === "changes" && <span className="text-micro font-medium text-warn">Changes asked</span>}</div>
-                      <div className="mt-1.5 line-clamp-2 text-ui font-medium leading-snug text-ink">{x.title || x.hook || "Untitled"}</div>
-                      <div className="mt-1.5 text-caption text-muted-foreground">{new Date(x.date + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}{x.time_ist && ` · ${x.time_ist}`}</div>
-                    </motion.button>
-                  ))}
-                  {!list.length && <div className="rounded-xl border border-dashed border-line-strong px-3 py-6 text-center text-caption text-faint">Nothing here</div>}
+                  {list.map((x, i) => <PostTile key={x.id} x={x} onOpen={setOpen} i={i} />)}
+                  {!list.length && <div className="rounded-xl border border-dashed border-line-strong px-3 py-6 text-center text-caption text-muted-foreground">Nothing here</div>}
                 </div>
               </div>
             );
