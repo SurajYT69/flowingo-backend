@@ -47,7 +47,7 @@ export default function Competitors() {
   const list = demo ? demoCompetitors : cs.data?.competitors || [];
   const bench = demo ? demoBenchmark : bm.data;
   const alerts = demo ? demoAlerts : al.data?.alerts || [];
-  const rows = (bench?.rows || []).map((r) => ({ ...r, followers_7d: list.find((x) => x.username === r.username)?.followers_7d ?? null }));
+  const rows = (bench?.rows || []).map((r) => { const c = list.find((x) => x.username === r.username); return { ...r, picture: r.picture || c?.picture || null, followers_7d: c?.followers_7d ?? null }; });
   const [bandLow, bandHigh] = bench?.benchmark?.posts_per_week?.length === 2 ? bench.benchmark.posts_per_week : [3, 5];
   const ranked = rows.filter((r) => r[metric] != null).sort((x, y) => (y[metric] as number) - (x[metric] as number));
   const missing = rows.filter((r) => r[metric] == null);
@@ -107,7 +107,7 @@ export default function Competitors() {
                         !r.own && !demo && "cursor-pointer rounded-xl transition-colors hover:bg-soft/70 focus-visible:ring-2 focus-visible:ring-ring")}>
                       <span className={cn("text-ui tnum", r.own ? "font-medium text-brand-ink" : "text-muted-foreground")}>{has ? i + 1 : ""}</span>
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <IgAvatar name={r.username} className="size-7 shrink-0" />
+                        <IgAvatar src={r.picture} name={r.username} className="size-7 shrink-0" />
                         <span className="min-w-0">
                           <span className="block truncate text-ui font-medium text-ink">@{r.username}{r.own && <span className="ml-1.5 font-normal text-brand-ink">you</span>}</span>
                           {al.length > 0 && (

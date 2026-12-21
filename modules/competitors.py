@@ -294,13 +294,13 @@ def benchmark():
         if 'error' not in raw:
             m = engine.metrics(raw)
             n = len(m['posts']) or 1
-            rows_.append({'username': a['username'], 'own': True, 'followers': m['followers'], 'er_median_pct': audit.pct(m['er_median']),
+            rows_.append({'username': a['username'], 'own': True, 'picture': raw.get('profile_picture_url'), 'followers': m['followers'], 'er_median_pct': audit.pct(m['er_median']),
                           'views_median': m['views_median'], 'posts_per_week': m['posts_per_week'], 'last_post_days_ago': m.get('last_post_days_ago'),
                           'reel_share': round(sum(p['kind'] == 'reel' for p in m['posts']) / n, 2), 'brand': audit.is_brand(raw)})
     for c in rows('select username from competitors where workspace_id = ? order by added_at', (g.ws,)):
         d = card(c['username'])
         if d.get('followers') is not None:
-            rows_.append({'username': c['username'], 'own': False, 'followers': d['followers'], 'er_median_pct': d['er_median_pct'],
+            rows_.append({'username': c['username'], 'own': False, 'picture': d.get('picture'), 'followers': d['followers'], 'er_median_pct': d['er_median_pct'],
                           'views_median': d.get('views_median'), 'posts_per_week': d.get('posts_per_week'),
                           'last_post_days_ago': d.get('last_post_days_ago'), 'reel_share': d.get('reel_share')})
     A = audit.A
