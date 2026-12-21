@@ -138,7 +138,11 @@ export interface AttentionItem {
   id: string;
   kind: string;
   severity: "bad" | "warn";
-  title: string;
+  title: string;          // one sentence (bell, MCP)
+  label?: string;         // short noun for the Home row: "DMs failed"
+  value?: string;         // the number that leads the row: "1", "87%"
+  detail?: string;        // quiet context: "Permissions error"
+  progress?: number;      // 0..1 when the value is a share of a limit
   count: number;
   action: AttentionAction;
 }

@@ -3,7 +3,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  AlertTriangle,
   Bell,
   Check,
   CheckCircle2,
@@ -14,7 +13,6 @@ import {
   Plus,
   Search,
   Shield,
-  Square,
   X,
 } from "lucide-react";
 import { IgAvatar } from "./account-bar";
@@ -22,7 +20,6 @@ import { setPalette } from "./palette";
 import { setShortcutsOpen } from "./shortcuts";
 import { setAccount, setDemo, useAccount, useAttention, useDemo, useMe } from "@/lib/v2";
 import { demoAttention } from "@/lib/demo";
-import type { AttentionItem } from "@/lib/types";
 import { Popover } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
@@ -32,22 +29,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { btn } from "@/components/ui/kit";
+import { AttentionList } from "@/components/app/attention-list";
 import { cn } from "@/lib/utils";
 
-function SeverityShape({ severity }: { severity: AttentionItem["severity"] }) {
-  if (severity === "bad") {
-    return (
-      <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-down/15 text-down">
-        <Square className="size-3.5 fill-current" />
-      </span>
-    );
-  }
-  return (
-    <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-warn/15 text-warn">
-      <AlertTriangle className="size-3.5" />
-    </span>
-  );
-}
 
 export function TopBar() {
   const path = usePathname();
@@ -165,23 +149,10 @@ export function TopBar() {
           >
             <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
               <span className="text-ui font-medium text-ink">Needs you</span>
-              {badgeCount > 0 && <span className="font-mono text-caption text-muted-foreground tnum">{badgeCount}</span>}
+              
             </div>
             {items.length > 0 ? (
-              <ul className="max-h-[340px] divide-y divide-line overflow-y-auto">
-                {items.map((it) => (
-                  <li key={it.id} className="flex items-center gap-3 px-4 py-3">
-                    <SeverityShape severity={it.severity} />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-ui font-medium leading-snug text-ink">{it.title}</div>
-                      <div className="text-caption text-muted-foreground tnum">{it.count} {it.count === 1 ? "item" : "items"}</div>
-                    </div>
-                    <Link href={it.action.href} className={cn(btn.secondary, btn.sm, "shrink-0")}>
-                      {it.action.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              <div className="max-h-[360px] overflow-y-auto px-4 py-1"><AttentionList items={items} dense /></div>
             ) : hasData ? (
               <div className="flex items-center gap-2.5 px-4 py-5 text-ui text-ink-2">
                 <CheckCircle2 className="size-4 shrink-0 text-ink-2" />

@@ -1,6 +1,7 @@
 """Read-only attention aggregator for the TopBar bell and Home 'Needs you' panel.
 
-GET /api/attention -> {count, items: [{id, kind, severity, title, count, action: {label, href}}]}
+GET /api/attention -> {count, items: [{id, kind, severity, title, label, value, detail, progress?, count, action: {label, href}}]}
+(title = one sentence for the bell/MCP; label/value/detail = the number-first row on Home)
 Built solely from existing tables via read-only queries and existing helpers. Never raises.
 """
 import sys
@@ -68,6 +69,7 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
                 'kind': 'dm_failed',
                 'severity': 'bad',
                 'title': f"DM failed ({n}): {short_reason}",
+                'label': 'DMs failed', 'value': str(n), 'detail': short_reason,
                 'count': n,
                 'action': {'label': 'Fix in Messages', 'href': '/automations/'},
             })
@@ -87,6 +89,7 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
                 'kind': 'account_paused',
                 'severity': 'bad',
                 'title': f"Messaging paused for {who}",
+                'label': 'Messaging paused', 'value': '', 'detail': who,
                 'count': 1,
                 'action': {'label': 'View status', 'href': '/automations/'},
             })
@@ -110,6 +113,7 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
                 'kind': 'account_problem',
                 'severity': 'bad',
                 'title': title,
+                'label': 'Reconnect needed' if bad_token else 'Webhooks off', 'value': '', 'detail': f"@{uname}",
                 'count': 1,
                 'action': {'label': 'Fix in Settings', 'href': '/settings/'},
             })
@@ -132,6 +136,7 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
                 'kind': 'plan_stuck',
                 'severity': 'warn',
                 'title': f"{n} {_plural(n, 'post')} waiting in review over 48 h",
+                'label': 'Waiting for review', 'value': str(n), 'detail': 'over 48 h',
                 'count': n,
                 'action': {'label': 'Review posts', 'href': '/planner/'},
             })
@@ -157,6 +162,7 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
                 'kind': 'plan_missed',
                 'severity': 'warn',
                 'title': f"{n} planned {_plural(n, 'post')} missed",
+                'label': 'Planned posts missed', 'value': str(n), 'detail': 'not live on their day',
                 'count': n,
                 'action': {'label': 'Open planner', 'href': '/planner/'},
             })
@@ -173,6 +179,7 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
                 'kind': 'alerts_unseen',
                 'severity': 'warn',
                 'title': f"{n} unseen competitor {_plural(n, 'alert')}",
+                'label': 'Competitor alerts', 'value': str(n), 'detail': 'unseen',
                 'count': n,
                 'action': {'label': 'View alerts', 'href': '/competitors/'},
             })
@@ -191,6 +198,8 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
                     'kind': 'lookups_high',
                     'severity': 'warn',
                     'title': f"Creator lookups at {pct}% ({used_n} of {limit_n})",
+                    'label': 'Creator lookups', 'value': f"{pct}%", 'detail': f"{used_n} of {limit_n} this month",
+                    'progress': round(used_n / limit_n, 3),
                     'count': 1,
                     'action': {'label': 'View usage', 'href': '/discover/'},
                 })
