@@ -203,11 +203,11 @@ export default function Automations() {
       </PageHeader>
 
       <Tip content="Comments and DMs arrive from Meta in real time; missed comments are swept every 5 minutes.">
-        <div tabIndex={0} className={cn("-mt-2 flex w-fit max-w-full items-center gap-2 text-ui outline-none", status.s === "fail" ? "text-warn" : "text-muted-foreground")}>
+        <div tabIndex={0} className={cn("-mt-2 flex w-full min-w-0 items-center gap-2 text-ui outline-none sm:w-fit sm:max-w-full", status.s === "fail" ? "text-warn" : "text-muted-foreground")}>
           <Shape s={status.s} />
-          <span className={cn("font-medium", status.s === "fail" ? "text-warn" : "text-ink")}>{status.text}</span>
-          <span className="truncate">· {status.sub}</span>
-          {score != null && score < 80 && <span className="shrink-0">· Health {score}/100</span>}
+          <span className={cn("shrink-0 font-medium", status.s === "fail" ? "text-warn" : "text-ink")}>{status.text}</span>
+          <span className="min-w-0 truncate">· {status.sub}</span>
+          {score != null && score < 80 && <span className="hidden shrink-0 sm:inline">· Health {score}/100</span>}
         </div>
       </Tip>
 

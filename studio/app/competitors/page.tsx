@@ -90,7 +90,7 @@ export default function Competitors() {
         <section className="card-surface min-w-0 lg:col-span-8 lg:self-start">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-5">
             <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">Leaderboard</h2>
-            <Segment value={metric} onChange={setMetric} className="max-w-full overflow-x-auto" items={METRICS.map(({ value, label }) => ({ value, label }))} />
+            <Segment value={metric} onChange={setMetric} className="max-w-full overflow-x-auto [scrollbar-width:none]" items={METRICS.map(({ value, label }) => ({ value, label }))} />
           </div>
           {rows.length ? (
             <ol className="px-2 pb-2">

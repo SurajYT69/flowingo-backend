@@ -42,7 +42,7 @@ export function Segment<K extends string>({ items, value, onChange, className }:
         const on = t.value === value;
         return (
           <button key={t.value} type="button" role="radio" aria-checked={on} onClick={() => onChange(t.value)}
-            className={cn("relative flex h-8 items-center gap-1.5 rounded-full px-3 font-medium transition-colors", on ? "text-white" : "text-muted-foreground hover:text-ink")}>
+            className={cn("relative flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium transition-colors", on ? "text-white" : "text-muted-foreground hover:text-ink")}>
             {on && <motion.span layoutId={id} className="absolute inset-0 rounded-full bg-ink" />}
             {t.icon && <t.icon className="relative size-3.5" />}<span className="relative">{t.label}</span>
           </button>

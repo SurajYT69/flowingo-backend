@@ -50,14 +50,14 @@ function PostTile({ x, onOpen, onHero, i }: { x: PlanItem; onOpen: (x: PlanItem)
 function WeekGrid({ start, items, fests, onOpen, onNew, onFest }: { start: Date; items: PlanItem[]; fests: Festival[]; onOpen: (x: PlanItem) => void; onNew: (d: string) => void; onFest: (x: Festival) => void }) {
   const today = isoDay(new Date());
   return (
-    <div className="-mx-1 overflow-x-auto px-1 pb-1">
-      <div className="grid min-w-[760px] grid-cols-7 gap-2">
+    <div className="md:-mx-1 md:overflow-x-auto md:px-1 md:pb-1">
+      <div className="grid grid-cols-1 gap-2 md:min-w-[760px] md:grid-cols-7">
         {Array.from({ length: 7 }, (_, i) => {
           const d = addDays(start, i), k = isoDay(d), isToday = k === today;
           const list = items.filter((x) => x.date === k && x.status !== "skipped").sort((a, b) => (a.time_ist || "99").localeCompare(b.time_ist || "99"));
           const fs = fests.filter((x) => x.date === k);
           return (
-            <div key={k} className={cn("group flex min-h-[340px] flex-col rounded-2xl p-2", isToday ? "cobalt-hero" : "bg-soft/70")}>
+            <div key={k} className={cn("group flex flex-col rounded-2xl p-2 md:min-h-[340px]", isToday ? "cobalt-hero" : "bg-soft/70")}>
               <div className="flex items-baseline justify-between px-1 pb-2 pt-0.5">
                 <span className={cn("text-caption", isToday ? "text-white/75" : "text-muted-foreground")}>{d.toLocaleDateString("en-IN", { weekday: "short" })}</span>
                 <span className={cn("text-title font-medium tnum", isToday ? "text-white" : k < today ? "text-ink-2" : "text-ink")}>{d.getDate()}</span>
@@ -69,11 +69,11 @@ function WeekGrid({ start, items, fests, onOpen, onNew, onFest }: { start: Date;
                   <PartyPopper className="size-3 shrink-0" /><span className="truncate">{x.name}</span>
                 </button>
               ))}
-              <div className="flex flex-1 flex-col gap-2">
+              <div className="grid flex-1 grid-cols-2 gap-2 md:flex md:flex-col">
                 {list.map((x, j) => <PostTile key={x.id} x={x} onOpen={onOpen} onHero={isToday} i={i + j} />)}
                 <button type="button" aria-label={`Plan a post on ${k}`} onClick={() => onNew(k)}
-                  className={cn("grid flex-1 min-h-10 place-items-center rounded-xl text-micro opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100",
-                    isToday ? "text-white/80 hover:bg-white/10" : "text-muted-foreground hover:bg-card", !list.length && "opacity-60")}>
+                  className={cn("grid min-h-10 flex-1 place-items-center rounded-xl text-micro md:opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100",
+                    isToday ? "text-white/80 hover:bg-white/10" : "text-muted-foreground hover:bg-card", !list.length && "md:opacity-60")}>
                   <span className="inline-flex items-center gap-1"><Plus className="size-3.5" />{list.length ? "Add" : "Plan a post"}</span>
                 </button>
               </div>
