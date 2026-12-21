@@ -1,25 +1,28 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence } from "motion/react";
-import { AlertTriangle, ArrowUpRight, AtSign, Plus, TrendingUp, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowUpRight, AtSign, Plus, TrendingUp, X } from "lucide-react";
 import { confirmAsk } from "@/components/app/ask";
 import { CompetitorDrawer } from "@/components/app/competitor-drawer";
 import { IgAvatar } from "@/components/shell/account-bar";
-import { Bars } from "@/components/charts/viz";
 import { useAccount, useAlerts, useBenchmark, useCompetitorMutations, useCompetitors, useDemo } from "@/lib/v2";
 import { demoAlerts, demoBenchmark, demoCompetitors } from "@/lib/demo";
 import { compact } from "@/lib/format";
-import { btn, Card, field } from "@/components/ui/kit";
+import { btn, field } from "@/components/ui/kit";
+import { Roll } from "@/components/ui/roll";
+import { Segment } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
-import { Tip } from "@/components/ui/tooltip";
 
-function formatLastPost(daysAgo: number | null | undefined) {
-  if (daysAgo == null) return null;
-  if (daysAgo === 0) return "last post today";
-  if (daysAgo === 1) return "last post 1 day ago";
-  return `last post ${daysAgo} days ago`;
-}
+type MetricKey = "er_median_pct" | "followers" | "followers_7d" | "posts_per_week" | "views_median";
+const METRICS: { value: MetricKey; label: string; long: string }[] = [
+  { value: "er_median_pct", label: "Engagement", long: "engagement on followers" },
+  { value: "followers", label: "Followers", long: "followers" },
+  { value: "followers_7d", label: "7-day gain", long: "followers gained in 7 days" },
+  { value: "posts_per_week", label: "Posts a week", long: "posts a week" },
+  { value: "views_median", label: "Reel views", long: "median reel views" },
+];
+const ALERT_WORD: Record<string, string> = { post_spike: "Post spike", follower_spike: "Follower jump", collab: "Paid collab" };
 
 export default function Competitors() {
   const demo = useDemo();
@@ -32,6 +35,7 @@ export default function Competitors() {
   const [handles, setHandles] = useState("");
   const [failed, setFailed] = useState<{ username: string; error: string }[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  const [metric, setMetric] = useState<MetricKey>("er_median_pct");
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -43,226 +47,171 @@ export default function Competitors() {
   const list = demo ? demoCompetitors : cs.data?.competitors || [];
   const bench = demo ? demoBenchmark : bm.data;
   const alerts = demo ? demoAlerts : al.data?.alerts || [];
-  const rows = bench?.rows || [];
+  const rows = (bench?.rows || []).map((r) => ({ ...r, followers_7d: list.find((x) => x.username === r.username)?.followers_7d ?? null }));
   const [bandLow, bandHigh] = bench?.benchmark?.posts_per_week?.length === 2 ? bench.benchmark.posts_per_week : [3, 5];
-  const bandTarget = (bandLow + bandHigh) / 2;
-  const ppwRows = rows.filter((r) => r.posts_per_week != null).sort((a, b) => (b.posts_per_week || 0) - (a.posts_per_week || 0));
-  const maxPpw = Math.max(bandHigh + 1, ...ppwRows.map((r) => r.posts_per_week || 0), 6);
+  const ranked = rows.filter((r) => r[metric] != null).sort((x, y) => (y[metric] as number) - (x[metric] as number));
+  const missing = rows.filter((r) => r[metric] == null);
+  const top = Math.max(1, ...ranked.map((r) => Math.abs(r[metric] as number)));
+  const fmt = (v: number | null | undefined) => v == null ? "–" : metric === "er_median_pct" ? `${v}%` : metric === "followers_7d" ? `${v > 0 ? "+" : ""}${compact(v)}` : metric === "posts_per_week" ? String(v) : compact(v);
+  const own = ranked.findIndex((r) => r.own);
+  const M = METRICS.find((x) => x.value === metric)!;
+  const unseen = (u: string) => alerts.filter((a) => a.subject === u && !a.seen_at);
+  const maxPpw = Math.max(bandHigh + 1, ...rows.map((r) => r.posts_per_week || 0), 6);
 
   return (
-    <div>
+    <div className="space-y-5">
       <PageHeader title="Competitors">
-        <Tip content="Public profiles refresh every 12 hours.">
-          <span tabIndex={0} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-caption text-muted-foreground">
-            <span className="size-1.5 rounded-full bg-live" aria-hidden />
-            Updated
-          </span>
-        </Tip>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (handles.trim()) m.add.mutate({ handles, ig }, { onSuccess: (r) => { setFailed(r.errors); setHandles(r.errors.map((x) => x.username).join(" ")); } });
+          }}
+          className="flex w-full items-center gap-2 sm:w-auto"
+        >
+          <input ref={inputRef} className={cn(field, "h-9 flex-1 sm:w-64")} placeholder="Add handles, like rivalchai" value={handles}
+            onChange={(e) => setHandles(e.target.value)} disabled={demo} aria-label="Competitor handles" />
+          <button type="submit" className={btn.primary} disabled={demo || m.add.isPending || !handles.trim()}><Plus />{m.add.isPending ? "Adding…" : "Track"}</button>
+        </form>
       </PageHeader>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (handles.trim()) {
-            m.add.mutate({ handles, ig }, { onSuccess: (r) => { setFailed(r.errors); setHandles(r.errors.map((x) => x.username).join(" ")); } });
-          }
-        }}
-        className="card-surface mb-4 flex flex-col gap-2 p-3 sm:flex-row"
-      >
-        <input
-          ref={inputRef}
-          className={cn(field, "flex-1")}
-          placeholder="Add handles, like rivalchai bluebrew.in"
-          value={handles}
-          onChange={(e) => setHandles(e.target.value)}
-          disabled={demo}
-          aria-label="Competitor handles"
-        />
-        <button type="submit" className={btn.primary} disabled={demo || m.add.isPending}><Plus />{m.add.isPending ? "Adding…" : "Track"}</button>
-        <span className="self-center px-2 text-caption text-muted-foreground tnum">
-          {m.add.isPending ? "Reading public profiles, about 5 s each" : `${list.length} of ${cs.data?.limit ?? 10}`}
-        </span>
-      </form>
+      <p className="-mt-3 text-ui text-muted-foreground tnum">
+        {m.add.isPending ? "Reading public profiles, about 5 seconds each" : `${list.length} of ${cs.data?.limit ?? 10} tracked · public profiles refresh every 12 hours`}
+      </p>
 
       {failed.length > 0 && (
-        <div className="mb-4 rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-ui text-warn">
-          <b className="font-medium">Not added:</b>
+        <div className="rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-ui text-warn">
+          <span className="font-medium">Not added</span>
           <ul className="mt-1 list-disc pl-5">{failed.map((x) => <li key={x.username}>@{x.username}: {x.error}</li>)}</ul>
-          <p className="mt-1 text-caption">Only Business and Creator accounts can be tracked. Check the spelling, then try again.</p>
+          <p className="mt-1 text-caption">Only Business and Creator accounts can be tracked. Check the spelling, then try again</p>
         </div>
       )}
 
-      <div className="space-y-5">
-        <Card title="You against them" aside={bench ? `Benchmark ${bench.benchmark.er_pct}% for ${bench.benchmark.er_basis}` : ""} pad={false}>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-ui tnum">
-              <thead>
-                <tr className="border-y border-line text-left text-caption text-muted-foreground">
-                  {["Account", "Followers", "7 days", "Engagement on followers", "Reel views", "Posts a week", ""].map((h) => (
-                    <th key={h} className="px-5 py-2.5 font-normal">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const c = list.find((x) => x.username === r.username);
-                  const ppw = r.posts_per_week;
-                  const lastDays = r.last_post_days_ago ?? c?.last_post_days_ago;
-                  const lastText = formatLastPost(lastDays);
-                  return (
-                    <tr key={r.username} className={cn("border-b border-line last:border-0", r.own && "bg-brand/[.04]")}>
-                      <td className="px-5 py-3">
-                        <span
-                          role={r.own ? undefined : "button"}
-                          tabIndex={r.own || demo ? undefined : 0}
-                          onClick={() => !r.own && !demo && setOpen(r.username)}
-                          onKeyDown={(e) => e.key === "Enter" && !r.own && !demo && setOpen(r.username)}
-                          className={cn("flex items-center gap-2.5", !r.own && !demo && "cursor-pointer hover:text-brand-ink")}
-                        >
-                          {r.own && <span className="h-6 w-[3px] rounded-full bg-brand" />}
-                          <IgAvatar name={r.username} className="size-7" />
-                          <b className="font-medium">@{r.username}</b>
-                          {r.own && <span className="rounded-full bg-brand-soft px-2 py-0.5 text-micro font-medium text-brand-ink">You</span>}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Leaderboard */}
+        <section className="card-surface min-w-0 lg:col-span-8 lg:self-start">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-5">
+            <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">Leaderboard</h2>
+            <Segment value={metric} onChange={setMetric} className="max-w-full overflow-x-auto" items={METRICS.map(({ value, label }) => ({ value, label }))} />
+          </div>
+          {rows.length ? (
+            <ol className="px-2 pb-2">
+              {[...ranked, ...missing].map((r, i) => {
+                const v = r[metric] as number | null;
+                const has = v != null;
+                const al = unseen(r.username);
+                return (
+                  <motion.li key={r.username} layout transition={{ type: "spring", stiffness: 420, damping: 38 }}
+                    className={cn("relative rounded-xl", r.own && "bg-brand-soft/60 shadow-[inset_0_0_0_1px_rgb(27_54_209/.14)]")}>
+                    <div role={r.own || demo ? undefined : "button"} tabIndex={r.own || demo ? undefined : 0}
+                      onClick={() => !r.own && !demo && setOpen(r.username)} onKeyDown={(e) => e.key === "Enter" && !r.own && !demo && setOpen(r.username)}
+                      className={cn("grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 outline-none sm:grid-cols-[24px_minmax(0,200px)_1fr_auto]",
+                        !r.own && !demo && "cursor-pointer rounded-xl transition-colors hover:bg-soft/70 focus-visible:ring-2 focus-visible:ring-ring")}>
+                      <span className={cn("text-ui tnum", r.own ? "font-medium text-brand-ink" : "text-muted-foreground")}>{has ? i + 1 : ""}</span>
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <IgAvatar name={r.username} className="size-7 shrink-0" />
+                        <span className="min-w-0">
+                          <span className="block truncate text-ui font-medium text-ink">@{r.username}{r.own && <span className="ml-1.5 font-normal text-brand-ink">you</span>}</span>
+                          {al.length > 0 && (
+                            <span className="mt-0.5 flex flex-wrap gap-1">
+                              {[...new Set(al.map((a) => a.kind))].map((k) => (
+                                <span key={k} className="inline-flex items-center gap-1 text-micro font-medium text-warn"><span className="size-1.5 rounded-full bg-warn" />{ALERT_WORD[k] || k}</span>
+                              ))}
+                            </span>
+                          )}
                         </span>
-                      </td>
-                      <td className="px-5">{compact(r.followers)}</td>
-                      <td
-                        title={c?.followers_7d == null ? "Needs a week of daily snapshots" : undefined}
-                        className={cn("px-5", (c?.followers_7d ?? 0) > 0 ? "text-up" : (c?.followers_7d ?? 0) < 0 ? "text-down" : "text-muted-foreground")}
-                      >
-                        {c?.followers_7d != null ? (c.followers_7d > 0 ? "+" : "") + compact(c.followers_7d) : "–"}
-                      </td>
-                      <td className="px-5 font-medium">
-                        {r.er_median_pct != null ? `${r.er_median_pct}%` : "–"}
-                        {r.own && r.followers < 1000 && (
-                          <span className="ml-1 text-micro font-normal text-muted-foreground" title="Small accounts get higher engagement on followers; compare with accounts of a similar size.">
-                            small account
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-5">{compact(r.views_median)}</td>
-                      <td className="px-5">
-                        {ppw == null ? "–" : ppw === 0 ? (
-                          <span className="inline-flex flex-wrap items-baseline gap-1.5">
-                            <span className="text-muted-foreground">0</span>
-                            {lastText && <span className="text-caption text-muted-foreground">{lastText}</span>}
-                          </span>
-                        ) : String(ppw)}
-                      </td>
-                      <td className="px-5 text-right">
-                        {!r.own && !demo && (
-                          <button
-                            type="button"
-                            className={btn.icon}
-                            aria-label={`Stop tracking ${r.username}`}
-                            onClick={async () => {
-                              if (await confirmAsk({ title: `Stop tracking @${r.username}?`, body: "They leave your comparison and alerts. History is kept, so adding them back later picks up where it left off.", confirm: "Stop tracking" })) m.remove.mutate(r.username);
-                            }}
-                          >
+                      </span>
+                      <span aria-hidden className="relative hidden h-2 overflow-hidden rounded-full bg-soft sm:block">
+                        {has && <motion.span key={metric} className={cn("absolute inset-y-0 left-0 rounded-full", r.own ? "bg-brand bg-(image:--cobalt-bar)" : (v as number) < 0 ? "bg-down/50" : "bg-ink/25")}
+                          initial={{ width: 0 }} animate={{ width: `${Math.max(2, (Math.abs(v as number) / top) * 100)}%` }} transition={{ duration: 0.45, delay: i * 0.03, ease: [0.22, 1, 0.36, 1] }} />}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <span className={cn("w-16 text-right text-ui tnum", has ? "font-medium text-ink" : "text-muted-foreground", metric === "followers_7d" && has && (v as number) > 0 && "text-up", metric === "followers_7d" && has && (v as number) < 0 && "text-down")}>
+                          {has ? fmt(v) : metric === "followers_7d" ? "Needs a week" : "–"}
+                        </span>
+                        {!r.own && !demo ? (
+                          <button type="button" className={cn(btn.icon, "size-7")} aria-label={`Stop tracking ${r.username}`}
+                            onClick={async (e) => { e.stopPropagation(); if (await confirmAsk({ title: `Stop tracking @${r.username}?`, body: "They leave your comparison and alerts. History is kept, so adding them back later picks up where it left off.", confirm: "Stop tracking" })) m.remove.mutate(r.username); }}>
                             <X />
                           </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {!rows.length && <tr><td colSpan={7} className="px-5 py-10 text-center text-muted-foreground">Add a few competitors above to compare.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <Card title="Engagement on followers">
-            <Bars rows={rows.filter((r) => r.er_median_pct != null).sort((a, b) => (b.er_median_pct || 0) - (a.er_median_pct || 0)).map((r) => ({ label: "@" + r.username, value: r.er_median_pct || 0, hi: r.own }))} format={(v) => v + "%"} />
-          </Card>
-
-          <Card title="Posts a week" aside={`Healthy range ${bandLow} to ${bandHigh}`}>
-            <div className="space-y-3">
-              {ppwRows.map((r) => {
-                const v = r.posts_per_week ?? 0;
-                const outLow = v < bandLow;
-                const outHigh = v > bandHigh;
-                const outOfRange = outLow || outHigh;
-                const c = list.find((x) => x.username === r.username);
-                const lastText = v === 0 ? formatLastPost(r.last_post_days_ago ?? c?.last_post_days_ago) : null;
-                return (
-                  <div key={r.username} className="grid grid-cols-[minmax(0,110px)_1fr_auto] items-center gap-3 text-ui">
-                    <span className={cn("truncate", r.own ? "font-medium text-ink" : "text-ink-2")}>@{r.username}</span>
-                    <div
-                      className="relative h-5 overflow-hidden rounded-md bg-soft"
-                      role="img"
-                      aria-label={`@${r.username}: ${v} posts a week (healthy ${bandLow} to ${bandHigh})`}
-                    >
-                      {/* Grey healthy range band */}
-                      <span
-                        aria-hidden
-                        className="absolute inset-y-0 bg-ink/10"
-                        style={{
-                          left: `${(bandLow / maxPpw) * 100}%`,
-                          width: `${((bandHigh - bandLow) / maxPpw) * 100}%`,
-                        }}
-                      />
-                      {/* Featured value bar */}
-                      {v > 0 && (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "absolute left-0 top-1.5 h-2 rounded-full",
-                            outOfRange ? "bg-warn" : r.own ? "bg-brand" : "bg-ink/45"
-                          )}
-                          style={{ width: `${Math.min(100, (v / maxPpw) * 100)}%` }}
-                        />
-                      )}
-                      {/* Target perpendicular tick */}
-                      <span
-                        aria-hidden
-                        className="absolute inset-y-0.5 w-[2px] bg-ink/45"
-                        style={{ left: `${(bandTarget / maxPpw) * 100}%` }}
-                      />
+                        ) : <span className="size-7" />}
+                      </span>
                     </div>
-                    <span className="flex items-center gap-1.5 text-caption tnum">
-                      {v === 0 ? (
-                        <span className="text-muted-foreground">0{lastText ? ` · ${lastText}` : ""}</span>
-                      ) : (
-                        <span className={cn("font-medium", outOfRange ? "text-warn" : "text-ink")}>{v}</span>
-                      )}
-                      {outOfRange && (
-                        <span className="inline-flex items-center gap-0.5 font-medium text-warn">
-                          <AlertTriangle className="size-3" aria-hidden />
-                          {outLow ? "Low" : "High"}
-                        </span>
-                      )}
+                  </motion.li>
+                );
+              })}
+            </ol>
+          ) : (
+            <p className="px-5 pb-8 pt-2 text-ui text-muted-foreground">Add two or three accounts in your niche to see where you rank</p>
+          )}
+          {metric === "er_median_pct" && rows.some((r) => r.own && r.followers < 1000) && (
+            <p className="border-t border-line px-5 py-3 text-caption text-muted-foreground">Small accounts get higher engagement on followers. Compare with accounts of a similar size</p>
+          )}
+        </section>
+
+        <div className="space-y-5 lg:col-span-4">
+          {/* The one cobalt surface: where you stand on the chosen metric */}
+          <section className="cobalt-hero rounded-2xl p-5">
+            <p className="text-ui text-white/75">Your rank on {M.long}</p>
+            {own >= 0 ? (
+              <>
+                <p className="mt-2 font-display text-h1 font-medium tracking-[-0.02em] text-white tnum"><Roll>{String(own + 1)}</Roll><span className="text-title text-white/60"> of {ranked.length}</span></p>
+                <p className="mt-1 text-caption text-white/70 tnum">
+                  {own === 0 ? (ranked[1] ? `Ahead of @${ranked[1].username} (${fmt(ranked[1][metric] as number)})` : "Only account with data")
+                    : `@${ranked[own - 1].username} is next up at ${fmt(ranked[own - 1][metric] as number)}`}
+                </p>
+              </>
+            ) : <p className="mt-2 text-body text-white/75">{account || demo ? "Not enough data for your account yet" : "Connect your account to rank"}</p>}
+            {metric === "er_median_pct" && bench && (
+              <p className="mt-4 border-t border-white/15 pt-3 text-caption text-white/70">Benchmark {bench.benchmark.er_pct}% for {bench.benchmark.er_basis}</p>
+            )}
+          </section>
+
+          <section className="card-surface p-5">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">Posts a week</h2>
+              <span className="text-caption text-muted-foreground">Healthy {bandLow} to {bandHigh}</span>
+            </div>
+            <div className="space-y-2.5">
+              {rows.filter((r) => r.posts_per_week != null).sort((a, b) => (b.posts_per_week || 0) - (a.posts_per_week || 0)).map((r) => {
+                const v = r.posts_per_week ?? 0;
+                const out = v < bandLow || v > bandHigh;
+                return (
+                  <div key={r.username} className="grid grid-cols-[minmax(0,96px)_1fr_28px] items-center gap-3 text-caption">
+                    <span className={cn("truncate", r.own ? "font-medium text-ink" : "text-ink-2")}>@{r.username}</span>
+                    <span className="relative h-3 rounded-full bg-soft" role="img" aria-label={`${v} posts a week, healthy ${bandLow} to ${bandHigh}`}>
+                      <span aria-hidden className="absolute inset-y-0 rounded-full bg-ink/[.08]" style={{ left: `${(bandLow / maxPpw) * 100}%`, width: `${((bandHigh - bandLow) / maxPpw) * 100}%` }} />
+                      {v > 0 && <span aria-hidden className={cn("absolute left-0 top-1 h-1 rounded-full", out ? "bg-warn" : r.own ? "bg-brand" : "bg-ink/45")} style={{ width: `${Math.min(100, (v / maxPpw) * 100)}%` }} />}
                     </span>
+                    <span className={cn("text-right tnum", out ? "font-medium text-warn" : "text-ink")}>{v}</span>
                   </div>
                 );
               })}
-              {!ppwRows.length && <p className="py-4 text-ui text-muted-foreground">No posting data yet.</p>}
+              {!rows.some((r) => r.posts_per_week != null) && <p className="text-ui text-muted-foreground">No posting data yet</p>}
             </div>
-          </Card>
-        </div>
+          </section>
 
-        <Card title="Alerts" aside={!demo && alerts.some((a) => !a.seen_at) ? <button type="button" className="font-medium text-brand-ink hover:underline" onClick={() => m.seen.mutate()}>Mark all seen</button> : `${alerts.length}`}>
-          <div className="max-h-[420px] overflow-y-auto">
-            {alerts.length ? alerts.map((a, k) => (
-              <a
-                key={a.id}
-                href={a.data?.url || undefined}
-                target="_blank"
-                rel="noreferrer"
-                className={cn("flex gap-3 py-3", k && "border-t border-line")}
-              >
-                <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", a.kind === "post_spike" ? "bg-brand-soft text-brand" : a.kind === "follower_spike" ? "bg-up/10 text-up" : "bg-soft text-ink")}>
-                  {a.kind === "post_spike" ? <ArrowUpRight className="size-4" /> : a.kind === "follower_spike" ? <TrendingUp className="size-4" /> : <AtSign className="size-4" />}
-                </span>
-                <div className="min-w-0 text-ui">
-                  <div className="font-medium leading-snug text-ink">{a.title}{!a.seen_at && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-warn align-middle" />}</div>
-                  <div className="text-caption text-muted-foreground">{a.body.split(" https")[0]}</div>
-                </div>
-              </a>
-            )) : <p className="py-6 text-ui text-muted-foreground">Spikes, follower jumps and paid partnerships show up here.</p>}
-          </div>
-        </Card>
+          <section className="card-surface p-5">
+            <div className="mb-1 flex items-baseline justify-between gap-3">
+              <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">Alerts</h2>
+              {!demo && alerts.some((a) => !a.seen_at)
+                ? <button type="button" className="text-ui font-medium text-brand-ink hover:underline" onClick={() => m.seen.mutate()}>Mark all seen</button>
+                : <span className="text-caption text-muted-foreground tnum">{alerts.length || ""}</span>}
+            </div>
+            <div className="max-h-[360px] overflow-y-auto">
+              {alerts.length ? alerts.map((a, k) => {
+                const Icon = a.kind === "post_spike" ? ArrowUpRight : a.kind === "follower_spike" ? TrendingUp : AtSign;
+                return (
+                  <a key={a.id} href={a.data?.url || undefined} target="_blank" rel="noreferrer" className={cn("flex gap-2.5 py-3 outline-none hover:text-brand-ink", k && "border-t border-line")}>
+                    <Icon className={cn("mt-0.5 size-4 shrink-0", a.seen_at ? "text-muted-foreground" : "text-warn")} strokeWidth={1.75} />
+                    <span className="min-w-0 text-ui">
+                      <span className="block font-medium leading-snug text-ink">{a.title}</span>
+                      <span className="block text-caption text-muted-foreground">{a.body.split(" https")[0]}</span>
+                    </span>
+                  </a>
+                );
+              }) : <p className="py-3 text-ui text-muted-foreground">Post spikes, follower jumps and paid partnerships show up here</p>}
+            </div>
+          </section>
+        </div>
       </div>
       <AnimatePresence>{open && <CompetitorDrawer u={open} onClose={() => setOpen(null)} />}</AnimatePresence>
     </div>
