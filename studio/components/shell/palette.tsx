@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
-import { CalendarPlus, Flag, ListChecks, MessageCirclePlus, Plug, Swords, UserPlus } from "lucide-react";
+import { CalendarPlus, Flag, ListChecks, MessageCircle, MessageCirclePlus, ShieldAlert, Plug, Swords, UserPlus } from "lucide-react";
 import { NAV } from "./nav";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Avatar } from "@/components/ui/avatar";
@@ -20,6 +20,8 @@ const pages = NAV.flatMap((g) => g.items).concat([
 ]);
 const ACTIONS = [
   { label: "Plan a new post", href: "/planner/?new=1", icon: CalendarPlus, words: "add create schedule" },
+  { label: "Open the inbox", href: "/automations/?tab=inbox", icon: MessageCircle, words: "chat dm reply conversation unanswered" },
+  { label: "Check flagged comments", href: "/automations/?tab=comments", icon: ShieldAlert, words: "comment shield hide spam abuse moderation" },
   { label: "New DM rule from a template", href: "/automations/#templates", icon: MessageCirclePlus, words: "automation comment reply" },
   { label: "Track a competitor", href: "/competitors/", icon: Swords, words: "add rival" },
   { label: "Add creators by handle", href: "/add/", icon: UserPlus, words: "import sheet csv" },

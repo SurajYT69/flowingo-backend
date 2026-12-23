@@ -36,7 +36,8 @@ def events(payload):
             yield ch.get('field'), acct, key, ch
         for m in e.get('messaging') or []:
             mid = (m.get('message') or {}).get('mid') or (m.get('postback') or {}).get('mid') or (m.get('reaction') or {}).get('mid')
-            kind = next((k for k in ('message', 'postback', 'reaction', 'read', 'referral', 'message_edit') if k in m), 'messaging')
+            unsent = (m.get('message') or {}).get('is_deleted')  # same mid as the message itself: needs its own key or it is dropped as a repeat
+            kind = 'deleted' if unsent else next((k for k in ('message', 'postback', 'reaction', 'read', 'referral', 'message_edit') if k in m), 'messaging')
             key = f"messages:{kind}:{mid or hashlib.sha1(json.dumps(m, sort_keys=True).encode()).hexdigest()}"
             yield 'messages', acct, key, m
 
@@ -98,7 +99,7 @@ def data_deletion():
     uid, code = str(p.get('user_id') or ''), secrets.token_hex(8)
     run('delete from ig_accounts where ig_user_id = ?', (uid,))
     run('delete from webhook_events where ig_user_id = ?', (uid,))
-    for t in ('links', 'rule_steps', 'media_daily'):  # link_clicks go with links
+    for t in ('links', 'rule_steps', 'media_daily', 'chat_messages', 'contacts', 'lead_state', 'comment_flags', 'shield_settings', 'leads', 'dm_log'):  # link_clicks go with links
         run(f'delete from {t} where ig_user_id = ?', (uid,))
     run('insert into deletion_requests (code, ig_user_id, source, done_at) values (?, ?, ?, now())', (code, uid, 'meta'))
     return {'url': base_url() + '/data-deletion/?code=' + code, 'confirmation_code': code}

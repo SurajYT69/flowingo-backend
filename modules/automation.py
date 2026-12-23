@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
 from .common import env, row, rows, run
 from .connections import graph_url, token_for
-from . import tracking
+from . import inbox, tracking
 
 bp = Blueprint('automation', __name__)
 TRIGGERS = ('comment', 'dm', 'story_reply', 'story_mention')
@@ -336,7 +336,7 @@ def paused(ws, ig):
 
 def sent_last_hour(ws, ig):
     r = row("select count(*) as n from dm_log where workspace_id = ? and ig_user_id = ? and status = 'sent' "
-            "and kind in ('private_reply', 'dm') and at > now() - interval '1 hour'", (ws, ig))
+            "and kind in ('private_reply', 'dm', 'manual') and at > now() - interval '1 hour'", (ws, ig))
     return r['n'] if r else 0
 
 
@@ -391,7 +391,11 @@ def deliver(ws, ig, log_id, kind, target, recipient, body, rule_id=None):
         finish(log_id, 'failed', reason, err)
         return 'failed'
     finish(log_id, 'sent', 'dry run' if res.get('dry_run') else None)
+    # Instagram answers with the person's messaging id; a comment only gives a different one.
+    recipient = str(res.get('recipient_id') or recipient or '')
     if kind != 'public_reply' and recipient:
+        inbox.quietly(inbox.sent, ws, ig, recipient, f'dry:{log_id}' if res.get('dry_run') else res.get('message_id') or f'log:{log_id}', body,
+                      'manual' if kind == 'manual' else 'rule', rule_id)
         run('insert into contacts (workspace_id, ig_user_id, user_id, last_outbound_at) values (?, ?, ?, now()) on conflict '
             '(workspace_id, ig_user_id, user_id) do update set last_outbound_at = now()', (ws, ig, recipient))
     if rule_id and kind != 'public_reply':
@@ -516,18 +520,28 @@ def handle_comment(ws, ig, v):
 def handle_message(ws, ig, m):
     msg, pb = m.get('message') or {}, m.get('postback') or {}
     uid = (m.get('sender') or {}).get('id')
-    if (not msg and not pb) or msg.get('is_echo') or not uid or uid == ig:
-        return ['skip: echo/own']
+    if (not msg and not pb) or msg.get('is_echo') or msg.get('is_deleted') or not uid or uid == ig:
+        return ['skip: echo/own/unsent']
     text = msg.get('text') or pb.get('title') or ''
     mid = msg.get('mid') or pb.get('mid') or f"{uid}:{m.get('timestamp')}"
-    run('insert into contacts (workspace_id, ig_user_id, user_id, last_inbound_at) values (?, ?, ?, now()) on conflict '
-        '(workspace_id, ig_user_id, user_id) do update set last_inbound_at = now()', (ws, ig, uid))
+    run('insert into contacts (workspace_id, ig_user_id, user_id, last_inbound_at) values (?, ?, ?, ?) on conflict '
+        '(workspace_id, ig_user_id, user_id) do update set last_inbound_at = greatest(contacts.last_inbound_at, excluded.last_inbound_at)', (ws, ig, uid, inbox.event_time(m)))
     if (pb.get('payload') or '').startswith('open:'):  # opener button: conversation is open, continue the rule
         r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][5:]), ws, ig))
         return [continue_rule(ws, ig, uid, mid, r) if r else 'opener: rule gone']
     if (pb.get('payload') or '').startswith('follow:'):  # "I am following" button
         r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][7:]), ws, ig))
         return [follow_check(ws, ig, uid, mid, r) if r else 'follow button: rule gone']
+    if (mt := re.fullmatch(r'menu:(\d+)', pb.get('payload') or '')):  # conversation starter or DM menu item linked to a rule
+        r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ? and enabled', (int(mt.group(1)), ws, ig))
+        if r:
+            out, buttons, step = first_message(ws, ig, r, uid, uname_of(ws, ig, uid))
+            s = send(ws, ig, r, 'dm', mid, uid, None, out, buttons)
+            if step and s in ('sent', 'queued'):
+                set_lead_state(ws, ig, uid, r['id'], step)
+            return [f"menu -> rule {r['id']}: {s}"]
+    if text.strip().lower() == 'delete':
+        inbox.quietly(inbox.forget, ws, ig, uid)
     if text.strip().lower() in ('delete', 'stop'):  # the consent line promises this at any time, also after the lead was saved
         tracking.forget(ws, ig, uid)
         ld = row('select automation_id from leads where workspace_id = ? and ig_user_id = ? and user_id = ? order by id desc limit 1', (ws, ig, uid))
@@ -634,8 +648,14 @@ def process_event(ev):
         ws = a['workspace_id']
         if ev['field'] in ('comments', 'live_comments'):
             out += handle_comment(ws, ev['ig_user_id'], p.get('value') or {})
+            if ev['field'] == 'comments':
+                from . import moderation
+                out += inbox.quietly(moderation.review, ws, ev['ig_user_id'], p.get('value') or {}) or []
         elif ev['field'] == 'messages':
+            uid = inbox.quietly(inbox.receive, ws, ev['ig_user_id'], p)  # stored first, so an automatic answer lands after it
             out += handle_message(ws, ev['ig_user_id'], p)
+            if uid:
+                inbox.quietly(inbox.profile, ws, ev['ig_user_id'], uid)  # after answering: a name is nice, a fast reply matters more
         elif ev['field'] == 'messaging_seen':
             out.append('seen: logged')
         elif ev['field'] == 'story_insights':
@@ -676,6 +696,8 @@ def send_queued(limit=30):
             run("update jobs set status = ?, done_at = now() where id = ?", ('done' if st == 'sent' else 'failed', j['id']))
         out.append(f"{p['kind']}:{st}")
     # Sends whose process stopped mid-way (claimed, never finished, no job): resend from the saved body.
+    # A reply somebody typed is the exception: it must never go out later on its own.
+    run("update dm_log set status = 'failed', reason = 'Interrupted before it was sent' where kind = 'manual' and status = 'queued' and at < now() - interval '2 minutes'")
     for l in rows("select * from dm_log where status = 'queued' and at < now() - interval '2 minutes' and at > now() - interval '7 days' "
                   "and not exists (select 1 from jobs j where j.kind = 'dm_send' and j.status in ('queued', 'running') "
                   "and (j.payload->>'log_id')::bigint = dm_log.id) order by id limit ?", (limit,)):
@@ -1182,46 +1204,93 @@ def rewind_rule(rid):
     }
 
 
+def read_menu(data):
+    """Pure. Meta's messenger_profile answer -> what the screen edits."""
+    out = {'ice_breakers': [], 'menu': []}
+    rid = lambda p: int(p[5:]) if re.fullmatch(r'menu:\d+', p or '') else None
+    for d in data or []:
+        for part in [d, *(d.get('ice_breakers') or []), *(d.get('persistent_menu') or [])]:
+            for a in part.get('call_to_actions') or []:
+                if a.get('question'):
+                    out['ice_breakers'].append({'question': a['question'], 'rule_id': rid(a.get('payload'))})
+                elif a.get('title'):
+                    out['menu'].append({'title': a['title'], 'url': a.get('url'), 'rule_id': rid(a.get('payload'))})
+    return out
+
+
+def menu_payloads(b, rule_ids):
+    """Pure. Checked input -> (ice breaker actions or None, menu actions or None, error). None = leave that part alone."""
+    def target(x, i):
+        if x.get('rule_id') in (None, ''):
+            return f'ask:{i}', None  # no rule: the tap simply shows up in the Inbox
+        ok = str(x['rule_id']).isdigit() and int(x['rule_id']) in rule_ids
+        return (f"menu:{int(x['rule_id'])}", None) if ok else (None, 'that rule does not belong to this account')
+    ice = menu = None
+    if isinstance(b.get('ice_breakers'), list):
+        ice = []
+        for i, x in enumerate([x for x in b['ice_breakers'] if str(x.get('question') or '').strip()]):
+            p, err = target(x, i)
+            if err:
+                return None, None, err
+            ice.append({'question': str(x['question']).strip()[:80], 'payload': p})
+        if len(ice) > 4:
+            return None, None, 'Instagram allows up to 4 conversation starters'
+    if isinstance(b.get('menu'), list):
+        menu = []
+        for i, x in enumerate([x for x in b['menu'] if str(x.get('title') or '').strip()]):
+            title = str(x['title']).strip()[:30]
+            if x.get('url'):
+                if not re.match(r'https?://\S+$', str(x['url'])):
+                    return None, None, f'"{title}" needs a full link starting with https://'
+                menu.append({'type': 'web_url', 'title': title, 'url': str(x['url'])})
+                continue
+            p, err = target(x, i)
+            if err:
+                return None, None, err
+            menu.append({'type': 'postback', 'title': title, 'payload': p})
+        if len(menu) > 5:
+            return None, None, 'Keep the menu to 5 items'
+    return ice, menu, None
+
+
 @bp.get('/api/automation/profile-menu')
 def get_profile_menu():
-    """Read native Instagram Ice Breakers and Persistent Menu via Meta's messenger_profile endpoint."""
+    """Conversation starters (ice breakers) and the DM menu as they are on Instagram now."""
     a = account_arg()
     if not a:
         return jsonify(error='Connect an Instagram account first.'), 400
-    res, err = call(g.ws, a['ig_user_id'], f"{a['ig_user_id']}/messenger_profile", fields='ice_breakers,persistent_menu')
+    res, err = call(g.ws, a['ig_user_id'], f"{a['ig_user_id']}/messenger_profile", fields='ice_breakers,persistent_menu', platform='instagram')
     if err:
-        return jsonify(error=err.get('message') or 'Meta error'), 502
-    return {'account': a, 'profile_menu': res.get('data') or []}
+        return jsonify(error='Instagram did not return the menu: ' + str(err.get('message'))), 502
+    return {'account': a, **read_menu(res.get('data'))}
 
 
 @bp.post('/api/automation/profile-menu')
 def set_profile_menu():
-    """Set Instagram Ice Breakers (max 4) and/or Persistent Menu (max 3 buttons, plain English)."""
+    """{ice_breakers: [{question, rule_id?}] (max 4), menu: [{title, url | rule_id}] (max 5)}. An empty list removes that part."""
     if (stop := can_edit()):
         return stop
     b = request.get_json(silent=True) or {}
     a = account_arg(b)
     if not a:
         return jsonify(error='Connect an Instagram account first.'), 400
-    payload = {}
-    if 'ice_breakers' in b:
-        ibs = [{'question': str(x.get('question') or '')[:80], 'payload': str(x.get('payload') or 'ICE')[:100]}
-               for x in (b.get('ice_breakers') or []) if x.get('question')][:4]
-        payload['ice_breakers'] = ibs
-    if 'persistent_menu' in b:
-        items = []
-        for x in (b.get('persistent_menu') or [])[:3]:
-            if x.get('url') and re.match(r'https?://', str(x['url'])):
-                items.append({'type': 'web_url', 'title': str(x.get('title') or '')[:30], 'url': str(x['url'])})
-            elif x.get('payload'):
-                items.append({'type': 'postback', 'title': str(x.get('title') or '')[:30], 'payload': str(x['payload'])[:100]})
-        payload['persistent_menu'] = [{'locale': 'default', 'call_to_actions': items}] if items else []
-    if not payload:
-        return jsonify(error='Provide ice_breakers or persistent_menu'), 400
-    res, err = call(g.ws, a['ig_user_id'], f"{a['ig_user_id']}/messenger_profile", payload, method='POST')
-    if err:
-        return jsonify(error=err.get('message') or 'Meta error'), 502
-    return {'ok': True, 'account': a, 'result': res}
+    ig = a['ig_user_id']
+    ice, menu, bad = menu_payloads(b, {r['id'] for r in rows('select id from automations where workspace_id = ? and ig_user_id = ?', (g.ws, ig))})
+    if bad:
+        return jsonify(error=bad), 400
+    if ice is None and menu is None:
+        return jsonify(error='Provide ice_breakers or menu'), 400
+    path = f'{ig}/messenger_profile'
+    for name, items in (('ice_breakers', ice), ('persistent_menu', menu)):
+        if items is None:
+            continue
+        if items:
+            _, err = call(g.ws, ig, path, {'platform': 'instagram', name: [{'locale': 'default', 'call_to_actions': items}]}, method='POST', platform='instagram')
+        else:
+            _, err = call(g.ws, ig, path, {'fields': [name]}, method='DELETE', platform='instagram')
+        if err:
+            return jsonify(error=('Conversation starters' if name == 'ice_breakers' else 'DM menu') + ' not saved: ' + str(err.get('message'))), 502
+    return {'ok': True, 'account': a, 'note': 'Open chats show the change after a refresh.'}
 
 
 @bp.post('/api/automation/collabs/triage')
@@ -1273,7 +1342,7 @@ def health():
             next_slot = max(0, int((p['paused_until'] - datetime.now(timezone.utc)).total_seconds()))
         elif sent_1h >= hc:
             oldest = row("select min(at) as t from dm_log where workspace_id = ? and ig_user_id = ? and status = 'sent' "
-                         "and kind in ('private_reply', 'dm') and at > now() - interval '1 hour'", (g.ws, ig))
+                         "and kind in ('private_reply', 'dm', 'manual') and at > now() - interval '1 hour'", (g.ws, ig))
             if oldest and oldest.get('t'):
                 next_slot = max(0, int((oldest['t'] + timedelta(hours=1) - datetime.now(timezone.utc)).total_seconds()))
         out.append({**a, 'sent_last_hour': sent_1h, 'hourly_cap': hc,
@@ -1356,4 +1425,11 @@ if __name__ == '__main__':
     assert sum(x['messages'] for x in rs) + sm['removed_rules']['messages'] == sm['total_messages']
     dms_sent_compat = sum(1 for x in fx_logs if x['kind'] != 'public_reply' and x['status'] == 'sent' and _parse_dt_utc(x['at']) > now_t - timedelta(days=30))
     assert sm['total_messages'] == dms_sent_compat
+    ice, menu, bad = menu_payloads({'ice_breakers': [{'question': 'Price?', 'rule_id': 7}, {'question': ' '}, {'question': 'Hi'}], 'menu': [{'title': 'Shop', 'url': 'https://x.in'}]}, {7})
+    assert not bad and [x['payload'] for x in ice] == ['menu:7', 'ask:1'] and menu[0]['type'] == 'web_url'
+    assert menu_payloads({'ice_breakers': [{'question': 'x', 'rule_id': 8}]}, {7})[2] and menu_payloads({'menu': [{'title': 'x', 'url': 'x.in'}]}, set())[2]
+    assert menu_payloads({'ice_breakers': [{'question': 'q'}] * 5}, set())[2] and menu_payloads({'menu': []}, set()) == (None, [], None)
+    flat = read_menu([{'call_to_actions': [{'question': 'Price?', 'payload': 'menu:7'}], 'locale': 'default'}])
+    nested = read_menu([{'persistent_menu': [{'locale': 'default', 'call_to_actions': [{'type': 'web_url', 'title': 'Shop', 'url': 'https://x.in'}]}]}])
+    assert flat['ice_breakers'] == [{'question': 'Price?', 'rule_id': 7}] and nested['menu'][0]['url'] == 'https://x.in'
     print('automation self-check OK' if sys.argv[1:] == ['test'] else 'usage: python -m modules.automation test')

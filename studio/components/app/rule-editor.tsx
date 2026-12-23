@@ -6,9 +6,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, AtSign, Check, ChevronDown, Link2, MessageCircle, MessageSquare, Plus, Reply, Send, Trash2, UserPlus, X, Mail, Gift } from "lucide-react";
 import { useAccount, usePosts, useRuleMutations, type Rule } from "@/lib/v2";
-import { img } from "@/lib/api";
+import { call, img } from "@/lib/api";
 import { btn, field } from "@/components/ui/kit";
 import { confirmAsk } from "@/components/app/ask";
+import { Popover } from "@/components/ui/tooltip";
+import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
 // Same defaults the server sends when a text is left as is (modules/automation.py). Unchanged = saved as null, so the server default stays.
@@ -259,7 +261,11 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
                           </motion.div>
                         ))}
                       </AnimatePresence>
-                      {f.buttons.length < 3 && <button type="button" className={cn(btn.ghost, btn.sm)} onClick={() => set("buttons", [...f.buttons, { title: "", url: "" }])}><Plus />Add a link button</button>}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {f.buttons.length < 3 && <button type="button" className={cn(btn.ghost, btn.sm)} onClick={() => set("buttons", [...f.buttons, { title: "", url: "" }])}><Plus />Add a link button</button>}
+                        {f.buttons.length < 3 && <PayOrChat kind="whatsapp" onDone={(url) => set("buttons", [...f.buttons, { title: "Chat on WhatsApp", url }])} />}
+                        <PayOrChat kind="upi" onDone={(url) => set("dm_text", `${f.dm_text.trim()}\n${url}`.trim())} />
+                      </div>
                     </div>
                   </div>
                 )}
@@ -475,5 +481,30 @@ function Conversation({ f, isComment, active, onPick }: { f: Draft; isComment: b
         ))}
       </AnimatePresence>
     </ul>
+  );
+}
+
+/** WhatsApp chat button, or a UPI pay link. Instagram buttons only open https links, so the UPI link goes into the message text. */
+function PayOrChat({ kind, onDone }: { kind: "whatsapp" | "upi"; onDone: (url: string) => void }) {
+  const wa = kind === "whatsapp";
+  const [v, setV] = useState({ a: "", b: "", c: "" });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await call<{ url: string }>("/api/automation/button-url", { method: "POST", body: wa ? { kind, phone: v.a, text: v.b } : { kind, vpa: v.a, name: v.b, amount: v.c || null } });
+      onDone(r.url); setV({ a: "", b: "", c: "" }); toast(wa ? "WhatsApp button added" : "UPI link added to the message");
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const input = (k: "a" | "b" | "c", label: string, placeholder: string, mode?: "tel" | "decimal") => (
+    <label className="block text-caption text-muted-foreground">{label}<input className={cn(field, "mt-1 h-9 text-ui")} inputMode={mode} value={v[k]} placeholder={placeholder} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></label>
+  );
+  return (
+    <Popover className="w-72 space-y-3" trigger={<button type="button" className={cn(btn.ghost, btn.sm)}><Plus />{wa ? "WhatsApp" : "UPI payment"}</button>}>
+      {wa ? <>{input("a", "WhatsApp number", "98765 43210", "tel")}{input("b", "First message, optional", "Hi, I came from Instagram")}</> : <>{input("a", "UPI ID", "name@bank")}{input("b", "Name they see", "Your shop")}{input("c", "Amount in rupees, optional", "499", "decimal")}<p className="text-caption leading-snug text-muted-foreground">Added as text in the message. Some phones do not make UPI links tappable, so a payment page link works better as a button.</p></>}
+      {err && <p role="alert" className="text-caption text-bad">{err}</p>}
+      <button type="button" className={cn(btn.primary, btn.sm, "w-full")} disabled={!v.a.trim() || busy} onClick={add}>{busy ? "Adding" : wa ? "Add button" : "Add to message"}</button>
+    </Popover>
   );
 }

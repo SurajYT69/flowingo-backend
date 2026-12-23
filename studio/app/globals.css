@@ -218,7 +218,7 @@
 :root { --dur-fast: 140ms; --dur-base: 240ms; --dur-enter: 480ms; }
 @keyframes fg-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 /* The one entrance: each top-level section of a page rises in, 55 ms apart (capped at 6 steps). */
-[data-enter] > * > * { animation: fg-rise var(--dur-enter) var(--ease-out) both; }
+[data-enter] > * > * { animation: fg-rise var(--dur-enter) var(--ease-out) backwards; } /* not "both": a held transform traps position:fixed children */
 [data-enter] > * > *:nth-child(2) { animation-delay: 55ms; }
 [data-enter] > * > *:nth-child(3) { animation-delay: 110ms; }
 [data-enter] > * > *:nth-child(4) { animation-delay: 165ms; }

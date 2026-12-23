@@ -38,7 +38,7 @@ def _plural(n, singular, plural=None):
 
 
 def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, alerts=None,
-                    lookups=None, accounts=None, now=None):
+                    lookups=None, accounts=None, chats=None, flagged=0, now=None):
     """Pure: group, format, and sort attention items. Never raises."""
     now_utc = _dt_utc(now) or datetime.now(timezone.utc)
     now_ist = now_utc.astimezone(IST)
@@ -206,6 +206,34 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
     except Exception:
         pass
 
+    # 8. People waiting for an answer, while Instagram still allows one
+    try:
+        n, soon = int((chats or {}).get('waiting') or 0), int((chats or {}).get('closing') or 0)
+        if n > 0:
+            items.append({
+                'id': 'chats_waiting', 'kind': 'chats_waiting', 'severity': 'warn',
+                'title': f"{n} {_plural(n, 'chat')} waiting for a reply" + (f", {soon} closing within 3 h" if soon else ''),
+                'label': 'Chats waiting', 'value': str(n), 'detail': f"{soon} close within 3 h" if soon else 'inside the 24 h window',
+                'count': n,
+                'action': {'label': 'Open inbox', 'href': '/automations/?tab=inbox'},
+            })
+    except Exception:
+        pass
+
+    # 9. Comments the shield suggests hiding
+    try:
+        n = int(flagged or 0)
+        if n > 0:
+            items.append({
+                'id': 'comments_flagged', 'kind': 'comments_flagged', 'severity': 'warn',
+                'title': f"{n} {_plural(n, 'comment')} suggested to hide",
+                'label': 'Comments to check', 'value': str(n), 'detail': 'suggested to hide',
+                'count': n,
+                'action': {'label': 'Check comments', 'href': '/automations/?tab=comments'},
+            })
+    except Exception:
+        pass
+
     sev_rank = {'bad': 0, 'warn': 1}
     items.sort(key=lambda it: (sev_rank.get(it.get('severity'), 2), -(it.get('count') or 0), it.get('id') or ''))
     return {'count': sum(int(it.get('count') or 0) for it in items), 'items': items}
@@ -239,7 +267,13 @@ def get_attention():
         "select id, module, kind, subject, title, seen_at "
         "from alerts where workspace_id = ? and seen_at is null", (ws,)), [])
     lookups = _safe(lambda: {'used': influencers.used(ws), 'limit': influencers.quota()}, None)
+    chats = _safe(lambda: row(
+        "select count(*) as waiting, count(*) filter (where last_inbound_at < now() - interval '21 hours') as closing from contacts "
+        "where workspace_id = ? and done_at is null and last_from = 'them' and last_at is not null and last_inbound_at > now() - interval '24 hours'", (ws,)), None)
+    flagged = (_safe(lambda: row("select count(*) as n from comment_flags where workspace_id = ? and status = 'suggested'", (ws,)), None) or {}).get('n')
     return jsonify(build_attention(
+        chats=chats,
+        flagged=flagged,
         dm_failed_rows=dm_failed_rows,
         paused_rows=paused_rows,
         plan_items=plan_items,
@@ -313,6 +347,9 @@ def _test():
                                alerts=[{'id': 1, 'seen_at': None}], lookups='bad', accounts='bad', now=now)
     assert safe_res['count'] == 1 and safe_res['items'][0]['kind'] == 'alerts_unseen'
     assert build_attention() == {'count': 0, 'items': []}
+    w = build_attention(chats={'waiting': 3, 'closing': 1}, flagged=2)
+    assert w['count'] == 5 and [i['kind'] for i in w['items']] == ['chats_waiting', 'comments_flagged'] and '1 close' in w['items'][0]['detail']
+    assert build_attention(chats={'waiting': 0}, flagged=None)['count'] == 0
     print('attention self-check OK')
 
 

@@ -1,9 +1,11 @@
 "use client";
-/* Messages, layout A "List and detail" (docs/dashboard-redesign.html §6).
+/* Messages: Rules | Inbox | Comments | Setup (?tab=). This file holds the shell and the Rules tab; the others live in components/app.
+   Rules, layout A "List and detail" (docs/dashboard-redesign.html §6).
    Question: are my DM rules working, and is anything blocked?
    Status line → KPIs → rules list (left) + the selected rule drawn as the DM thread a person gets (right, the screen's moment)
    → delivery problems (only when there are any) → activity. Templates live in the New rule dialog, testers in "Try the filters". */
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, Briefcase, CheckCircle2, ChevronDown, Download, History, MessageCircle, Pencil, Plus, ShieldAlert, Trash2, X } from "lucide-react";
 import {
@@ -33,6 +35,11 @@ import { toast } from "@/components/ui/toast";
 import { confirmAsk } from "@/components/app/ask";
 import { RuleFunnelStrip } from "@/components/app/rule-funnel";
 import { RuleEditor } from "@/components/app/rule-editor";
+import { InboxTab } from "@/components/app/inbox";
+import { CommentShield } from "@/components/app/comment-shield";
+import { DmMenu } from "@/components/app/dm-menu";
+import { sampleChats, sampleFlags, useChats, useFlags } from "@/lib/inbox";
+import { Tabs } from "@/components/ui/tabs";
 import { btn, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
@@ -42,7 +49,7 @@ import { Tip } from "@/components/ui/tooltip";
 const TRIGGER: Record<string, string> = { comment: "Comment", dm: "DM", story_reply: "Story reply", story_mention: "Story mention" };
 const FACTOR: Record<string, [string, number]> = { dm_success: ["Messages delivered", 15], automation_health: ["Inbox permissions", 15], velocity: ["Sending pace", 15], meta_api: ["Meta limits", 15], queue_backlog: ["Queue", 15], message_quality: ["Reply variety", 15], token_health: ["Connection", 10] };
 const BUCKET: Record<string, string> = { most_relevant: "Worth replying first", less_relevant: "Lower priority", waiting: "Needs more details" };
-const KIND: Record<string, string> = { public_reply: "Public reply", private_reply: "Reply to comment", dm: "DM" };
+const KIND: Record<string, string> = { public_reply: "Public reply", private_reply: "Reply to comment", dm: "DM", manual: "Typed reply" };
 const NEED: Record<string, string> = { link: "Link to send", price_link: "Price list link", file_link: "File or freebie link", code: "Discount code", shop_link: "Shop link", form_link: "Form link", rules_link: "Giveaway rules link", email: "Email for collabs", freebie: "Freebie name", brand: "Brand name" };
 // Server defaults (modules/automation.py) so the thread shows what really goes out when a text is left empty.
 const OPENER = "Hey {username}! Tap the button below and I will send it right away.";
@@ -131,7 +138,7 @@ function sendBars(logRows: LogRow[], now: number) {
   const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
   let max = 1;
   for (const r of logRows) {
-    if (r.kind === "public_reply" || r.status !== "sent" || !r.automation_id) continue;
+    if (r.kind === "public_reply" || r.kind === "manual" || r.status !== "sent" || !r.automation_id) continue;
     const d = Math.floor((day0.getTime() - new Date(r.at).setHours(0, 0, 0, 0)) / 864e5);
     if (d < 0 || d > 13) continue;
     const arr = out.get(r.automation_id) || Array(14).fill(0);
@@ -143,7 +150,44 @@ function sendBars(logRows: LogRow[], now: number) {
 
 /* ---------- Page ---------- */
 
-export default function Automations() {
+type Tab = "rules" | "inbox" | "comments" | "setup";
+export default function Messages() {
+  return <Suspense fallback={null}><Shell /></Suspense>;
+}
+
+function Shell() {
+  const demo = useDemo();
+  const { account } = useAccount();
+  const router = useRouter();
+  const want = useSearchParams().get("tab") as Tab | null;
+  const tab: Tab = want && ["inbox", "comments", "setup"].includes(want) ? want : "rules";
+  const go = (t: Tab) => router.replace(t === "rules" ? "/automations/" : `/automations/?tab=${t}`, { scroll: false });
+  const chats = useChats(account?.ig_user_id, "all", "", 50, !demo);
+  const flags = useFlags(account?.ig_user_id, "suggested", !demo);
+  const waiting = demo ? sampleChats("all", "").counts.unanswered : chats.data?.counts.unanswered;
+  const toCheck = demo ? sampleFlags().length : flags.data?.counts.suggested;
+  // "New rule" from the command palette works from any tab.
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (tab === "rules") return;
+    const onNew = () => { setPending(true); router.replace("/automations/", { scroll: false }); };
+    window.addEventListener("fg:new", onNew);
+    return () => window.removeEventListener("fg:new", onNew);
+  }, [tab, router]);
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Messages">
+        {tab === "rules" && <button type="button" className={btn.primary} disabled={demo} onClick={() => window.dispatchEvent(new Event("fg:new"))}><Plus className="size-4" />New rule</button>}
+      </PageHeader>
+      <Tabs<Tab> value={tab} onChange={go} className="max-sm:justify-between max-sm:gap-2" items={[
+        { value: "rules", label: "Rules" }, { value: "inbox", label: "Inbox", count: waiting || undefined }, { value: "comments", label: "Comments", count: toCheck || undefined }, { value: "setup", label: "Setup" },
+      ]} />
+      {tab === "inbox" ? <InboxTab key={account?.ig_user_id} /> : tab === "comments" ? <CommentShield /> : tab === "setup" ? <div className="space-y-5"><DmMenu /><Labs /></div> : <RulesTab startNew={pending} />}
+    </div>
+  );
+}
+
+function RulesTab({ startNew }: { startNew: boolean }) {
   const demo = useDemo();
   const { account } = useAccount();
   const ig = demo ? undefined : account?.ig_user_id;
@@ -155,7 +199,7 @@ export default function Automations() {
   const leads = useLeads();
   const m = useRuleMutations();
   const [sel, setSel] = useState<number | null>(null);
-  const [newOpen, setNewOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(startNew);
   const [pick, setPick] = useState<Template | null>(null);
   const [rewind, setRewind] = useState<RewindPreview | null>(null);
   const [edit, setEdit] = useState<Rule | null>(null);
@@ -199,12 +243,8 @@ export default function Automations() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Messages">
-        <button type="button" className={btn.primary} disabled={demo} onClick={() => setNewOpen(true)}><Plus className="size-4" />New rule</button>
-      </PageHeader>
-
       <Tip content="Comments and DMs arrive from Meta in real time; missed comments are swept every 5 minutes.">
-        <div tabIndex={0} className={cn("-mt-2 flex w-full min-w-0 items-center gap-2 text-ui outline-none sm:w-fit sm:max-w-full", status.s === "fail" ? "text-warn" : "text-muted-foreground")}>
+        <div tabIndex={0} className={cn("flex w-full min-w-0 items-center gap-2 text-ui outline-none sm:w-fit sm:max-w-full", status.s === "fail" ? "text-warn" : "text-muted-foreground")}>
           <Shape s={status.s} />
           <span className={cn("shrink-0 font-medium", status.s === "fail" ? "text-warn" : "text-ink")}>{status.text}</span>
           <span className="min-w-0 truncate">· {status.sub}</span>
@@ -408,7 +448,7 @@ export default function Automations() {
                   <tr key={r.id} className="transition-colors hover:bg-soft/50" title={r.status === "failed" ? r.reason || undefined : r.text || undefined}>
                     <td className="whitespace-nowrap px-5 py-2.5 text-muted-foreground tnum">{when(r.at)}</td>
                     <td className="max-w-[160px] truncate px-3 py-2.5 text-ink">{r.recipient_username ? `@${r.recipient_username}` : "Someone"}</td>
-                    <td className="hidden max-w-[200px] truncate px-3 py-2.5 text-ink-2 md:table-cell">{myRules.find((x) => x.id === r.automation_id)?.name || "Deleted rule"}</td>
+                    <td className="hidden max-w-[200px] truncate px-3 py-2.5 text-ink-2 md:table-cell">{myRules.find((x) => x.id === r.automation_id)?.name || (r.kind === "manual" ? "–" : "Deleted rule")}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-ink-2">{KIND[r.kind] || "DM"}</td>
                     <td className="whitespace-nowrap px-5 py-2.5 text-right">
                       <span className={cn("inline-flex items-center gap-1.5", r.status === "failed" ? "font-medium text-bad" : r.status === "sent" ? "text-ink-2" : "text-warn")}>
@@ -423,8 +463,6 @@ export default function Automations() {
           </div>
         ) : <p className="px-5 pb-6 pt-1 text-ui text-muted-foreground">Messages Flowingo sends show up here</p>}
       </section>
-
-      <Labs />
 
       <AnimatePresence>{newOpen && <NewRuleDialog onClose={() => setNewOpen(false)} onPick={(t) => { setNewOpen(false); setPick(t); }} />}</AnimatePresence>
       <AnimatePresence>{edit && <RuleEditor key={edit.id} rule={edit} onClose={() => setEdit(null)} />}</AnimatePresence>

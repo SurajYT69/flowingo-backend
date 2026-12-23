@@ -12,6 +12,7 @@ Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for
         competitors.refresh hourly: tracked handles older than 12 h (max 15 per tick) + spike/collab alerts
         influencers.campaigns every 6 h: find creators' campaign posts + refresh their numbers (max 20 creators)
         influencers.retention daily: drop lookups unused 90 days, delete creator data nothing keeps
+        inbox.retention   daily: delete stored chats and flagged comments older than 90 days, raw events older than 30
         planner.match     hourly: planned items -> live posts saved by metrics.posts (marks them posted)
 Run locally: python -m modules.jobs run [task]
 """
@@ -87,6 +88,11 @@ def t_inf_retention():
     return influencers.retention()
 
 
+def t_inbox_retention():
+    from . import inbox
+    return inbox.retention()
+
+
 def t_plan_match():
     from . import planner
     return [f'{u}:{n}' for u, n in planner.match_all()]
@@ -108,6 +114,7 @@ TASKS = {
     'competitors.refresh': (t_competitors, 1, None),
     'influencers.campaigns': (t_inf_campaigns, 6, None),
     'influencers.retention': (t_inf_retention, 24, after_2am),
+    'inbox.retention': (t_inbox_retention, 24, after_2am),
     'planner.match': (t_plan_match, 1, None),           # after metrics.posts in the same tick
 }
 

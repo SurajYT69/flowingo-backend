@@ -6,7 +6,7 @@ from flask import Blueprint, request
 from .common import env, row
 
 bp = Blueprint('legal', __name__)
-UPDATED = '20 December 2026'
+UPDATED = '25 December 2026'
 
 CSS = """body{margin:0;background:#FAFAFA;color:#14121F;font:15px/1.65 ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif}
 main{max-width:720px;margin:0 auto;padding:56px 24px 80px}h1{font-size:28px;letter-spacing:-.02em;margin:0 0 4px}
@@ -60,12 +60,15 @@ def privacy():
 <li><b>Instagram accounts you connect:</b> profile details, posts, comments, messages and insights (reach, views, followers, audience age, gender and city) for the professional accounts you choose to connect through Meta's official login.</li>
 <li><b>Public business data:</b> public profile and post numbers of Instagram Business and Creator accounts that you look up, read through Meta's official Business Discovery API.</li>
 <li><b>Automation data:</b> comments and messages that trigger your automations, the replies sent, and any contact details people choose to share with you in those conversations (leads).</li>
-<li><b>Link clicks:</b> when someone opens a link sent by an automation, we record that the link sent to that person was opened, and when. We do not store their IP address or device. Replying "delete" to the account removes this record.</li>
+<li><b>Direct messages:</b> when a workspace connects an account, we store the text of conversations people have with that account from then on, so the business can read and answer them in one place, with the person's Instagram name, handle, photo and follower count, and any tags or notes the business adds. We store that a photo, video or voice note was sent, not the file itself. Older chats are not imported. A message the person unsends is deleted from our copy.</li>
+<li><b>Comments:</b> new comments are checked against a word list for abuse and spam. We keep only the ones it stops at, so the business can decide to hide them.</li>
+<li><b>Link clicks:</b> when someone opens a link sent by an automation, we record that the link sent to that person was opened, and when. We do not store their IP address or device. Replying "delete" to the account removes this record, the stored conversation and any contact details shared in it.</li>
 </ul>
 <h2>How we use it</h2>
 <ul>
 <li>To show your analytics, reports, competitor benchmarks and creator search inside your workspace.</li>
 <li>To run the comment and message automations you set up, and only those.</li>
+<li>To show your inbox and send the replies your team writes, through Instagram's official messaging API. Messages are not used to train AI and are not sent to Google Gemini.</li>
 <li>To keep the service secure and working.</li>
 </ul>
 <h2>Meta Platform Data</h2>
@@ -73,7 +76,7 @@ def privacy():
 <h2>Who we share with</h2>
 <p>Only service providers that run Flowingo for us: Supabase (database and login, Mumbai region), Vercel (hosting) and Google (Gemini, for tagging niches and drafting captions; we do not send your leads' contact details to it). We share data with authorities only when the law requires it.</p>
 <h2>How long we keep it</h2>
-<p>We keep your data while your workspace is active. Disconnecting an Instagram account deletes its stored access. Cached public data is refreshed or removed on a schedule. When you delete your workspace or ask us to, we delete your data within 30 days, except what the law requires us to keep.</p>
+<p>We keep your data while your workspace is active. Stored conversations and flagged comments are deleted after 90 days, and the raw event records Instagram sends us after 30 days. Disconnecting an Instagram account deletes its stored access. Cached public data is refreshed or removed on a schedule. When you delete your workspace or ask us to, we delete your data within 30 days, except what the law requires us to keep.</p>
 <h2>Your rights</h2>
 <p>You can ask to see, correct, export or delete your data, and withdraw consent at any time, in line with India's Digital Personal Data Protection Act, 2023. People whose details were captured as leads can ask the workspace owner, or us, to delete them. See <a href="/data-deletion">Data deletion</a>.</p>
 <h2>Security</h2>

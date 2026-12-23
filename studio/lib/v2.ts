@@ -71,7 +71,7 @@ export interface LogRow { id: number; kind: string; target: string; recipient_us
 /** Private replies and DMs that went out in the last `days` days (public comment replies not counted). */
 export const dmsSent = (rows: LogRow[], days = 30) => {
   const since = Date.now() - days * 864e5;
-  return rows.filter((r) => r.kind !== "public_reply" && r.status === "sent" && new Date(r.at).getTime() > since).length;
+  return rows.filter((r) => r.kind !== "public_reply" && r.kind !== "manual" && r.status === "sent" && new Date(r.at).getTime() > since).length;
 };
 export interface Lead { id: number; username: string; email: string | null; phone: string | null; captured_at: string }
 export interface Member { user_id: string; email: string; role: string; name: string; avatar: string; joined_at: string }
