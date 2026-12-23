@@ -1,7 +1,7 @@
 // Fixed deterministic sample dataset (section 12 of docs/dashboard-redesign.html).
 // Used when Sample data mode is active so numbers agree across every screen and trigger every problem rule.
 import type { AttentionResponse } from "./types";
-import type { Alert, Benchmark, Competitor, Health, LogRow, Overview, PlanItem, Posts, Rule, RuleStats, RulesStatsSummary } from "./v2";
+import type { Alert, Benchmark, Competitor, CurveMetric, Health, LogRow, Overview, PlanItem, Post, PostCurve, Posts, Rule, RuleFunnel, RuleStats, RulesStatsSummary } from "./v2";
 
 const DAY_MS = 864e5;
 const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -159,6 +159,10 @@ export function fixturePosts(days?: number | null): Posts {
     saves: p.saves,
     interactions: p.likes + p.comments + p.shares + p.saves,
     engagement_on_reach: p.er,
+    watch_s: p.kind === "reel" ? 6.4 : null,
+    // One crossposted reel, so the split can be seen; the rest have no Facebook numbers, like most real reels.
+    facebook_views: p.caption === "Masala chai, the right way" ? 9_900 : null,
+    instagram_views: p.caption === "Masala chai, the right way" ? 6_500 : null,
   }));
   const count = posts.length;
   return {
@@ -411,3 +415,29 @@ export const FIXTURE_USAGE = {
   creators: 187,
   month: "2026-12",
 };
+
+/** Sample growth curve: fast first days, then flat, ending on the post's own number. Carousels and photos show the "not enough yet" state. */
+export function fixtureCurve(post: Post, metric: CurveMetric): PostCurve {
+  const end = (metric === "views" ? post.views ?? post.reach : metric === "reach" ? post.reach : post.interactions) ?? 0;
+  const age = Math.max(0, Math.floor((Date.now() - new Date(post.date + "T00:00:00").getTime()) / 864e5));
+  const usualEnd = { views: 12_100, reach: 5_800, interactions: 354 }[metric];
+  const at = (total: number, d: number, last: number) => Math.round((total * (1 - Math.exp(-(d + 1) / 2.6))) / (1 - Math.exp(-(last + 1) / 2.6)));
+  const enough = post.kind === "reel";
+  const last = Math.min(age, 30);
+  const days = Array.from({ length: last + 1 }, (_, d) => ({ day: d, value: at(end, d, last), usual: enough ? at(usualEnd, d, 30) : null }));
+  const l = days[last];
+  return {
+    days, compared_posts: enough ? 8 : 2, needs: 8, enough,
+    latest: enough && l.usual ? { day: last, value: l.value, usual: l.usual, times: Math.round((l.value / l.usual) * 10) / 10 } : null,
+  };
+}
+
+export function fixtureFunnel(id: number): RuleFunnel {
+  const steps: [string, string, number][] = id === 101
+    ? [["sent", "Sent", 180], ["tapped", "Tapped", 131], ["following", "Following", 104], ["lead", "Shared contact", 64], ["clicked", "Opened link", 49]]
+    : [["sent", "Sent", 3], ["clicked", "Opened link", 2]];
+  return {
+    rule_id: id, since: shift(new Date(), -30).toISOString(),
+    steps: steps.map(([key, label, count], i) => ({ key, label, count, pct_of_first: Math.round((count / steps[0][2]) * 100), drop_pct: i ? Math.round(((count - steps[i - 1][2]) / steps[i - 1][2]) * 100) : null })),
+  };
+}

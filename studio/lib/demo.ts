@@ -13,11 +13,15 @@ import {
   fixtureLog,
   fixtureOverview,
   fixturePlan,
+  fixtureCurve,
+  fixtureFunnel,
   fixturePosts,
 } from "./fixture";
 
 export const demoOverview = fixtureOverview;
 export const demoPosts = fixturePosts;
+export const demoCurve = fixtureCurve;
+export const demoFunnel = fixtureFunnel;
 export const demoPlan = fixturePlan;
 export const demoCompetitors = FIXTURE_COMPETITORS;
 export const demoAlerts = FIXTURE_ALERTS;

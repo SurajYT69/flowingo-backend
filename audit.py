@@ -421,7 +421,40 @@ REPORT_OUTLINE = ['Summary: overall score, 3 biggest wins, 3 biggest fixes', 'Sc
                   'Profile setup checklist']
 
 
-def audit(handle, competitors='', save=True):
+# Meta's public view count adds Facebook views on crossposted reels; public likes and comments don't. So a crossposted reel shows
+# far more views per like than the account's others. Limits set 2026-12-23 on 4 reels confirmed by the client's own Insights.
+CROSS_MIN, CROSS_X, CROSS_SURE = 200, 3, 1000
+
+
+def crossposts(posts, splits=()):
+    """Pure: reels that look crossposted (or advertised: the public data can't tell them apart) + the client's own numbers."""
+    given = {s['shortcode']: s for s in splits or ()}
+    ratio = {p['id']: p['views'] / p['likes'] for p in posts if p['kind'] == 'reel' and p.get('views') and p.get('likes')}
+    med = st.median(ratio.values()) if ratio else None
+    out = []
+    for p in posts:
+        r, s = ratio.get(p['id']), given.get(p.get('shortcode'))
+        odd = r is not None and r >= CROSS_MIN and (r >= CROSS_X * med or r >= CROSS_SURE)
+        if s or odd:
+            out.append({'shortcode': p.get('shortcode'), 'url': p.get('url'), 'date': p['date'], 'kind': p['kind'], 'public_views': p.get('views'),
+                        'views_per_like': round(r) if r is not None else None, 'label': 'Client-supplied split' if s else 'Possible crosspost',
+                        'split': {k: s.get(k) for k in ('ig_views', 'fb_views', 'ig_likes', 'fb_likes', 'ig_comments', 'fb_comments')} if s else None})
+    return {'posts': out, 'possible': sum(not x['split'] for x in out), 'client_supplied': sum(bool(x['split']) for x in out),
+            'usual_views_per_like': round(med) if med else None,
+            'note': 'Possible crosspost = far more views per like than usual. Facebook views, ads or bought views can all cause it, so never state it as a fact. '
+                    'Ask the client for an Insights screenshot, then save it with post_split_set. Works on reels only: Meta shows no public views for photos and carousels.'}
+
+
+def with_splits(full, splits):
+    """Copy of the raw account data where the client's Instagram-only views replace the public total."""
+    ig = {s['shortcode']: s['ig_views'] for s in splits or () if s.get('ig_views') is not None}
+    if not ig:
+        return full
+    data = [{**p, 'view_count': ig[c]} if (c := engine.shortcode(p.get('permalink'))) in ig and p.get('view_count') is not None else p for p in full['media']['data']]
+    return {**full, 'media': {**full['media'], 'data': data}}
+
+
+def audit(handle, competitors='', save=True, splits=()):
     u = clean(handle)
     cl = client(u)
     comps = [c for c in (names(competitors) or (cl or {}).get('competitors') or []) if c != u][:4]
@@ -431,6 +464,8 @@ def audit(handle, competitors='', save=True):
         full = f_full.result()
     if 'error' in full:
         return {'error': f"@{u}: {full['error'].get('message')} (Business/Creator accounts only, exact handle)"}
+    cross = crossposts(engine.metrics({**full, 'media': {'data': full['media']['data'][:engine.POSTS]}})['posts'], splits)
+    full = with_splits(full, splits)
     raw = {**full, 'media': {'data': full['media']['data'][:engine.POSTS]}}  # scores use the recent 25: current form, comparable to benchmarks
     m = engine.metrics(raw)
     mf = engine.metrics(full)  # every post: lifetime history, timing, keywords
@@ -482,7 +517,7 @@ def audit(handle, competitors='', save=True):
     out = {'username': u, 'audited_at': engine.now_iso(), 'level': level, 'account_type_guess': 'brand' if brand else 'creator',
            'is_client': bool(cl), 'overall_score': overall, 'section_scores': sections,
            'profile': prof, 'profile_checks': pchecks, 'content': cont, 'content_checks': cchecks, 'engagement': eng,
-           'lifetime': life, 'best_times_ist': best_slots, 'growth': growth,
+           'crossposts': cross, 'lifetime': life, 'best_times_ist': best_slots, 'growth': growth,
            'authenticity': {'band': risk.get('band'), 'reasons': risk.get('reasons')},
            'benchmark_peers': peers(m, brand, u), 'competitors': comp_rows, 'insights': ins,
            'changes_since_last_audit': {'since': since, 'changes': diff} if since else None, 'profile_plan': plan_status(cl, raw),
@@ -547,6 +582,15 @@ def _test():
     assert ist('2026-12-08T13:00:00+0000').hour == 18
     rows, best = timing([{'er': 0.02, 'age_h': 100, 'ts': '2026-12-07T13:00:00+0000'}, {'er': 0.01, 'age_h': 100, 'ts': '2026-12-08T03:00:00+0000'}])
     assert best[0] == {'weekday': 'Mon', 'block_ist': '18-21', 'posts': 1, 'er_pct': 2.0}, best
+    rl = lambda i, v, l: {'id': str(i), 'kind': 'reel', 'views': v, 'likes': l, 'shortcode': f'code{i}', 'date': '2026-12-01', 'url': ''}
+    cp = crossposts([rl(i, 250, 5) for i in range(6)] + [rl(7, 57065, 19), rl(8, 625, 3), rl(9, None, 4), {**rl(10, None, 9), 'kind': 'photo'}],
+                    [{'shortcode': 'code7', 'ig_views': 3406, 'fb_views': 53675}, {'shortcode': 'code10', 'ig_likes': 9}])
+    assert [(x['shortcode'], x['label'][0]) for x in cp['posts']] == [('code7', 'C'), ('code8', 'P'), ('code10', 'C')], cp
+    assert cp['possible'] == 1 and cp['client_supplied'] == 2 and crossposts([])['posts'] == []
+    assert not crossposts([rl(i, 3000, 10) for i in range(5)])['posts'] and len(crossposts([rl(i, 30000, 10) for i in range(5)])['posts']) == 5
+    fr = {'media': {'data': [{'permalink': 'https://www.instagram.com/reel/code7/', 'view_count': 57065}, {'permalink': 'https://www.instagram.com/p/code10/'}]}}
+    ws_ = with_splits(fr, [{'shortcode': 'code7', 'ig_views': 3406}, {'shortcode': 'code10', 'ig_views': 5}])['media']['data']
+    assert ws_[0]['view_count'] == 3406 and 'view_count' not in ws_[1] and fr['media']['data'][0]['view_count'] == 57065
     print('audit self-check OK')
 
 

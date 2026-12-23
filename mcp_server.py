@@ -174,7 +174,11 @@ def t_clients():
 
 
 def t_audit(handle, competitors='', save=True):
-    return audit.audit(handle, competitors, bool(save))
+    try:  # Facebook/Instagram numbers this workspace saved from the client's Insights
+        splits = ws_call('GET', '/api/splits' + qs(username=str(handle).strip().lstrip('@')))
+    except Exception:
+        splits = []
+    return audit.audit(handle, competitors, bool(save), splits if isinstance(splits, list) else [])
 
 
 def t_audit_history(handle):
@@ -389,6 +393,25 @@ def t_metrics_overview(ig='', days=30):
 
 def t_metrics_posts(ig='', sort=''):
     return ws_call('GET', '/api/metrics/posts' + qs(ig=ig, sort=sort))
+
+
+def t_metrics_post_curve(media_id, metric='views', ig=''):
+    from urllib.parse import quote
+    return ws_call('GET', f"/api/metrics/posts/{quote(str(media_id), safe='')}/curve" + qs(ig=ig, metric=metric))
+
+
+def t_auto_rule_funnel(rule_id, days=30):
+    return ws_call('GET', f'/api/automation/rules/{int(rule_id)}/funnel' + qs(days=days))
+
+
+def t_split_set(post, username, **nums):
+    from modules.splits import code_of
+    code = code_of(post)
+    return ws_call('PUT', f'/api/splits/{code}', {'username': username, **nums}) if code else {'error': 'give the post link or its shortcode'}
+
+
+def t_split_list(username=''):
+    return ws_call('GET', '/api/splits' + qs(username=username))
 
 
 def t_metrics_best_times(ig=''):
@@ -749,6 +772,13 @@ TOOLS = {
                          S({'ig': STR('Connected account id or username, optional'), 'days': {'type': 'integer', 'default': 30}})),
     'metrics_posts': (t_metrics_posts, 'Recent posts of a connected account with insights (views, reach, likes, comments, shares, saves, ER on reach) and best times.',
                       S({'ig': STR('Connected account id or username, optional'), 'sort': STR('views, reach, likes, comments, shares, saves, interactions or engagement_on_reach')})),
+    'metrics_post_curve': (t_metrics_post_curve, 'One post day by day for its first 30 days vs the median post of the same format on the same day. Needs 8 other posts with saved readings; saving began 2026-12-23.',
+                           S({'media_id': STR('Post id from metrics_posts'), 'metric': STR('views, reach or interactions'), 'ig': STR('Connected account id or username, optional')}, ['media_id'])),
+    'automation_rule_funnel': (t_auto_rule_funnel, 'How far people get in one DM rule, counted in people: sent, tapped, following, shared contact, opened link. Counts only from `since`.',
+                               S({'rule_id': {'type': 'integer'}, 'days': {'type': 'integer', 'default': 30}}, ['rule_id'])),
+    'post_split_set': (t_split_set, "Save a post's Facebook and Instagram numbers from the client's own Insights screenshot. Only numbers the user gave you, never estimates. The next audit_account uses the Instagram views.",
+                       S({'post': STR('Post link or shortcode'), 'username': STR('Instagram handle'), **{k: {'type': 'integer', 'minimum': 0} for k in ('ig_views', 'fb_views', 'ig_likes', 'fb_likes', 'ig_comments', 'fb_comments')}, 'note': STR('Optional')}, ['post', 'username'])),
+    'post_split_list': (t_split_list, 'Saved Facebook/Instagram splits supplied by clients.', S({'username': STR('Instagram handle, optional')})),
     'metrics_best_times': (t_metrics_best_times, 'Best IST posting times for a connected account based on its recent posts.',
                            S({'ig': STR('Connected account id or username, optional')})),
     'metrics_audience': (t_metrics_audience, 'Audience demographics for a connected account (requires 100+ followers) and snapshot history dates.',
@@ -819,11 +849,11 @@ WRITE_TOOLS = DESTRUCTIVE_TOOLS | {
     'competitors_add', 'influencer_lookup', 'influencer_brief', 'influencer_list_add', 'influencer_pipeline',
     'influencer_campaign_create', 'influencer_deliverables_add', 'influencer_deliverable_update',
     'add_creators', 'add_client', 'plan_profile_change', 'save_content_plan', 'optin_invite_create',
-    'automation_rule_rewind', 'moderation_hide', 'moderation_unhide',
+    'automation_rule_rewind', 'moderation_hide', 'moderation_unhide', 'post_split_set',
 }
 IDEMPOTENT_WRITES = {
     'automation_rule_update', 'plan_update', 'plan_set_status', 'plan_match',
-    'influencer_deliverable_update', 'plan_profile_change', 'optin_revoke',
+    'influencer_deliverable_update', 'plan_profile_change', 'optin_revoke', 'post_split_set',
 }
 OPEN_WORLD_TOOLS = {
     'audit_account', 'compare_accounts', 'winning_formula', 'add_creators', 'competitors_add',

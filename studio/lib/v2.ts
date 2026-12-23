@@ -20,7 +20,11 @@ export interface Overview {
   previous_reach_daily?: { date: string; value: number }[];
   history?: ({ date: string; followers: number | null; follower_change: number | null } & Totals)[];
 }
-export interface Post { id: string; url: string; thumb: string | null; kind: string; date: string; caption: string; views: number | null; reach: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; interactions: number | null; engagement_on_reach: number | null }
+export interface Post { id: string; url: string; thumb: string | null; kind: string; date: string; caption: string; views: number | null; reach: number | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; interactions: number | null; engagement_on_reach: number | null; watch_s?: number | null; facebook_views?: number | null; instagram_views?: number | null }
+export type CurveMetric = "views" | "reach" | "interactions";
+/** One post day by day (day 0 = posted) next to the median post of the same format on that day. */
+export interface PostCurve { days: { day: number; value: number | null; usual: number | null }[]; compared_posts: number; needs: number; enough: boolean; latest: { day: number; value: number; usual: number; times: number | null } | null }
+export interface RuleFunnel { rule_id: number; since: string | null; steps: { key: string; label: string; count: number; pct_of_first: number; drop_pct: number | null }[] }
 export interface Slot { weekday: number; block: number; posts: number; median_engagement: number }
 export interface Posts { posts: Post[]; range_days?: number | null; total_posts_all_time?: number; summary: { posts: number; median_views: number | null; median_reach: number | null; median_engagement_on_reach: number | null }; best_times: { posts_analysed?: number; posts_used?: number; enough: boolean; slots: Slot[] } }
 export interface Audience { audience: Record<"age" | "gender" | "city" | "country", { key: string; value: number }[]>; note: string | null }
@@ -133,6 +137,10 @@ export const usePosts = (ig?: string, sort?: string, days?: number | null) =>
     retry: false,
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === ig ? prev : undefined),
   });
+export const usePostCurve = (ig: string | undefined, id: string, metric: CurveMetric) =>
+  useQuery({ queryKey: ["post-curve", ig, id, metric], queryFn: () => call<PostCurve>(`/api/metrics/posts/${encodeURIComponent(id)}/curve` + q({ ig, metric })), enabled: !!ig, staleTime: 300_000, retry: false });
+export const useRuleFunnel = (id?: number, days = 30) =>
+  useQuery({ queryKey: ["rule-funnel", id, days], queryFn: () => call<RuleFunnel>(`/api/automation/rules/${id}/funnel` + q({ days })), enabled: !!id, staleTime: 30_000, retry: false });
 export const useAttention = (enabled = true) =>
   useQuery({
     queryKey: ["attention"],

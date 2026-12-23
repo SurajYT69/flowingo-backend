@@ -60,6 +60,7 @@ def privacy():
 <li><b>Instagram accounts you connect:</b> profile details, posts, comments, messages and insights (reach, views, followers, audience age, gender and city) for the professional accounts you choose to connect through Meta's official login.</li>
 <li><b>Public business data:</b> public profile and post numbers of Instagram Business and Creator accounts that you look up, read through Meta's official Business Discovery API.</li>
 <li><b>Automation data:</b> comments and messages that trigger your automations, the replies sent, and any contact details people choose to share with you in those conversations (leads).</li>
+<li><b>Link clicks:</b> when someone opens a link sent by an automation, we record that the link sent to that person was opened, and when. We do not store their IP address or device. Replying "delete" to the account removes this record.</li>
 </ul>
 <h2>How we use it</h2>
 <ul>

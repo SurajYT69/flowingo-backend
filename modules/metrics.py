@@ -2,11 +2,12 @@
 
 Live numbers come from account.py (Meta insights, cached 15 min) using the account's own token
 (engine.graph token_env 'acct:<ws>:<ig>'). History is saved by jobs: account_daily (nightly), media_insights
-(every 6 h, posts refreshed until 7 days old), audience_snapshots (weekly).
+(every 6 h, posts refreshed until 30 days old), media_daily (one row per post per IST day for its first 30 days), audience_snapshots (weekly).
 
 GET /api/metrics/accounts                      connected accounts + latest saved day
 GET /api/metrics/overview?ig=&days=7|14|30|90  totals, change vs previous period, daily series
 GET /api/metrics/posts?ig=&sort=               posts with insights + summary + best times
+GET /api/metrics/posts/<id>/curve?metric=     one post day by day vs the usual post of the same format
 GET /api/metrics/best-times?ig=                best weekday x 3-hour block (IST)
 GET /api/metrics/audience?ig=                  age, gender, city, country + saved history dates
 GET /api/metrics/growth?ig=&days=              follower curve from saved days, best/worst days
@@ -136,6 +137,55 @@ def posts():
     all_ps = account.posts(25, a['ig_user_id'], acct(g.ws, a['ig_user_id']))
     save_posts(g.ws, a['ig_user_id'], all_ps)
     return {'account': a, **posts_payload(all_ps, days=days, sort=request.args.get('sort'))}
+
+
+CURVE_DAYS, CURVE_NEEDS = 30, 8
+CURVE_METRICS = {'views': 'views', 'reach': 'reach', 'interactions': 'total_interactions'}
+
+
+def ist_day(ts):
+    d = ts if isinstance(ts, datetime) else datetime.fromisoformat(str(ts).replace('Z', '+00:00'))
+    return d.astimezone(IST).date()
+
+
+def build_curve(media_id, readings, needs=CURVE_NEEDS):
+    """Pure. readings: [{media_id, day, value}] for posts of one format (day 0 = the day it went live).
+    'usual' = median of the other posts on that same day, only where at least `needs` of them have a reading."""
+    mine, others, ids = {}, {}, set()
+    for r in readings:
+        if r['value'] is None or not 0 <= r['day'] <= CURVE_DAYS:
+            continue
+        if r['media_id'] == media_id:
+            mine[r['day']] = r['value']
+        else:
+            others.setdefault(r['day'], []).append(r['value'])
+            ids.add(r['media_id'])
+    usual = {d: st.median(v) for d, v in others.items() if len(v) >= needs}
+    last = max([*mine, *usual], default=-1)
+    both = [d for d in mine if d in usual]
+    d = max(both, default=None)
+    return {'days': [{'day': i, 'value': mine.get(i), 'usual': usual.get(i)} for i in range(last + 1)],
+            'compared_posts': len(ids), 'needs': needs, 'enough': bool(both),
+            'latest': {'day': d, 'value': mine[d], 'usual': usual[d], 'times': round(mine[d] / usual[d], 1) if usual[d] else None} if both else None}
+
+
+@bp.get('/api/metrics/posts/<media_id>/curve')
+def post_curve(media_id):
+    a, err = pick()
+    if err:
+        return err
+    metric = request.args.get('metric') or 'views'
+    if metric not in CURVE_METRICS:
+        return jsonify(error='metric must be views, reach or interactions'), 400
+    p = row('select media_id, product_type, posted_at from media_insights where workspace_id = ? and ig_user_id = ? and media_id = ?', (g.ws, a['ig_user_id'], media_id))
+    if not p:
+        return jsonify(error='post not found'), 404
+    rs = rows(f'select d.media_id, d.date, d.{CURVE_METRICS[metric]} as value, m.posted_at from media_daily d join media_insights m '
+              'on m.workspace_id = d.workspace_id and m.ig_user_id = d.ig_user_id and m.media_id = d.media_id '
+              'where d.workspace_id = ? and d.ig_user_id = ? and m.product_type = ? and (d.media_id = ? or m.posted_at > now() - interval \'180 days\')',
+              (g.ws, a['ig_user_id'], p['product_type'], media_id))
+    out = build_curve(media_id, [{'media_id': r['media_id'], 'day': (r['date'] - ist_day(r['posted_at'])).days, 'value': r['value']} for r in rs])
+    return {'media_id': media_id, 'format': p['product_type'], 'metric': metric, **out}
 
 
 @bp.get('/api/metrics/best-times')
@@ -327,16 +377,40 @@ def save_posts(ws, ig, ps):
         run('insert into media_insights (workspace_id, ig_user_id, media_id, posted_at, media_type, product_type, caption, permalink, thumbnail, '
             'views, reach, likes, comments, shares, saved, total_interactions, avg_watch_ms, raw, updated_at) '
             'values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now()) on conflict (workspace_id, ig_user_id, media_id) do update set '
-            'views = excluded.views, reach = excluded.reach, likes = excluded.likes, comments = excluded.comments, shares = excluded.shares, '
-            'saved = excluded.saved, total_interactions = excluded.total_interactions, avg_watch_ms = excluded.avg_watch_ms, '
+            + ', '.join(f'{k} = coalesce(excluded.{k}, media_insights.{k})' for k in  # a failed insights call must not erase saved numbers
+                        ('views', 'reach', 'likes', 'comments', 'shares', 'saved', 'total_interactions', 'avg_watch_ms')) + ', '
             'thumbnail = excluded.thumbnail, caption = excluded.caption, raw = excluded.raw, updated_at = now()',
             (ws, ig, p['id'], p['timestamp'], p['kind'], p['kind'], p['caption'], p['url'], p['thumb'], p['views'], p['reach'], p['likes'],
              p['comments'], p['shares'], p['saves'], p['interactions'], int(p['watch_s'] * 1000) if p.get('watch_s') else None, json.dumps(p)))
+    save_daily(ws, ig, ps)
+
+
+def save_daily(ws, ig, ps, now=None):
+    """Today's reading for every post up to 30 days old. History is a bonus: a problem here never breaks the page or the job."""
+    today = (now or datetime.now(IST)).astimezone(IST).date()
+    vals = [(ws, ig, p['id'], today, p['views'], p['reach'], p['likes'], p['comments'], p['shares'], p['saves'], p['interactions'],
+             p.get('total_views'), p.get('facebook_views')) for p in ps
+            if 0 <= (today - ist_day(p['timestamp'])).days <= CURVE_DAYS and (p['views'] is not None or p['reach'] is not None)]
+    if not vals:
+        return 0
+    cols = ('views', 'reach', 'likes', 'comments', 'shares', 'saved', 'total_interactions', 'total_views', 'facebook_views')
+    try:
+        run('insert into media_daily (workspace_id, ig_user_id, media_id, date, ' + ', '.join(cols) + ') values '
+            + ', '.join(['(' + ', '.join('?' * 13) + ')'] * len(vals)) + ' on conflict (workspace_id, ig_user_id, media_id, date) do update set '
+            + ', '.join(f'{c} = coalesce(excluded.{c}, media_daily.{c})' for c in cols) + ', updated_at = now()', tuple(x for v in vals for x in v))
+    except Exception as e:
+        print('post history not saved:', type(e).__name__, flush=True)
+        return 0
+    return len(vals)
 
 
 def refresh_posts(ws, ig):
+    today = datetime.now(IST).date()
+    young = lambda p: (today - ist_day(p['timestamp'])).days <= CURVE_DAYS
     ps = account.posts(25, ig, acct(ws, ig))
-    fresh = [p for p in ps if datetime.strptime(p['timestamp'], '%Y-%m-%dT%H:%M:%S%z') > datetime.now(timezone.utc) - timedelta(days=7)]
+    if len(ps) == 25 and young(ps[-1]):  # posts more than 25 times a month
+        ps = account.posts(50, ig, acct(ws, ig)) or ps
+    fresh = [p for p in ps if young(p)]
     known = {r['media_id'] for r in rows('select media_id from media_insights where workspace_id = ? and ig_user_id = ?', (ws, ig))}
     save_posts(ws, ig, [p for p in ps if p in fresh or p['id'] not in known])  # older posts are frozen once saved
     return len(ps)
@@ -413,4 +487,10 @@ if __name__ == '__main__':  # self-check, no network
     p_8 = posts_payload(sample + recent, days=30, now=now)
     assert len(p_8['posts']) == 8 and p_8['total_posts_all_time'] == 10
     assert p_8['best_times']['enough'] is True and p_8['best_times']['posts_used'] == 8
+    rd = [{'media_id': f'o{i}', 'day': d, 'value': 100 * (d + 1) + i} for i in range(8) for d in (0, 1)] + [{'media_id': 'o0', 'day': 2, 'value': 900}]
+    cv = build_curve('me', rd + [{'media_id': 'me', 'day': 1, 'value': 407}, {'media_id': 'me', 'day': 2, 'value': 500}, {'media_id': 'me', 'day': 40, 'value': 9}])
+    assert cv['enough'] and cv['compared_posts'] == 8 and [x['value'] for x in cv['days']] == [None, 407, 500], cv
+    assert cv['days'][1]['usual'] == 203.5 and cv['days'][2]['usual'] is None and cv['latest'] == {'day': 1, 'value': 407, 'usual': 203.5, 'times': 2.0}, cv
+    assert not build_curve('me', rd[:14] + [{'media_id': 'me', 'day': 1, 'value': 5}])['enough'] and build_curve('x', [])['days'] == []
+    assert ist_day('2026-12-20T19:00:00+0000') == date(2026, 12, 21)
     print('metrics self-check OK' if sys.argv[1:] == ['test'] else 'usage: python -m modules.metrics test')

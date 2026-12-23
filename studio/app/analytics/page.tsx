@@ -5,18 +5,19 @@
    Deviations: Reach has a live daily series from Meta (and a live previous period). Views, interactions, profile visits
    and web taps are period totals at Meta, so their daily bars come from our nightly saves (gaps before saving began),
    and they have no previous-period line. Follows appear only at 100+ followers (Meta's rule). */
-import { Suspense, useState } from "react";
+import { Suspense, useCallback, useState } from "react";
 import { ExternalLink, ScrollText } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Heatmap } from "@/components/charts/viz";
 import { TimeChart, fillDays, isBars, pinsOf, type Day } from "@/components/charts/time-chart";
-import { useAccount, useAudience, useDemo, useOverview, usePosts, useWeeklyBrief, type Overview, type Totals } from "@/lib/v2";
+import { useAccount, useAudience, useDemo, useOverview, usePosts, useWeeklyBrief, type Overview, type Post, type Totals } from "@/lib/v2";
 import { demoOverview, demoPosts } from "@/lib/demo";
 import { compact, pct, pctChange } from "@/lib/format";
 import { call, img } from "@/lib/api";
 import { btn, Card } from "@/components/ui/kit";
 import { Roll } from "@/components/ui/roll";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { PostDrawer } from "@/components/app/post-drawer";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable } from "@/components/ui/data-table";
@@ -75,6 +76,8 @@ function AnalyticsView() {
   const [showAllPosts, setShowAllPosts] = useState(false);
   const [sel, setSel] = useState<Key>("reach");
   const [scrub, setScrub] = useState<number | null>(null);
+  const [open, setOpen] = useState<Post | null>(null);
+  const closePost = useCallback(() => setOpen(null), []);
 
   const ov = useOverview(ig, days);
   const ps = usePosts(ig, undefined, showAllPosts ? null : days);
@@ -207,6 +210,7 @@ function AnalyticsView() {
         rows={p?.posts || []}
         rowKey={(x) => x.id}
         loading={!demo && ps.isLoading}
+        onRowClick={setOpen}
         defaultSort={{ key: "date", dir: "desc" }}
         pageSize={20}
         search={(x) => `${x.caption || ""} ${x.kind}`}
@@ -223,11 +227,11 @@ function AnalyticsView() {
         }
         columns={[
           { key: "post", header: "Post", cell: (x) => (
-            <a href={x.url} target="_blank" rel="noreferrer" className="group flex items-center gap-3">
+            // The row click opens the post; this button makes the same thing reachable by keyboard.
+            <button type="button" className="flex items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <span className="relative size-10 shrink-0 overflow-hidden rounded-lg bg-soft">{x.thumb && <img src={img(x.thumb) || undefined} alt="" className="size-full object-cover" />}</span>
               <span className="min-w-0 max-w-[260px]"><span className="block truncate font-medium text-ink">{x.caption || "Untitled"}</span><span className="text-caption capitalize text-muted-foreground">{x.kind}</span></span>
-              <ExternalLink className="size-3.5 shrink-0 text-faint opacity-0 group-hover:opacity-100" />
-            </a>) },
+            </button>) },
           { key: "date", header: "Date", sort: (x) => x.date, cell: (x) => <span className="whitespace-nowrap text-muted-foreground">{new Date(x.date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>, hide: "sm" },
           { key: "reach", header: "Post reach", align: "right", sort: (x) => x.reach, cell: (x) => compact(x.reach) },
           { key: "views", header: "Views", align: "right", sort: (x) => x.views, cell: (x) => compact(x.views), hide: "md" },
@@ -236,6 +240,8 @@ function AnalyticsView() {
           { key: "saves", header: "Saves", align: "right", sort: (x) => x.saves, cell: (x) => compact(x.saves), hide: "md" },
           { key: "shares", header: "Shares", align: "right", sort: (x) => x.shares, cell: (x) => compact(x.shares), hide: "md" },
           { key: "er", header: "Engagement on reach", align: "right", sort: (x) => x.engagement_on_reach, info: "Likes, comments, saves and shares divided by post reach", cell: (x) => <span className="font-medium">{pct(x.engagement_on_reach)}</span> },
+          { key: "open", header: <span className="sr-only">Instagram</span>, align: "right", hide: "sm", cell: (x) => (
+            <a href={x.url} target="_blank" rel="noreferrer" aria-label="Open on Instagram" onClick={(e) => e.stopPropagation()} className={btn.icon}><ExternalLink /></a>) },
         ]}
       />
 
@@ -266,6 +272,7 @@ function AnalyticsView() {
           </Card>
         )}
       </div>
+      <AnimatePresence>{open && <PostDrawer key={open.id} post={open} ig={ig} demo={demo} onClose={closePost} />}</AnimatePresence>
     </div>
   );
 }

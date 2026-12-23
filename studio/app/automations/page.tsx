@@ -31,6 +31,7 @@ import { call } from "@/lib/api";
 import { compact } from "@/lib/format";
 import { toast } from "@/components/ui/toast";
 import { confirmAsk } from "@/components/app/ask";
+import { RuleFunnelStrip } from "@/components/app/rule-funnel";
 import { RuleEditor } from "@/components/app/rule-editor";
 import { btn, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
@@ -331,6 +332,7 @@ export default function Automations() {
                   </motion.div>
                 </AnimatePresence>
               </div>
+              <RuleFunnelStrip key={cur.id} id={cur.id} demo={demo} />
             </div>
           ) : (
             <div className="grid h-full min-h-[280px] place-items-center p-8 text-center">

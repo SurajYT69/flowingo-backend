@@ -3,7 +3,7 @@ each task runs when its interval has passed (job_runs keeps the last run). Work 
 under Vercel's time limit; leftovers wait for the next tick.
 
 Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for every connected account
-        metrics.posts     every 6 h: post insights (new posts until 7 days old)
+        metrics.posts     every 6 h: post insights (posts until 30 days old) + one saved reading per post per day
         metrics.stories   every 3 h: archive live Story insights before 24 h expiry
         metrics.audience  weekly: follower demographics
         connections.check daily: mark accounts whose access ended

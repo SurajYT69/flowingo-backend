@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
 from .common import env, row, rows, run
 from .connections import graph_url, token_for
+from . import tracking
 
 bp = Blueprint('automation', __name__)
 TRIGGERS = ('comment', 'dm', 'story_reply', 'story_mention')
@@ -399,10 +400,13 @@ def deliver(ws, ig, log_id, kind, target, recipient, body, rule_id=None):
 
 
 def send(ws, ig, rule, kind, target, recipient, uname, text, buttons=None):
+    tracking.mark_start()
     body = {'text': text[:1000]} if kind == 'public_reply' else message_body(text, buttons)
     log_id = claim(ws, ig, rule and rule['id'], kind, target, recipient, uname, text, body)
     if not log_id:
         return 'duplicate'
+    if kind != 'public_reply' and not dry():
+        body = tracking.wrap(ws, ig, rule and rule['id'], log_id, recipient, body)
     st = deliver(ws, ig, log_id, kind, target, recipient, body, rule and rule['id'])
     if st == 'queued':
         run("insert into jobs (workspace_id, kind, payload, run_at) values (?, 'dm_send', ?, now() + interval '5 minutes')",
@@ -465,8 +469,10 @@ def reward(rule, uname):
 
 def first_message(ws, ig, rule, user_id, uname):
     """What the rule sends first. -> (text, buttons, conversation step to remember or None)"""
-    if rule.get('follow_gate') and follows(ws, ig, user_id) is not True:
-        return fill(rule.get('follow_gate_text') or GATE_TEXT, uname), gate_button(rule, ws, ig), 'follow'
+    if rule.get('follow_gate'):
+        if follows(ws, ig, user_id) is not True:
+            return fill(rule.get('follow_gate_text') or GATE_TEXT, uname), gate_button(rule, ws, ig), 'follow'
+        tracking.step(ws, ig, rule['id'], user_id, 'following')
     return reward(rule, uname)
 
 
@@ -523,6 +529,7 @@ def handle_message(ws, ig, m):
         r = row('select * from automations where id = ? and workspace_id = ? and ig_user_id = ?', (int(pb['payload'][7:]), ws, ig))
         return [follow_check(ws, ig, uid, mid, r) if r else 'follow button: rule gone']
     if text.strip().lower() in ('delete', 'stop'):  # the consent line promises this at any time, also after the lead was saved
+        tracking.forget(ws, ig, uid)
         ld = row('select automation_id from leads where workspace_id = ? and ig_user_id = ? and user_id = ? order by id desc limit 1', (ws, ig, uid))
         if ld:
             run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
@@ -556,6 +563,7 @@ def handle_message(ws, ig, m):
 def continue_rule(ws, ig, uid, mid, r):
     """After the opener tap: follow gate (checked with the messaging id, which Meta answers reliably) or the reward."""
     un = uname_of(ws, ig, uid)
+    tracking.step(ws, ig, r['id'], uid, 'tapped')
     text, buttons, step = first_message(ws, ig, r, uid, un)
     s = send(ws, ig, r, 'dm', mid, uid, un, text, buttons)
     if step:
@@ -569,6 +577,7 @@ def follow_check(ws, ig, uid, mid, r):
     """Person says they followed (button or text). Verified -> reward; otherwise remind with the same button."""
     un = uname_of(ws, ig, uid)
     if follows(ws, ig, uid) is True:
+        tracking.step(ws, ig, r['id'], uid, 'following')
         text, buttons, step = reward(r, un)
         s = send(ws, ig, r, 'dm', mid, uid, un, text, buttons)
         if step:

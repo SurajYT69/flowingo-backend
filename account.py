@@ -13,7 +13,10 @@ import engine
 
 IST = timezone(timedelta(hours=5, minutes=30))
 POST_METRICS = ['views', 'reach', 'likes', 'comments', 'shares', 'saved', 'total_interactions']
-REEL_METRICS = ['ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'ig_reels_skip_rate', 'crossposted_views', 'facebook_views', 'total_views', 'total_likes', 'total_comments']
+# Checked live 2026-12-23: one name Meta rejects fails the whole request ('ig_reels_skip_rate' is now 'reels_skip_rate').
+REEL_METRICS = ['ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'reels_skip_rate', 'total_views', 'total_likes', 'total_comments']
+# Meta answers these with an error on reels that were not shared to Facebook, so they are asked for on their own.
+FACEBOOK_METRICS = ['facebook_views', 'crossposted_views']
 TOTALS = ['views', 'reach', 'accounts_engaged', 'total_interactions', 'likes', 'comments', 'shares', 'saves', 'replies', 'profile_views', 'website_clicks']
 _cache = {}
 
@@ -99,8 +102,20 @@ def _post_insights(m, token_env=None):
     for metrics in ([*POST_METRICS, *REEL_METRICS] if reel else POST_METRICS, POST_METRICS, ['reach', 'likes', 'comments', 'saved']):
         r = engine.graph(f"{m['id']}/insights", token_env, metric=','.join(metrics))
         if 'error' not in r:
-            return {d['name']: (d.get('values') or [{}])[0].get('value') for d in r.get('data', [])}
+            out = _values(r)
+            if reel:
+                out.update(_values(engine.graph(f"{m['id']}/insights", token_env, metric=','.join(FACEBOOK_METRICS))))
+            return out
     return {}
+
+
+def _values(r):
+    return {d['name']: (d.get('values') or [{}])[0].get('value') for d in r.get('data') or []}
+
+
+def split_views(total, facebook):
+    """(instagram, facebook) views, or (None, None) when Meta gave no usable pair. Never guessed."""
+    return (total - facebook, facebook) if total is not None and facebook is not None and 0 <= facebook <= total else (None, None)
 
 
 @cached()
@@ -113,6 +128,7 @@ def posts(limit=25, ig_id=None, token_env=None):
     out = []
     for m, i in zip(media, ins):
         reach, inter = i.get('reach') or 0, i.get('total_interactions')
+        ig_views, fb_views = split_views(i.get('total_views'), i.get('facebook_views'))
         out.append({
             'id': m['id'], 'url': m.get('permalink'), 'thumb': m.get('thumbnail_url') or m.get('media_url'),
             'kind': 'reel' if m.get('media_product_type') == 'REELS' else {'CAROUSEL_ALBUM': 'carousel', 'IMAGE': 'photo'}.get(m.get('media_type'), 'post'),
@@ -121,9 +137,9 @@ def posts(limit=25, ig_id=None, token_env=None):
             'comments': i.get('comments', m.get('comments_count')), 'shares': i.get('shares'), 'saves': i.get('saved'),
             'interactions': inter, 'watch_s': round(i['ig_reels_avg_watch_time'] / 1000, 1) if i.get('ig_reels_avg_watch_time') else None,
             'watch_total_s': round(i['ig_reels_video_view_total_time'] / 1000, 1) if i.get('ig_reels_video_view_total_time') else None,
-            'skip_rate': i.get('ig_reels_skip_rate'),
+            'skip_rate': i.get('reels_skip_rate'),
             'crossposted_views': i.get('crossposted_views'),
-            'facebook_views': i.get('facebook_views'),
+            'facebook_views': fb_views, 'instagram_views': ig_views,
             'total_views': i.get('total_views'),
             'total_likes': i.get('total_likes'),
             'total_comments': i.get('total_comments'),
@@ -155,6 +171,7 @@ def best_times(ps=None):
 
 
 if __name__ == '__main__':
+    assert split_views(57081, 53675) == (3406, 53675) and split_views(417, None) == (None, None) == split_views(10, 20) and split_views(5, 0) == (5, 0)
     mk = lambda ts, n: {'timestamp': ts, 'interactions': n}
     bt = best_times([mk('2026-11-02T13:00:00+0000', 100), mk('2026-11-09T13:30:00+0000', 120), mk('2026-11-03T04:00:00+0000', 10)])
     assert bt['slots'][0]['weekday'] == 0 and bt['slots'][0]['block'] == 6 and not bt['enough'] and bt['posts_used'] == 3, bt  # Mon 18:30-19:00 IST

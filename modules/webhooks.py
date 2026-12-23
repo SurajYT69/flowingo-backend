@@ -98,6 +98,8 @@ def data_deletion():
     uid, code = str(p.get('user_id') or ''), secrets.token_hex(8)
     run('delete from ig_accounts where ig_user_id = ?', (uid,))
     run('delete from webhook_events where ig_user_id = ?', (uid,))
+    for t in ('links', 'rule_steps', 'media_daily'):  # link_clicks go with links
+        run(f'delete from {t} where ig_user_id = ?', (uid,))
     run('insert into deletion_requests (code, ig_user_id, source, done_at) values (?, ?, ?, now())', (code, uid, 'meta'))
     return {'url': base_url() + '/data-deletion/?code=' + code, 'confirmation_code': code}
 

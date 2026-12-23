@@ -50,13 +50,16 @@ def _fetch_media_kit(ig_id, token):
     posts = []
     for m in media:
         is_reel = m.get('media_product_type') == 'REELS'
-        m_list = 'views,reach,likes,comments,shares,saved,total_interactions,ig_reels_avg_watch_time,crossposted_views,facebook_views,total_views,total_likes,total_comments' if is_reel else 'views,reach,likes,comments,shares,saved,total_interactions'
+        m_list = 'views,reach,likes,comments,shares,saved,total_interactions,ig_reels_avg_watch_time,total_views,total_likes,total_comments' if is_reel else 'views,reach,likes,comments,shares,saved,total_interactions'
         ins_res = get(f"{m['id']}/insights", metric=m_list)
         if 'error' in (ins_res or {}):
             ins_res = get(f"{m['id']}/insights", metric='views,reach,likes,comments,shares,saved,total_interactions')
         if 'error' in (ins_res or {}):
             ins_res = get(f"{m['id']}/insights", metric='reach,likes,comments,saved')
         ins = {x['name']: (x.get('values') or [{}])[0].get('value') for x in ((ins_res or {}).get('data') or [])}
+        if is_reel:  # an error when the reel was not shared to Facebook, so it can't share a request with the metrics above
+            fb = get(f"{m['id']}/insights", metric='facebook_views,crossposted_views') or {}
+            ins.update({x['name']: (x.get('values') or [{}])[0].get('value') for x in (fb.get('data') or [])})
         reach, inter = ins.get('reach'), ins.get('total_interactions')
         posts.append({
             'id': m['id'], 'kind': 'reel' if is_reel else ('carousel' if m.get('media_type') == 'CAROUSEL_ALBUM' else 'photo'),

@@ -52,6 +52,8 @@ export function TimeChart({
   onScrub,
   pins,
   tone = "default",
+  previousLabel = "Previous",
+  tick,
 }: {
   data: Day[];
   previous?: (number | null)[];
@@ -61,7 +63,11 @@ export function TimeChart({
   onScrub?: (i: number | null) => void;
   pins?: Pin[];
   tone?: "default" | "hero";
+  previousLabel?: string;
+  /** Axis and hover label for day i (default: its date). */
+  tick?: (i: number) => string;
 }) {
+  const name = (i: number) => (tick ? tick(i) : day(data[i].date));
   const gid = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const [pinHover, setPinHover] = useState<string | null>(null);
@@ -179,9 +185,9 @@ export function TimeChart({
         {h != null && (
           <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.14 }} className="pointer-events-none absolute z-10 -translate-x-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-micro leading-4 text-white shadow-lg"
             style={{ left: `clamp(80px, ${left(h)}, calc(100% - 60px))`, top: -8 }}>
-            <div className="text-white/60">{day(data[h].date)}</div>
+            <div className="text-white/60">{name(h)}</div>
             <div className="text-ui font-medium tnum">{hv == null ? "No data" : format(hv)}</div>
-            {previous?.length ? <div className="text-white/60 tnum">Previous {pv == null ? "–" : format(pv)}</div> : null}
+            {previous?.length ? <div className="text-white/60 tnum">{previousLabel} {pv == null ? "–" : format(pv)}</div> : null}
           </motion.div>
         )}
       </div>
@@ -213,7 +219,7 @@ export function TimeChart({
       )}
 
       <div className={cn("mt-2 flex justify-between font-mono text-micro", hero ? "text-white/55" : "text-faint")} style={{ paddingLeft: AXIS }}>
-        {[0, 0.5, 1].map((f) => <span key={f}>{day(data[Math.round(f * (n - 1))].date)}</span>)}
+        {[0, 0.5, 1].map((f) => <span key={f}>{name(Math.round(f * (n - 1)))}</span>)}
       </div>
     </div>
   );
