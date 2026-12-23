@@ -4,29 +4,11 @@ import json, os, sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-URL = sys.argv[1] if len(sys.argv) > 1 else ''
-if '@127.0.0.1:' not in URL and '@localhost:' not in URL:
-    sys.exit('Give a local throwaway Postgres URL. This test creates and changes tables.')
-os.environ.update(DATABASE_URL=URL, PUBLIC_URL='https://flow.test', AUTOMATION_DRY_RUN='0', IG_APP_SECRET='x')
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-import psycopg
-with psycopg.connect(URL, autocommit=True, prepare_threshold=None) as c:
-    files = sorted((ROOT / 'migrations').glob('*.sql'), key=lambda f: (f.name[:10], 'foundation' not in f.name, 'follow_gate' in f.name, 'removal' in f.name, f.name))
-    for f in files:
-        try:
-            c.execute(f.read_text(encoding='utf-8'))
-        except psycopg.Error as e:
-            if 'phase' in f.name or 'post_history' in f.name:
-                raise
-            print('note:', f.name, str(e).splitlines()[0])
-    new = next(f for f in files if 'post_history' in f.name).read_text(encoding='utf-8')
-    c.execute(new)  # safe to run twice
-    for ws in (1, 2):
-        c.execute("insert into workspaces (id, name) values (%s, %s) on conflict do nothing", (ws, f'w{ws}'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_db
+local_db.ready(sys.argv[1] if len(sys.argv) > 1 else '')
 
 import server
-from flask import g
 from modules import automation as A, metrics as M, tracking as T
 from modules.common import row, rows, run
 
@@ -42,12 +24,8 @@ A.uname_of = lambda ws, ig, uid: 'ana'
 A.own_username = lambda ws, ig: 'shop'
 
 
-def api(method, path, ws=1, role='owner', body=None):
-    from flask import request
-    with server.app.test_request_context(path, method=method, json=body):
-        g.ws, g.role, g.user = ws, role, {'id': 't'}
-        r = server.app.make_response(server.app.view_functions[request.url_rule.endpoint](**request.view_args))
-        return r.status_code, r.get_json(silent=True)
+def api(*a, **k):
+    return local_db.api(server, *a, **k)
 
 
 for ws, ig in ((1, 'ig1'), (2, 'ig2')):

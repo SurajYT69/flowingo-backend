@@ -8,6 +8,9 @@ export const lakh = (n: number) =>
 
 export const inr = (n: number | null | undefined) => (n == null ? "–" : "₹" + lakh(n));
 
+/** A price per something: paise matter when it is small, not when it is large. */
+export const rate = (n: number) => (n >= 100 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹" + n);
+
 export const pct = (x: number | null | undefined, digits?: number) =>
   x == null ? "–" : (x * 100).toFixed(digits ?? (Math.abs(x) >= 0.1 ? 1 : 2)) + "%";
 

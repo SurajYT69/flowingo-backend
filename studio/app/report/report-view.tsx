@@ -9,7 +9,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { btn } from "@/components/ui/kit";
 import { toast } from "@/components/ui/toast";
 import { api, img } from "@/lib/api";
-import { compact, costRange, inr, lakh, median, pct, shortDate } from "@/lib/format";
+import { compact, costRange, inr, rate, lakh, median, pct, shortDate } from "@/lib/format";
 import type { PdfCreator, PdfDoc } from "@/lib/pdf";
 
 function useTitle(t?: string) { useEffect(() => { if (t) document.title = t; }, [t]); }
@@ -40,9 +40,9 @@ export function ReportView() {
   }
   return (
     <div className="min-h-dvh bg-[#EDEDEF] print:bg-white">
-      <div className="sticky top-0 z-10 flex items-center justify-between bg-[#EDEDEF]/90 px-6 py-3 backdrop-blur print:hidden">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-[#EDEDEF]/90 px-4 py-3 sm:px-6 backdrop-blur print:hidden">
         <Link href={camp ? `/campaigns/?id=${camp}` : list ? `/lists/?id=${list}` : "/"} className={btn.ghost}><ArrowLeft aria-hidden />Back to Flowingo</Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {list ? (
             <label className="flex items-center gap-2 text-ui text-ink-2">Sort by
               <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-9 rounded-md border border-line-strong bg-white px-2 text-ui text-ink">
@@ -54,7 +54,7 @@ export function ReportView() {
           <button type="button" className={btn.primary} onClick={download} disabled={busy || !doc}>{busy ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}{busy ? "Making PDF…" : "Download PDF"}</button>
         </div>
       </div>
-      <article className="mx-auto mb-12 mt-2 w-[210mm] max-w-[calc(100vw-32px)] bg-white px-[16mm] py-[18mm] shadow-[0_8px_32px_-8px_rgb(0_0_0/.12)] print:m-0 print:w-auto print:max-w-none print:p-0 print:shadow-none">
+      <article className="mx-auto mb-12 mt-2 w-[210mm] max-w-[calc(100vw-32px)] bg-white px-5 py-8 sm:px-[16mm] sm:py-[18mm] shadow-[0_8px_32px_-8px_rgb(0_0_0/.12)] print:m-0 print:w-auto print:max-w-none print:p-0 print:shadow-none">
         {camp ? <CampaignReport id={camp} onDoc={setDoc} /> : list ? <ListReport id={list} sort={sort} onDoc={setDoc} /> : <p>Open a report from a shortlist or a campaign.</p>}
         <footer className="mt-8 flex justify-between gap-6 border-t border-line pt-3 text-micro text-muted-foreground">
           <span>Prepared {today()}</span>
@@ -138,7 +138,7 @@ function ListReport({ id, sort, onDoc }: { id: number; sort: Sort; onDoc: (d: Pd
   return (
     <>
       <Cover {...view.cover} />
-      <div className="mb-7 grid grid-cols-4 gap-2">{view.figs.map(([k, v], i) => <Fig key={k} label={k} value={v} hero={i === 0} />)}</div>
+      <div className="mb-7 grid grid-cols-2 gap-2 sm:grid-cols-4 print:grid-cols-4">{view.figs.map(([k, v], i) => <Fig key={k} label={k} value={v} hero={i === 0} />)}</div>
       {view.blocks.map((b) => (
         <section key={b.u} className="grid grid-cols-[1fr_210px] gap-5 border-t border-line py-4 [break-inside:avoid]">
           <div>
@@ -162,37 +162,39 @@ const HEAD = ["Creator", "Post", "Views", "Likes", "Comments", "Eng. on follower
 
 function CampaignReport({ id, onDoc }: { id: number; onDoc: (d: PdfDoc | null) => void }) {
   const q = useQuery({ queryKey: ["campaign", id], queryFn: () => api.campaign(id) });
-  useTitle(q.data ? `${q.data.name} · campaign report` : undefined);
+  useTitle(q.data ? `${q.data.campaign.name} · campaign report` : undefined);
   const view = useMemo(() => {
     if (!q.data) return null;
-    const c = q.data, t = c.totals;
+    const { campaign: c, totals: t } = q.data;
+    const posts = q.data.deliverables.filter((d) => d.status === "posted");
     const cover = { kicker: `Campaign report${c.client ? " · for " + c.client : ""}${c.brand ? " · @" + c.brand : ""}`, title: c.name,
-      meta: `${c.posts.length} posts · ${new Set(c.posts.map((p) => p.username)).size} creators · ${today()}` };
+      meta: `${posts.length} posts · ${new Set(posts.map((p) => p.username)).size} creators · ${today()}` };
     const figs: [string, string][] = [["Views", compact(t.views)], ["Engagements", compact(t.engagements)], ["Est. media value", inr(t.emv)],
-      [t.cost ? "Cost per engagement" : "Spend", t.cpe ? "₹" + t.cpe : t.cost ? inr(t.cost) : "–"]];
-    const rows = c.posts.map((p) => [`@${p.username}`, `${p.kind || "post"} ${p.date ? shortDate(p.date) : ""}`, compact(p.views), compact(p.likes), compact(p.comments), pct(p.er), inr(p.emv), p.cost ? inr(p.cost) : "–"]);
-    return { cover, figs, c, doc: { file: `${c.name} campaign report`, ...cover, figs, table: { head: HEAD, rows }, footer: footer() } as PdfDoc };
+      [t.cpe ? "Cost per engagement" : "Spend", t.cpe ? rate(t.cpe) : t.fee_posted ? inr(t.fee_posted) : "–"]];
+    const rows = posts.map((p) => [`@${p.username}`, `${p.kind} ${p.posted_at ? shortDate(p.posted_at.slice(0, 10)) : ""}`, compact(p.views), compact(p.likes), compact(p.comments), pct(p.er), inr(p.emv), p.fee ? inr(p.fee) : "–"]);
+    return { cover, figs, posts, doc: { file: `${c.name} campaign report`, ...cover, figs, table: { head: HEAD, rows }, footer: footer() } as PdfDoc };
   }, [q.data]);
   useEffect(() => { onDoc(view?.doc || null); }, [view, onDoc]);
   if (!view) return <p className="text-muted-foreground">{q.isError ? "Could not build the report: " + (q.error as Error).message : "Loading…"}</p>;
-  const c = view.c;
   return (
     <>
       <Cover {...view.cover} />
-      <div className="mb-7 grid grid-cols-4 gap-2">{view.figs.map(([k, v], i) => <Fig key={k} label={k} value={v} hero={i === 0} />)}</div>
-      <table className="w-full border-collapse text-caption">
+      <div className="mb-7 grid grid-cols-2 gap-2 sm:grid-cols-4 print:grid-cols-4">{view.figs.map(([k, v], i) => <Fig key={k} label={k} value={v} hero={i === 0} />)}</div>
+      <div className="overflow-x-auto print:overflow-visible">
+      <table className="w-full min-w-[560px] border-collapse print:min-w-0 text-caption">
         <thead><tr className="border-b border-line text-left text-muted-foreground">
           {HEAD.map((h, i) => <th key={h} className={"py-2 font-normal " + (i > 1 ? "text-right" : "")}>{h}</th>)}
         </tr></thead>
-        <tbody>{c.posts.map((p) => (
-          <tr key={p.shortcode} className="border-b border-line tnum">
+        <tbody>{view.posts.map((p) => (
+          <tr key={p.id} className="border-b border-line tnum">
             <td className="py-2.5 font-medium text-ink">@{p.username}</td>
-            <td><a href={p.url} className="text-ink-2 underline decoration-line-strong underline-offset-2">{p.kind || "post"} {p.date ? shortDate(p.date) : ""}</a></td>
+            <td><a href={p.url || undefined} className="text-ink-2 underline decoration-line-strong underline-offset-2">{p.kind} {p.posted_at ? shortDate(p.posted_at.slice(0, 10)) : ""}</a></td>
             <td className="text-right">{compact(p.views)}</td><td className="text-right">{compact(p.likes)}</td><td className="text-right">{compact(p.comments)}</td>
-            <td className="text-right">{pct(p.er)}</td><td className="text-right">{inr(p.emv)}</td><td className="text-right">{p.cost ? inr(p.cost) : "–"}</td>
+            <td className="text-right">{pct(p.er)}</td><td className="text-right">{inr(p.emv)}</td><td className="text-right">{p.fee ? inr(p.fee) : "–"}</td>
           </tr>
         ))}</tbody>
       </table>
+      </div>
     </>
   );
 }

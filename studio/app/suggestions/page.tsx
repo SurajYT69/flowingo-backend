@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Empty, ErrorNote, btn } from "@/components/ui/kit";
 import { toast } from "@/components/ui/toast";
-import { useAllCreators, useFetchHandles, useSuggestions } from "@/lib/queries";
+import { useAllCreators, useLookup, useSuggestions } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const GRID = "grid grid-cols-[28px_minmax(0,1fr)_56px] md:grid-cols-[28px_minmax(160px,1fr)_minmax(0,2fr)_72px_88px] items-center gap-x-4";
@@ -17,16 +17,16 @@ export default function Suggestions() {
   const s = useSuggestions();
   const saved = new Set((useAllCreators().data?.results || []).map((r) => r.username));
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const f = useFetchHandles();
+  const f = useLookup();
   const fetchSel = () => {
     const hs = [...sel];
     if (!hs.length) return toast("Tick the accounts to fetch first");
     toast(`Fetching ${hs.length}…`);
-    f.mutate({ handles: hs.join(" ") }, { onSuccess: (r) => { setSel(new Set()); toast(`${r.filter((x) => x.ok).length} of ${hs.length} added. Others are personal, private or not found`); } });
+    f.mutate({ handles: hs }, { onSuccess: (r) => { setSel(new Set()); toast(`${r.filter((x) => x.ok).length} of ${hs.length} added. Others are personal, private or not found`); } });
   };
   return (
     <>
-      <PageHeader title="Suggestions" sub="Accounts your saved creators credit in their captions. Fetch them to see who is a creator and who is a brand">
+      <PageHeader title="Suggestions" sub="Accounts your saved creators credit in their captions. Fetch them to see who is a creator and who is a brand. Each one uses a lookup">
         <Link href="/discover/" className={btn.secondary}>Back to Discover</Link>
         <button type="button" className={btn.primary} onClick={fetchSel} disabled={f.isPending}><Plus aria-hidden />{f.isPending ? "Fetching…" : sel.size ? `Fetch ${sel.size}` : "Fetch selected"}</button>
       </PageHeader>

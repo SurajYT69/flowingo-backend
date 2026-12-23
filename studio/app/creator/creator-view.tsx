@@ -12,12 +12,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LineChart } from "@/components/charts/line-chart";
 import { Card, Empty, btn, field } from "@/components/ui/kit";
 import { StatGrid } from "@/components/ui/stat";
+import { Outreach } from "@/components/app/outreach";
+import { RateCardCard } from "@/components/app/rate-card";
 import { AddToListMenu } from "@/components/app/add-to-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { InfoTip } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/toast";
 import { api, img } from "@/lib/api";
-import { qk, useAddToPipeline, useAllCreators, useFetchHandles, useNiches, usePipeline } from "@/lib/queries";
+import { qk, useAddToPipeline, useAllCreators, useLookup, useNiches, usePipeline } from "@/lib/queries";
 import type { Creator, Post } from "@/lib/types";
 import { MIN_RELIABLE, ago, cap, compact, costRange, pct, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -48,7 +49,7 @@ function Profile({ c }: { c: Creator }) {
   const weak = m.followers < MIN_RELIABLE;
   const loc = [...(m.city?.tier1 || []), ...(m.city?.tier2 || [])].map(cap).join(", ");
   const fmt = metric === "er" ? (n: number) => pct(n, 1) : compact;
-  const refetch = useFetchHandles();
+  const refetch = useLookup();
   const pipe = useAddToPipeline();
   const stages = usePipeline().data?.stages || [];
 
@@ -77,12 +78,13 @@ function Profile({ c }: { c: Creator }) {
           {c.biography && <p className="mt-3 line-clamp-2 max-w-[68ch] text-body text-ink-2">{c.biography.split(/\n+/).map((s) => s.trim()).filter((s) => s && !/^[-–•.]+$/.test(s)).join(" · ")}</p>}
           {m.brand_safe === false && <p className="mt-2 text-ui text-bad">Not brand safe{m.safety_note ? ": " + m.safety_note : ""}</p>}
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 2xl:w-auto">
           <a href={`https://www.instagram.com/${c.username}/`} target="_blank" rel="noreferrer" className={btn.ghost}>Instagram<ArrowUpRight aria-hidden /></a>
-          <button type="button" className={btn.ghost} disabled={refetch.isPending}
-            onClick={() => refetch.mutate({ handles: c.username }, { onSuccess: (r) => toast(r[0]?.ok ? "Refreshed from Instagram" : r[0]?.message || "Could not refresh") })}>
+          <button type="button" className={btn.ghost} disabled={refetch.isPending} title="Uses one lookup"
+            onClick={() => refetch.mutate({ handles: [c.username], refresh: true }, { onSuccess: (r) => toast(r[0]?.ok ? "Refreshed from Instagram" : r[0]?.message || "Could not refresh") })}>
             <RefreshCw aria-hidden className={cn(refetch.isPending && "animate-spin")} />{refetch.isPending ? "Refreshing" : "Refresh"}
           </button>
+          <Outreach c={c} />
           <AddToListMenu users={[c.username]} inLists={c.lists || []} className={btn.secondary} label={c.lists?.length ? `In ${c.lists.length} list${c.lists.length > 1 ? "s" : ""}` : "Add to list"} />
           <DropdownMenu>
             <DropdownMenuTrigger className={btn.primary}><Columns3 aria-hidden />{c.pipeline ? cap(c.pipeline.stage) : "Add to pipeline"}<ChevronDown className="opacity-70" aria-hidden /></DropdownMenuTrigger>
@@ -168,20 +170,19 @@ function Profile({ c }: { c: Creator }) {
             <ul className="mt-2 space-y-1.5 text-ui text-ink-2">{(m.risk?.reasons || []).map((r) => <li key={r}>{r}</li>)}</ul>
             <p className="mt-3 text-caption text-muted-foreground">Signals from public numbers, not proof. Audience data needs the creator&apos;s own login.</p>
           </Card>
-          <Card
-            title="Cost estimate"
-            aside={
-              <span className="inline-flex items-center gap-1">
-                How it is worked out
-                <InfoTip label="How it is worked out">
-                  Based on median reel views (or follower tier), primary niche, engagement on followers vs tier benchmark, city tier, and regional language. Before agency fee; usage rights, whitelisting, and exclusivity extra.
-                </InfoTip>
-              </span>
-            }
-          >
-            <div className="text-h3 font-semibold tracking-[-0.02em] text-ink tnum">{costRange(m.cost)}<span className="ml-1 text-ui font-normal text-muted-foreground">per reel</span></div>
-            {m.cost?.basis && <p className="mt-2 text-ui leading-5 text-muted-foreground">{m.cost.basis}</p>}
-          </Card>
+          <RateCardCard c={c} />
+          {c.campaigns.length > 0 && (
+            <Card title="Campaigns">
+              <ul className="space-y-2 text-ui">
+                {c.campaigns.map((x, i) => (
+                  <li key={i} className="flex items-baseline justify-between gap-3">
+                    <Link href={`/campaigns/?id=${x.id}`} className="truncate text-ink hover:underline">{x.name}</Link>
+                    <span className="shrink-0 text-muted-foreground">{cap(x.kind)}, {x.status === "posted" ? "live" : x.status}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title="Profile">
             <dl className="grid grid-cols-[104px_1fr] gap-y-2 text-ui">
               <dt className="text-muted-foreground">Style</dt><dd className="text-ink">{cap(m.content_style || "–")}</dd>
@@ -236,7 +237,7 @@ function NicheEditor({ u, current, onDone }: { u: string; current: string[]; onD
 
 function YouTubeCard({ c, onLinked }: { c: Creator; onLinked: () => void }) {
   const [h, setH] = useState(c.youtube_hint || "");
-  const link = useMutation({ mutationFn: () => api.linkYouTube(c.username, h), onSuccess: (r) => { if (r?.error) toast(r.error.message); else { toast("YouTube channel linked"); onLinked(); } }, onError: (e) => toast(e.message) });
+  const link = useMutation({ mutationFn: () => api.linkYouTube(c.username, h), onSuccess: () => { toast("YouTube channel linked"); onLinked(); }, onError: (e) => toast(e.message) });
   return (
     <Card title="YouTube">
       {c.youtube ? (
@@ -257,7 +258,7 @@ function YouTubeCard({ c, onLinked }: { c: Creator; onLinked: () => void }) {
 
 function Tagged({ c }: { c: Creator }) {
   const saved = new Set((useAllCreators().data?.results || []).map((r) => r.username));
-  const f = useFetchHandles();
+  const f = useLookup();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
   const collabs = c.metrics.collabs || [];
@@ -277,7 +278,7 @@ function Tagged({ c }: { c: Creator }) {
               {saved.has(x.handle) ? <Link href={`/creator/?u=${encodeURIComponent(x.handle)}`} className={cn(btn.ghost, btn.sm)}>Open</Link>
                 : failed[x.handle] ? <span className="w-16 text-right text-caption text-faint" title={failed[x.handle]}>Not public</span>
                 : <button type="button" className={cn(btn.ghost, btn.sm)} disabled={busy === x.handle}
-                    onClick={() => { setBusy(x.handle); f.mutate({ handles: x.handle }, { onSettled: () => setBusy(null), onSuccess: ([r]) => { if (r?.ok) toast("@" + r.handle + " added"); else setFailed((s) => ({ ...s, [x.handle]: r?.message || "Failed" })); } }); }}>
+                    onClick={() => { setBusy(x.handle); f.mutate({ handles: [x.handle] }, { onSettled: () => setBusy(null), onSuccess: ([r]) => { if (r?.ok) toast("@" + r.handle + " added"); else setFailed((s) => ({ ...s, [x.handle]: r?.message || "Failed" })); } }); }}>
                     {busy === x.handle ? "Fetching…" : "Fetch"}</button>}
             </li>
           ))}

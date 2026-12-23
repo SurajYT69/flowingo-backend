@@ -1,5 +1,5 @@
 // Typed client for server.py. Same origin in production; proxied to :8787 by next dev.
-import type { Account, AccountPosts, Campaign, CampaignSummary, Creator, FetchResult, Pipeline, SearchResult, ShortList, Suggestion } from "./types";
+import type { Account, AccountPosts, Brief, CampaignInput, CampaignReport, CampaignSummary, Creator, DeliverableInput, FetchResult, Kind, Pipeline, Quote, SearchResult, ShortList, Suggestion, YouTube } from "./types";
 
 export class ApiError extends Error { constructor(msg: string, public status: number) { super(msg); } }
 
@@ -43,35 +43,54 @@ export function searchParams(qy: SearchQuery) {
 }
 
 const enc = encodeURIComponent;
+const P = "/api/influencers"; // workspace-scoped: a workspace only sees creators it looked up itself
+const post = <T,>(path: string, body: unknown = {}) => call<T>(P + path, { method: "POST", body });
+const put = <T,>(path: string, body: unknown) => call<T>(P + path, { method: "PUT", body });
+const del = (path: string) => call<{ ok: boolean }>(P + path, { method: "DELETE" });
+
 export const api = {
-  creators: (qy: SearchQuery = {}) => call<SearchResult>("/api/creators?" + searchParams(qy)),
-  creator: (u: string) => call<Creator>("/api/creators/" + enc(u)),
-  setNiche: (u: string, niches: string[]) => call<{ niches: string[] }>("/api/niche/" + enc(u), { method: "POST", body: { niches } }),
-  linkYouTube: (u: string, handle: string) => call<{ error?: { message: string } }>("/api/youtube/" + enc(u), { method: "POST", body: { handle } }),
-  fetchHandles: (handles: string, sheet?: string) => call<FetchResult[]>("/api/fetch", { method: "POST", body: { handles, sheet } }),
-  suggestions: () => call<Suggestion[]>("/api/suggestions"),
-  lists: () => call<ShortList[]>("/api/lists"),
-  createList: (name: string, client = "") => call<{ id: number }>("/api/lists", { method: "POST", body: { name, client } }),
-  setListItem: (id: number, username: string, on = true) => call<{ ok: boolean }>(`/api/lists/${id}/items`, { method: "POST", body: { username, on } }),
-  deleteList: (id: number) => call<{ ok: boolean }>("/api/lists/" + id, { method: "DELETE" }),
-  pipeline: () => call<Pipeline>("/api/pipeline"),
-  setStage: (u: string, stage?: string) => call<unknown>("/api/pipeline/" + enc(u), { method: "POST", body: stage ? { stage } : {} }),
-  removeFromPipeline: (u: string) => call<{ ok: boolean }>("/api/pipeline/" + enc(u), { method: "DELETE" }),
-  campaigns: () => call<CampaignSummary[]>("/api/campaigns"),
-  campaign: (id: number) => call<Campaign>("/api/campaigns/" + id),
-  createCampaign: (b: { name: string; client?: string; brand?: string; budget?: number | null }) => call<{ id: number }>("/api/campaigns", { method: "POST", body: b }),
-  addCampaignPost: (id: number, url: string, username: string, cost: number | null) => call<{ ok: boolean; message: string }>(`/api/campaigns/${id}/posts`, { method: "POST", body: { url, username, cost } }),
-  refreshCampaign: (id: number) => call<Campaign>(`/api/campaigns/${id}/refresh`, { method: "POST" }),
-  utm: (url: string, campaign: string, creator: string) => call<{ url: string }>("/api/utm?" + new URLSearchParams({ url, campaign, creator })),
+  creators: (qy: SearchQuery = {}) => { const p = searchParams(qy); p.set("limit", "500"); return call<SearchResult>(`${P}/creators?${p}`); },
+  creator: async (u: string) => {
+    const c = await call<Omit<Creator, "lists"> & { lists: { id: number }[] }>(`${P}/creators/${enc(u)}`);
+    return { ...c, lists: c.lists.map((l) => l.id) } as Creator;
+  },
+  setNiche: (u: string, niches: string[]) => put<{ niches: string[] }>(`/creators/${enc(u)}/niches`, { niches }),
+  linkYouTube: (u: string, handle: string) => put<{ youtube: YouTube | null }>(`/creators/${enc(u)}/youtube`, { handle }),
+  quote: (u: string, b: { fee: number; kind: Kind }) => post<Quote>(`/creators/${enc(u)}/quote`, b),
+  brief: (u: string, b: { campaign_id?: number; goal: string; offer: string; language: string; sender: string }) => post<Brief>(`/creators/${enc(u)}/brief`, b),
+  /** Fetch creators into this workspace. Each new one, and each refresh, uses a lookup. At most 5 at a time so progress shows. */
+  lookup: async (handles: string[], refresh = false): Promise<FetchResult[]> => {
+    const r = await post<{ results: { username: string; ok: boolean; error?: string; note?: string }[] }>("/lookup", { handles, refresh });
+    return r.results.map((x) => ({ handle: x.username, ok: x.ok, message: x.error || (x.note ? "Already saved" : "") }));
+  },
+  readHandles: (b: { text?: string; sheet?: string }) => post<{ handles: string[]; found: number; already: string[]; left: number }>("/handles", b),
+  suggestions: async () => (await call<{ suggestions: Suggestion[] }>(P + "/suggestions")).suggestions,
+  lists: async () => (await call<{ lists: (Omit<ShortList, "count"> & { creators: number })[] }>(P + "/lists")).lists.map((l): ShortList => ({ ...l, count: l.creators })),
+  createList: (name: string, client = "") => post<{ id: number }>("/lists", { name, client }),
+  addToList: (id: number, usernames: string[]) => post<{ added: string[]; not_in_workspace: string[] }>(`/lists/${id}/items`, { usernames }),
+  removeFromList: (id: number, u: string) => del(`/lists/${id}/items/${enc(u)}`),
+  deleteList: (id: number) => del("/lists/" + id),
+  pipeline: async (): Promise<Pipeline> => { const r = await call<{ stages: string[]; creators: Pipeline["items"] }>(P + "/pipeline"); return { stages: r.stages, items: r.creators }; },
+  setStage: (u: string, stage?: string) => put<unknown>("/pipeline/" + enc(u), stage ? { stage } : {}),
+  removeFromPipeline: (u: string) => del("/pipeline/" + enc(u)),
+  campaigns: async () => (await call<{ campaigns: CampaignSummary[] }>(P + "/campaigns")).campaigns,
+  campaign: (id: number) => call<CampaignReport>(`${P}/campaigns/${id}/report`),
+  createCampaign: (b: CampaignInput) => post<{ id: number }>("/campaigns", b),
+  editCampaign: (id: number, b: Partial<CampaignInput>) => put<{ id: number }>("/campaigns/" + id, b),
+  deleteCampaign: (id: number) => del("/campaigns/" + id),
+  matchCampaign: (id: number) => post<{ matched: number; refreshed: number; errors: string[] }>(`/campaigns/${id}/match`),
+  addDeliverables: (id: number, items: DeliverableInput[]) => post<unknown>(`/campaigns/${id}/deliverables`, { items }),
+  editDeliverable: (id: number, b: Partial<DeliverableInput>) => put<unknown>("/deliverables/" + id, b),
+  deleteDeliverable: (id: number) => del("/deliverables/" + id),
+  utm: (url: string, campaign: string, creator: string) => call<{ url: string }>(`${P}/utm?` + new URLSearchParams({ url, campaign, creator })),
+  options: () => call<{ niches: string[] }>(P + "/options"),
   account: (days: 7 | 14 | 30) => call<Account>("/api/account?days=" + days),
   accountPosts: () => call<AccountPosts>("/api/account/posts"),
-  config: () => call<{ niches: string[] }>("/api/config"),
 };
 
-export const csvUrl = (qy: { q?: string; list?: number; name?: string }) => {
-  const p = new URLSearchParams();
-  if (qy.q) p.set("q", qy.q);
-  if (qy.list != null) p.set("list", String(qy.list));
-  p.set("name", qy.name || "flowingo-creators");
-  return "/api/export.csv?" + p;
+/** CSV of a search (same filters as on screen) or of one shortlist. */
+export const csvUrl = ({ name, ...qy }: SearchQuery & { name?: string }) => {
+  const p = searchParams(qy);
+  p.set("name", name || "flowingo-creators");
+  return `${P}/export.csv?${p}`;
 };

@@ -4,16 +4,20 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { Copy, FileText, Link2, Plus, RefreshCw } from "lucide-react";
+import { Copy, ExternalLink, FileText, Link2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { PostPin } from "@/components/charts/time-chart";
+import { confirmAsk } from "@/components/app/ask";
+import { DataTable } from "@/components/ui/data-table";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatGrid } from "@/components/ui/stat";
 import { Empty, ErrorNote, btn, field } from "@/components/ui/kit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
-import { api, img } from "@/lib/api";
-import { qk, useCampaigns } from "@/lib/queries";
-import type { Campaign } from "@/lib/types";
-import { compact, inr, pct, shortDate } from "@/lib/format";
+import { api } from "@/lib/api";
+import { qk, useAllCreators, useCampaigns } from "@/lib/queries";
+import type { CampaignReport, Deliverable, Kind } from "@/lib/types";
+import { cap, compact, inr, rate, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function CampaignsView() {
@@ -58,7 +62,7 @@ export function CampaignsView() {
                       className={cn("relative flex items-center gap-3 rounded-md px-3 py-2 transition-colors", c.id === id ? "text-ink" : "text-ink-2 hover:bg-black/[.035]")}>
                       {c.id === id && <motion.span layoutId="camp-pill" className="absolute inset-0 rounded-md bg-white shadow-[0_1px_2px_rgb(0_0_0/.05),0_0_0_1px_var(--line)]" transition={{ type: "spring", stiffness: 380, damping: 34 }} />}
                       <span className="relative min-w-0 flex-1"><span className="block truncate text-body font-medium">{c.name}</span><span className="block truncate text-caption text-muted-foreground">{c.client || (c.brand ? "@" + c.brand : "No client")}</span></span>
-                      <span className="relative font-mono text-micro text-muted-foreground tnum">{c.posts}</span>
+                      <span className="relative font-mono text-micro text-muted-foreground tnum">{c.posted}/{c.deliverables}</span>
                     </Link>
                   </li>
                 ))}
@@ -66,87 +70,200 @@ export function CampaignsView() {
             ) : <p className="px-3 text-ui text-muted-foreground">No campaigns yet.</p>}
           </nav>
         </div>
-        {id && camps.data?.some((c) => c.id === id) ? <Detail id={id} /> : <Empty title="Pick or create a campaign">Then paste the links of live posts to track them.</Empty>}
+        {id && camps.data?.some((c) => c.id === id) ? <Detail id={id} /> : <Empty title="Pick or create a campaign">Then add what each creator owes you, with fees and due dates.</Empty>}
       </div>
     </div>
   );
 }
 
+const FORMATS: Kind[] = ["reel", "carousel", "photo", "story"];
+const day = (d: string) => shortDate(d.slice(0, 10));
+const AD: Record<string, { text: string; tone?: string }> = {
+  properly_disclosed: { text: "Labelled" },
+  denied_sponsorship: { text: "Says not sponsored", tone: "text-down" },
+  likely_hidden: { text: "Not found", tone: "text-warn" },
+  unclear: { text: "Not found", tone: "text-warn" },
+};
+
+function StatusCell({ d }: { d: Deliverable }) {
+  const [text, dot, tone] = d.status === "posted" ? [`Live${d.posted_at ? ", " + day(d.posted_at) : ""}`, "bg-up", "text-ink"]
+    : d.status === "cancelled" ? ["Cancelled", "bg-line-strong", "text-muted-foreground"]
+    : d.missed ? [`Missed, was due ${day(d.due!)}`, "bg-warn", "text-warn"]
+    : [d.due ? `Due ${day(d.due)}` : "Planned", "border border-ink-2", "text-ink-2"];
+  return <span className={cn("inline-flex items-center gap-2 whitespace-nowrap", tone)}><span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dot)} />{text}</span>;
+}
+
 function Detail({ id }: { id: number }) {
   const qc = useQueryClient();
+  const router = useRouter();
   const q = useQuery({ queryKey: qk.campaign(id), queryFn: () => api.campaign(id) });
-  const refresh = useMutation({ mutationFn: () => api.refreshCampaign(id), onSuccess: (c) => { qc.setQueryData(qk.campaign(id), c); toast("Numbers updated"); }, onError: (e) => toast(e.message) });
-  const [p, setP] = useState({ url: "", username: "", cost: "" });
-  const add = useMutation({
-    mutationFn: () => api.addCampaignPost(id, p.url.trim(), p.username.trim().replace(/^@/, ""), p.cost ? Number(p.cost) : null),
-    onSuccess: (r) => { toast(r.message); if (r.ok) setP({ url: "", username: "", cost: "" }); qc.invalidateQueries({ queryKey: qk.campaign(id) }); qc.invalidateQueries({ queryKey: qk.campaigns }); },
+  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<Deliverable | null>(null);
+  const changed = () => { qc.invalidateQueries({ queryKey: qk.campaign(id) }); qc.invalidateQueries({ queryKey: qk.campaigns }); qc.invalidateQueries({ queryKey: ["creator"] }); };
+  const match = useMutation({
+    mutationFn: () => api.matchCampaign(id),
+    onSuccess: (r) => { changed(); toast(r.errors[0] || `${r.matched ? `${r.matched} live post${r.matched === 1 ? "" : "s"} found` : "No new live posts"}, ${r.refreshed} updated`); },
     onError: (e) => toast(e.message),
   });
+  const drop = useMutation({ mutationFn: () => api.deleteCampaign(id), onSuccess: () => { qc.invalidateQueries({ queryKey: qk.campaigns }); router.push("/campaigns/"); toast("Campaign deleted"); }, onError: (e) => toast(e.message) });
   if (q.isError) return <ErrorNote error={q.error} />;
   if (!q.data) return <Skeleton className="h-[480px] rounded-xl" />;
-  const c = q.data, t = c.totals;
-  const creators = [...new Set(c.posts.map((x) => x.username))];
+  const { campaign: c, totals: t, status: s, deliverables: ds, ad_label: ad } = q.data;
+  const active = ds.filter((d) => d.status !== "cancelled");
+  const creators = [...new Set(active.map((x) => x.username))];
+  const over = t.budget_left != null && t.budget_left < 0;
+  const next = active.filter((d) => d.status === "planned" && d.due && !d.missed).map((d) => d.due!).sort()[0];
   return (
     <motion.div key={id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-h3 font-semibold tracking-[-0.02em] text-ink">{c.name}</h2>
-          <p className="text-ui text-muted-foreground">{c.client || "No client"}{c.brand ? " · @" + c.brand : ""}{c.budget ? " · budget " + inr(c.budget) : ""}</p></div>
-        <div className="flex gap-2">
-          <button type="button" className={btn.secondary} onClick={() => refresh.mutate()} disabled={refresh.isPending}><RefreshCw aria-hidden className={cn(refresh.isPending && "animate-spin")} />Refresh numbers</button>
+        <div className="min-w-0"><h2 className="text-h3 font-semibold tracking-[-0.02em] text-ink">{c.name}</h2>
+          <p className="text-ui text-muted-foreground">{[c.client || "No client", c.brand && "@" + c.brand, c.hashtags, c.starts && `${day(c.starts)}${c.ends ? "–" + day(c.ends) : " onwards"}`].filter(Boolean).join(" · ")}</p></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={btn.icon} aria-label="Delete campaign" onClick={async () => { if (await confirmAsk({ title: `Delete “${c.name}”?`, body: "Its deliverables and numbers go too. Creators stay saved.", confirm: "Delete campaign" })) drop.mutate(); }}><Trash2 /></button>
+          <button type="button" className={btn.ghost} onClick={() => setEditing(true)}><Pencil aria-hidden />Edit</button>
+          <button type="button" className={btn.secondary} onClick={() => match.mutate()} disabled={match.isPending || !active.length}><RefreshCw aria-hidden className={cn(match.isPending && "animate-spin")} />{match.isPending ? "Checking…" : "Find live posts"}</button>
           <a className={btn.primary} href={`/report/?campaign=${id}`} target="_blank" rel="noreferrer"><FileText aria-hidden />Client report</a>
         </div>
       </div>
 
       <StatGrid cols={3} items={[
         {
-          label: "Spend", hero: true,
-          value: t.cost ? inr(t.cost) : null,
-          note: c.budget ? (
-            <span className="flex w-full items-center gap-2">{pct(t.cost / c.budget)} of {inr(c.budget)}
-              <span aria-hidden className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/20"><span className={cn("block h-full rounded-full", t.cost > c.budget ? "bg-[#FFC2C2]" : "bg-white")} style={{ width: `${Math.min(100, (t.cost / c.budget) * 100)}%` }} /></span>
-            </span>) : "Add a cost to each post",
+          label: t.budget == null ? "Committed" : over ? "Over budget" : "Budget left", hero: true,
+          value: t.budget == null ? (t.fee ? inr(t.fee) : null) : inr(Math.abs(t.budget_left!)),
+          note: t.budget ? (
+            <span className="flex w-full items-center gap-2">{inr(t.fee)} of {inr(t.budget)} committed
+              <span aria-hidden className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/20"><span className={cn("block h-full rounded-full", over ? "bg-[#FFC2C2]" : "bg-white")} style={{ width: `${Math.min(100, (t.fee / t.budget) * 100)}%` }} /></span>
+            </span>) : t.fee ? "Fees for planned and live posts" : "Add a budget or fees",
         },
-        { label: "Views", value: t.views ? compact(t.views) : null, note: t.views ? `${c.posts.length} posts · ${creators.length} creators` : "Views come only from reels and videos" },
-        { label: "Cost per 1K views", value: t.cpm ? "₹" + t.cpm : null, note: t.cpm ? "Spend ÷ views × 1,000" : "Needs spend and views" },
-        { label: "Engagements", value: compact(t.engagements), note: `${compact(t.likes)} likes · ${compact(t.comments)} comments` },
-        { label: "Cost per engagement", value: t.cpe ? "₹" + t.cpe : null, note: t.cpe ? "Spend ÷ likes and comments" : "Needs spend" },
-        { label: "Media value", value: inr(t.emv), note: "Estimate, what this reach would cost as ads", info: "Earned media value: an estimate from views and engagement, not money received." },
+        { label: "Posts live", value: active.length ? `${s.posted} of ${active.length}` : null, tone: s.missed ? "warn" : "default",
+          note: !active.length ? "Add the first deliverable" : s.missed ? `${s.missed} missed` : next ? `Next due ${day(next)}` : s.planned ? "No due dates set" : "All live" },
+        { label: "Views", value: t.views ? compact(t.views) : null, note: t.views ? "Reels only" : "Views come only from reels" },
+        { label: "Cost per 1K views", value: t.cpm ? rate(t.cpm) : null, note: t.cpm ? "Fees of live reels ÷ views" : "Needs a live reel with a fee" },
+        { label: "Engagements", value: t.engagements ? compact(t.engagements) : null, note: s.posted && !t.engagements ? "Not read yet" : s.posted ? (t.cpe ? `${rate(t.cpe)} each` : `${compact(t.likes)} likes, ${compact(t.comments)} comments`) : "Nothing live yet" },
+        { label: "Media value", value: t.emv ? inr(t.emv) : null, note: t.emv ? "What this reach would cost as ads" : s.posted ? "Not read yet" : "Nothing live yet", info: "Earned media value: an estimate from views and engagement, not money received." },
       ]} />
 
-      <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_120px_auto]" onSubmit={(e) => { e.preventDefault(); if (p.url && p.username) add.mutate(); }}>
-        <input className={field} value={p.url} onChange={(e) => setP({ ...p, url: e.target.value })} placeholder="Post or reel link, like instagram.com/reel/…" aria-label="Post link" required />
-        <input className={field} value={p.username} onChange={(e) => setP({ ...p, username: e.target.value })} placeholder="@creator" aria-label="Creator handle" required />
-        <input className={field} value={p.cost} onChange={(e) => setP({ ...p, cost: e.target.value })} placeholder="Cost ₹" type="number" min="0" aria-label="Cost in rupees" />
-        <button className={cn(btn.primary, "h-10")} disabled={add.isPending}><Plus aria-hidden />{add.isPending ? "Fetching…" : "Track post"}</button>
-      </form>
+      {!c.brand && !c.hashtags && active.some((d) => d.status === "planned") && (
+        <p className="text-ui text-ink-2">Live posts can&apos;t be found on their own yet. <button type="button" className="font-medium text-brand-ink hover:underline" onClick={() => setEditing(true)}>Add the brand handle or a hashtag</button></p>
+      )}
 
-      {c.posts.length ? <PostsTable c={c} /> : <Empty title="No posts tracked yet">Paste a live post link and the creator&apos;s handle above.</Empty>}
+      <AddDeliverable id={id} onAdded={changed} />
+
+      {ds.length ? (
+        <DataTable rows={ds} rowKey={(d) => d.id} title="Deliverables" onRowClick={setOpen} columns={[
+          { key: "creator", header: "Creator", sort: (d) => d.username, cell: (d) => (
+            <button type="button" className="flex items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <PostPin thumb={d.thumb} kind={d.kind} className="w-8 shrink-0" />
+              <span className="min-w-0"><span className="block truncate font-medium text-ink">@{d.username}</span><span className="block text-caption text-muted-foreground">{cap(d.kind)}</span></span>
+            </button>) },
+          { key: "status", header: "Status", sort: (d) => (d.missed ? "0" : d.status) + (d.due || ""), cell: (d) => <StatusCell d={d} /> },
+          { key: "fee", header: "Fee", align: "right", hide: "sm", sort: (d) => d.fee, cell: (d) => (d.fee != null ? inr(d.fee) : "–") },
+          { key: "views", header: "Views", align: "right", hide: "md", sort: (d) => d.views, cell: (d) => compact(d.views) },
+          { key: "eng", header: "Engagements", align: "right", hide: "md", sort: (d) => d.engagements, cell: (d) => compact(d.engagements) },
+          { key: "ad", header: "#ad", hide: "md", info: ad.note, cell: (d) => <span className={cn("whitespace-nowrap", AD[d.disclosure || ""]?.tone)}>{AD[d.disclosure || ""]?.text || "–"}</span> },
+          { key: "open", header: <span className="sr-only">Instagram</span>, align: "right", cell: (d) => d.url ? <a href={d.url} target="_blank" rel="noreferrer" aria-label={`Open @${d.username}'s post on Instagram`} onClick={(e) => e.stopPropagation()} className={btn.icon}><ExternalLink /></a> : null },
+        ]} />
+      ) : <Empty title="No deliverables yet">Add what each creator owes you. Live posts that tag the brand are then found for you.</Empty>}
+      {ad.missing > 0 && <p className="text-ui text-muted-foreground"><span className="font-medium text-ink">{ad.missing} of {ad.checked} live posts have no #ad in the caption.</span> {ad.note}</p>}
+
       <Utm name={c.name} creators={creators} />
+      {editing && <CampaignDialog c={c} onClose={() => setEditing(false)} onSaved={changed} />}
+      {open && <DeliverableDialog d={open} onClose={() => setOpen(null)} onSaved={changed} />}
     </motion.div>
   );
 }
 
-function PostsTable({ c }: { c: Campaign }) {
-  const G = "grid grid-cols-[44px_minmax(0,1fr)_72px_80px] md:grid-cols-[44px_minmax(0,1.4fr)_repeat(6,minmax(64px,1fr))] items-center gap-x-4";
+const L = ({ text, wide, children }: { text: string; wide?: boolean; children: React.ReactNode }) => (
+  <label className={cn("block min-w-0", wide && "sm:col-span-2")}><span className="mb-1.5 block text-caption text-muted-foreground">{text}</span>{children}</label>
+);
+
+function AddDeliverable({ id, onAdded }: { id: number; onAdded: () => void }) {
+  const known = useAllCreators().data?.results || [];
+  const [f, setF] = useState({ users: "", kind: "reel" as Kind, due: "", fee: "", url: "" });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const users = f.users.split(/[\s,]+/).map((u) => u.replace(/^@/, "").toLowerCase()).filter(Boolean);
+  const add = useMutation({
+    mutationFn: async () => {
+      await api.addDeliverables(id, users.map((username) => ({ username, kind: f.kind, due: f.due || null, fee: f.fee ? Number(f.fee) : null, ...(f.url ? { url: f.url.trim() } : {}) })));
+      if (f.url) await api.matchCampaign(id).catch(() => null); // it is saved; numbers also arrive with the next check
+    },
+    onSuccess: () => { toast(users.length === 1 ? "Deliverable added" : `${users.length} deliverables added`); setF({ ...f, users: "", url: "" }); onAdded(); },
+    onError: (e) => toast(e.message),
+  });
   return (
-    <div className="card-surface overflow-hidden">
-      <div className={cn(G, "h-10 border-b border-line px-4 text-right text-caption text-muted-foreground")}>
-        <span /><span className="text-left">Creator</span><span className="hidden md:block">Views</span><span>Likes</span><span className="hidden md:block">Comments</span><span className="hidden md:block">Eng. on followers</span><span className="hidden md:block">Media value</span><span>Cost</span>
-      </div>
-      <ul>
-        {c.posts.map((p) => (
-          <li key={p.shortcode} className={cn(G, "h-16 border-b border-line px-4 text-right text-body text-ink last:border-0 tnum")}>
-            <a href={p.url} target="_blank" rel="noreferrer" className="block size-11 overflow-hidden rounded-md bg-surface-2 ring-1 ring-line">
-              {p.thumb && <img src={img(p.thumb)!} alt="" className="size-full object-cover" />}
-            </a>
-            <span className="min-w-0 text-left"><Link href={`/creator/?u=${encodeURIComponent(p.username)}`} className="block truncate font-medium hover:underline">@{p.username}</Link>
-              <span className="block truncate text-caption text-muted-foreground">{p.kind || "post"} {p.date ? shortDate(p.date) : ""} · {p.snapshots.length} snapshot{p.snapshots.length === 1 ? "" : "s"}</span></span>
-            <span className="hidden md:block">{compact(p.views)}</span><span>{compact(p.likes)}</span><span className="hidden md:block">{compact(p.comments)}</span>
-            <span className="hidden md:block">{pct(p.er)}</span><span className="hidden md:block">{inr(p.emv)}</span><span>{p.cost ? inr(p.cost) : "–"}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <form className="card-surface grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_112px_144px_112px_minmax(0,1.2fr)_auto] xl:items-end" onSubmit={(e) => { e.preventDefault(); if (users.length) add.mutate(); }}>
+      <L text="Creators"><input className={field} list="camp-creators" value={f.users} onChange={set("users")} placeholder="@one, @two" required /></L>
+      <datalist id="camp-creators">{known.map((r) => <option key={r.username} value={r.username}>{r.name}</option>)}</datalist>
+      <L text="Format"><select className={field} value={f.kind} onChange={set("kind")}>{FORMATS.map((k) => <option key={k} value={k}>{cap(k)}</option>)}</select></L>
+      <L text="Due"><input className={field} type="date" value={f.due} onChange={set("due")} /></L>
+      <L text="Fee each ₹"><input className={field} type="number" min="0" value={f.fee} onChange={set("fee")} /></L>
+      <L text="Link, if already live"><input className={field} value={f.url} onChange={set("url")} disabled={users.length > 1} placeholder="instagram.com/reel/…" /></L>
+      <button className={cn(btn.primary, "h-10 self-end")} disabled={add.isPending || !users.length}><Plus aria-hidden />{add.isPending ? "Adding…" : "Add"}</button>
+    </form>
+  );
+}
+
+function DeliverableDialog({ d, onClose, onSaved }: { d: Deliverable; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ kind: d.kind, due: d.due || "", fee: d.fee?.toString() || "", url: d.url || "", notes: d.notes || "", status: d.status });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const done = (m: string) => () => { onSaved(); onClose(); toast(m); };
+  const save = useMutation({
+    mutationFn: () => {
+      const url = f.url.trim(), newLink = url !== (d.url || "");
+      return api.editDeliverable(d.id, { kind: f.kind, due: f.due || null, fee: f.fee === "" ? null : Number(f.fee), notes: f.notes,
+        ...(newLink ? { url } : {}), ...(newLink && url ? { status: "posted" as const } : f.status !== d.status ? { status: f.status } : {}) });
+    },
+    onSuccess: done("Saved"), onError: (e) => toast(e.message),
+  });
+  const drop = useMutation({ mutationFn: () => api.deleteDeliverable(d.id), onSuccess: done("Deliverable removed"), onError: (e) => toast(e.message) });
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[calc(100dvh-32px)] gap-0 overflow-y-auto rounded-2xl p-6 shadow-lg sm:max-w-[520px]">
+        <DialogTitle className="text-title font-semibold tracking-[-0.01em] text-ink">@{d.username}</DialogTitle>
+        <DialogDescription className="mt-1 text-ui text-muted-foreground"><Link href={`/creator/?u=${encodeURIComponent(d.username)}`} className="hover:text-ink hover:underline">Open profile</Link></DialogDescription>
+        <form className="mt-5 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <L text="Status"><select className={field} value={f.status} onChange={set("status")}><option value="planned">Planned</option><option value="posted">Live</option><option value="cancelled">Cancelled</option></select></L>
+          <L text="Format"><select className={field} value={f.kind} onChange={set("kind")}>{FORMATS.map((k) => <option key={k} value={k}>{cap(k)}</option>)}</select></L>
+          <L text="Due"><input className={field} type="date" value={f.due} onChange={set("due")} /></L>
+          <L text="Fee ₹"><input className={field} type="number" min="0" value={f.fee} onChange={set("fee")} /></L>
+          <L text="Post link" wide><input className={field} value={f.url} onChange={set("url")} placeholder="instagram.com/reel/…" /></L>
+          <L text="Notes" wide><textarea className={cn(field, "h-20 resize-y py-2")} value={f.notes} onChange={set("notes")} maxLength={1000} /></L>
+          <div className="mt-1 flex items-center justify-between gap-2 sm:col-span-2">
+            <button type="button" className={cn(btn.ghost, "text-bad hover:text-bad")} onClick={() => drop.mutate()} disabled={drop.isPending}><Trash2 aria-hidden />Remove</button>
+            <button className={btn.primary} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function CampaignDialog({ c, onClose, onSaved }: { c: CampaignReport["campaign"]; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ name: c.name, client: c.client, brand: c.brand, hashtags: c.hashtags, starts: c.starts || "", ends: c.ends || "", budget: c.budget?.toString() || "", goal: c.goal, brief: c.brief });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const save = useMutation({
+    mutationFn: () => api.editCampaign(c.id, { ...f, starts: f.starts || null, ends: f.ends || null, budget: f.budget === "" ? null : Number(f.budget) }),
+    onSuccess: () => { onSaved(); onClose(); toast("Campaign saved"); }, onError: (e) => toast(e.message),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[calc(100dvh-32px)] gap-0 overflow-y-auto rounded-2xl p-6 shadow-lg sm:max-w-[560px]">
+        <DialogTitle className="text-title font-semibold tracking-[-0.01em] text-ink">Edit campaign</DialogTitle>
+        <DialogDescription className="mt-1 text-ui text-muted-foreground">A post counts when it tags the brand or uses a campaign hashtag, from the start date on</DialogDescription>
+        <form className="mt-5 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <L text="Name"><input className={field} value={f.name} onChange={set("name")} required /></L>
+          <L text="Client"><input className={field} value={f.client} onChange={set("client")} /></L>
+          <L text="Brand handle"><input className={field} value={f.brand} onChange={set("brand")} placeholder="@brand" /></L>
+          <L text="Hashtags"><input className={field} value={f.hashtags} onChange={set("hashtags")} placeholder="#DiwaliDrop" /></L>
+          <L text="Starts"><input className={field} type="date" value={f.starts} onChange={set("starts")} /></L>
+          <L text="Ends"><input className={field} type="date" value={f.ends} onChange={set("ends")} /></L>
+          <L text="Budget ₹"><input className={field} type="number" min="0" value={f.budget} onChange={set("budget")} /></L>
+          <L text="Goal"><input className={field} value={f.goal} onChange={set("goal")} maxLength={500} /></L>
+          <L text="Brief for creators" wide><textarea className={cn(field, "h-28 resize-y py-2")} value={f.brief} onChange={set("brief")} maxLength={5000} /></L>
+          <div className="mt-1 flex justify-end gap-2 sm:col-span-2"><button type="button" className={btn.ghost} onClick={onClose}>Cancel</button><button className={btn.primary} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</button></div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

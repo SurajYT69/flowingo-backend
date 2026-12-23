@@ -8,7 +8,7 @@ import { StatGrid } from "@/components/ui/stat";
 import { FilterChip, MultiChip } from "@/components/discover/filter-chip";
 import { CreatorRows, type SortKey } from "@/components/discover/creator-rows";
 import { SelectionBar } from "@/components/discover/selection-bar";
-import { ErrorNote, btn } from "@/components/ui/kit";
+import { Empty, ErrorNote, btn } from "@/components/ui/kit";
 import { api, csvUrl, type SearchQuery } from "@/lib/api";
 import { qk, useNiches } from "@/lib/queries";
 import type { CreatorRow, SearchFilters } from "@/lib/types";
@@ -136,7 +136,7 @@ export default function Discover() {
       <PageHeader title="Discover creators">
         <Link href="/suggestions/" className={btn.secondary}><Sparkles aria-hidden />Suggestions</Link>
         <Link href="/add/" className={btn.primary}><Plus aria-hidden />Add creators</Link>
-        <a href={csvUrl({ q: dq.trim(), name: "flowingo-search" })} className={btn.ghost}><Download aria-hidden />Export CSV</a>
+        <a href={csvUrl({ ...query, name: "flowingo-search" })} className={btn.ghost}><Download aria-hidden />Export CSV</a>
       </PageHeader>
 
       <label className="group relative flex h-14 items-center gap-3 rounded-xl bg-card px-5 shadow-[0_0_0_1px_var(--line-strong),0_2px_12px_-4px_rgb(0_0_0/.08)] transition-shadow duration-200 focus-within:shadow-[0_0_0_1px_var(--ink),0_8px_28px_-8px_rgb(0_0_0/.16)]">
@@ -188,6 +188,7 @@ export default function Discover() {
           <CreatorRows
             rows={rows}
             loading={res.isPending}
+            empty={anyFilter ? undefined : <Empty bare title="No creators yet" action={<Link href="/add/" className={btn.primary}><Plus aria-hidden />Add creators</Link>}>Paste Instagram handles to see their numbers, price range and risk.</Empty>}
             sort={sort}
             dir={dir}
             onSort={(k) => { if (k === sort) setDir(dir === "desc" ? "asc" : "desc"); else { setSort(k); setDir("desc"); } }}

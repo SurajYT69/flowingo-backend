@@ -14,6 +14,10 @@ POST   /api/influencers/lookup                       {handles, refresh}  fetch +
 GET    /api/influencers/creators/<u>                 full profile + this workspace's lists, pipeline, rate card
 GET    /api/influencers/creators/<u>/rate-card       INR estimate per deliverable (reel, carousel, photo, story)
 POST   /api/influencers/creators/<u>/brief           {campaign_id, goal, offer, language}  Gemini outreach + brief text (nothing is sent)
+POST   /api/influencers/creators/<u>/quote           {fee, kind, views}  a creator's quote vs our range for that format
+PUT    /api/influencers/creators/<u>/niches|youtube  this workspace's own niches (empty = automatic) / linked channel
+GET    /api/influencers/export.csv, /utm, /options   CSV of a search or list, UTM link, niches and stages for filters
+POST   /api/influencers/handles                      {text | sheet}  reads handles from a CSV or public Google Sheet (no lookup spent)
 GET    /api/influencers/suggestions                  accounts this workspace's creators tag, not looked up yet
 GET    /api/influencers/brands/<handle>              which of this workspace's creators tagged a brand
 GET|POST /api/influencers/lists, GET|DELETE /lists/<id>, POST /lists/<id>/items {usernames, note}, DELETE /lists/<id>/items/<u>
@@ -100,6 +104,26 @@ def saved(u):
     return (json.loads(r['raw']), json.loads(r['m']), r['fetched_at']) if r else (None, None, None)
 
 
+def overlay(m, niches):
+    """This workspace's own niches win over the shared automatic ones; the price depends on the niche, so it is worked out again."""
+    if not niches:
+        return m
+    import features
+    m = {**m, 'niches': json.loads(niches), 'niche_source': 'manual'}
+    return {**m, 'cost': features.cost(m)}
+
+
+def creators_of(ws, only=None):
+    """[(username, small raw, metrics, fetched_at)] for this workspace's creators, in one query. only: limit to these handles."""
+    if only is not None and not only:
+        return []
+    raw = ', '.join(f"'{k}', c.raw::json->>'{k}'" for k in ('name', 'profile_picture_url', 'biography', 'website'))
+    rs = rows(f'select c.username, json_build_object({raw}) as raw, c.m, c.fetched_at, e.niches from inf_lookups l join creators c on c.username = l.username '
+              'left join inf_creator_extra e on e.workspace_id = l.workspace_id and e.username = l.username where l.workspace_id = ?'
+              + (' and l.username = any(?)' if only is not None else ''), (ws, list(only)) if only is not None else (ws,))
+    return [(r['username'], r['raw'], overlay(json.loads(r['m']), r['niches']), r['fetched_at']) for r in rs]
+
+
 def age_h(iso):
     try:
         return (datetime.now(timezone.utc) - datetime.fromisoformat(str(iso))).total_seconds() / 3600
@@ -165,27 +189,123 @@ def lookup_ep():
 
 # ---------- search, profile, suggestions ----------
 
+def find():
+    """(result, error) for the search and the CSV: query text plus the filter chips, inside this workspace only."""
+    import engine
+    a, only = request.args, None
+    try:
+        num = lambda k, scale=1: float(a[k]) * scale if a.get(k) not in (None, '') else None
+        size = {'min_followers': num('min_f'), 'max_followers': num('max_f'), 'min_er': num('min_er', 0.01)}
+        lid = int(a['list']) if a.get('list') else None
+    except ValueError:
+        return None, (jsonify(error='filters must be numbers'), 400)
+    if a.get('risk') and a['risk'] not in engine.RISK_ORDER:
+        return None, (jsonify(error='risk must be low, medium or high'), 400)
+    if lid is not None:
+        if not own_list(lid):
+            return None, (jsonify(error='list not found'), 404)
+        only = [r['username'] for r in rows('select username from inf_list_items where list_id = ?', (lid,))]
+    sort = a.get('sort') if a.get('sort') in ('er_median', 'followers', 'views_median', 'posts_per_week') else 'er_median'
+    return engine.search(a.get('q', ''), sort, source=creators_of(g.ws, only), **size, niches=[n for n in a.get('niche', '').split(',') if n],
+                         languages=[a['lang']] if a.get('lang') else None, city_tier=a.get('tier') or None, max_risk=a.get('risk') or None), None
+
+
 @bp.get(P + '/creators')
 def search():
+    res, err = find()
+    if err:
+        return err
+    lim = request.args.get('limit', '50')
+    lim = min(int(lim), 500) if lim.isdigit() and int(lim) else 50
+    hits = [{k: v for k, v in r.items() if k != 'collabs'} for r in res['results'][:lim]]
+    return {'filters': res['filters'], 'total': len(res['results']), 'results': hits}
+
+
+@bp.get(P + '/export.csv')
+def export_csv():
     import engine
-    mine_ = my_set()
-    if request.args.get('list'):
-        lst = row('select id from inf_lists where id = ? and workspace_id = ?', (request.args['list'], g.ws))
-        if not lst:
-            return jsonify(error='list not found'), 404
-        mine_ &= {r['username'] for r in rows('select username from inf_list_items where list_id = ?', (lst['id'],))}
-    sort = request.args.get('sort') if request.args.get('sort') in ('er_median', 'followers', 'views_median', 'posts_per_week') else 'er_median'
-    res = engine.search(request.args.get('q', ''), sort)
-    hits = [{k: v for k, v in r.items() if k not in ('collabs',)} for r in res['results'] if r['username'] in mine_]
-    lim = min(int(request.args.get('limit', 50) or 50), 500)
-    return {'filters': res['filters'], 'total': len(hits), 'results': hits[:lim]}
+    res, err = find()
+    if err:
+        return err
+    name = re.sub(r'[^A-Za-z0-9]+', '-', request.args.get('name', ''))[:60].strip('-') or 'flowingo-creators'
+    return engine.to_csv(res['results']), 200, {'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': f'attachment; filename="{name}.csv"'}
+
+
+@bp.get(P + '/options')
+def options():
+    import niche_ai
+    return {'niches': niche_ai.NICHES, 'stages': STAGES, 'kinds': KINDS}
+
+
+@bp.get(P + '/utm')
+def utm():
+    import engine
+    a = request.args
+    if not a.get('url', '').strip():
+        return jsonify(error='give the landing page link'), 400
+    try:
+        return {'url': engine.utm(a['url'].strip(), a.get('campaign', ''), a.get('creator', ''))}
+    except ValueError:
+        return jsonify(error='that link looks wrong'), 400
+
+
+@bp.post(P + '/handles')
+def read_handles():
+    """Handles from a CSV text or a public Google Sheet, so the person sees what a batch will cost before any lookup."""
+    if (stop := deny()):
+        return stop
+    import engine
+    b = request.get_json(silent=True) or {}
+    text = str(b.get('text') or '')[:2_000_000]
+    if b.get('sheet'):
+        try:
+            text = engine.sheet_csv(str(b['sheet']).strip())
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        except Exception:
+            return jsonify(error='Could not open that sheet. Check the link and that it is shared as "Anyone with the link"'), 400
+    hs = [h for h in engine.handles_from_text(text) if re.fullmatch(r'[a-z0-9._]{2,30}', h)]
+    have = my_set()
+    return {'handles': hs[:300], 'found': len(hs), 'already': [h for h in hs[:300] if h in have], 'left': max(quota() - used(g.ws), 0)}
+
+
+@bp.put(P + '/creators/<u>/niches')
+def set_niches(u):
+    if (stop := deny()):
+        return stop
+    import niche_ai
+    u, ns = clean(u), (request.get_json(silent=True) or {}).get('niches') or []
+    if not mine(u):
+        return not_found(u)
+    bad = [n for n in ns if n not in niche_ai.NICHES] if isinstance(ns, list) else ['?']
+    if bad or len(ns) > 3:
+        return jsonify(error='pick up to 3 niches from the list'), 400
+    run('insert into inf_creator_extra (workspace_id, username, niches) values (?, ?, ?) on conflict (workspace_id, username) '
+        'do update set niches = excluded.niches, updated_at = now()', (g.ws, u, json.dumps(ns) if ns else None))
+    return {'username': u, 'niches': ns, 'automatic': not ns}
+
+
+@bp.put(P + '/creators/<u>/youtube')
+def set_youtube(u):
+    if (stop := deny()):
+        return stop
+    import youtube
+    u, h = clean(u), str((request.get_json(silent=True) or {}).get('handle') or '').strip()[:100]
+    if not mine(u):
+        return not_found(u)
+    data = youtube.channel(h) if h else None   # empty = unlink
+    if data and 'error' in data:
+        return jsonify(error=data['error'].get('message') or 'YouTube did not answer'), 400
+    run('insert into inf_creator_extra (workspace_id, username, youtube) values (?, ?, ?) on conflict (workspace_id, username) '
+        'do update set youtube = excluded.youtube, updated_at = now()', (g.ws, u, json.dumps(data) if data else None))
+    return {'username': u, 'youtube': data}
 
 
 def rate_card(m):
     import features
     base = features.cost(m)
     mult = features.CFG['cost_model'].get('deliverables') or {'reel': 1.0}
-    r = lambda x: int(round(x / 500.0) * 500) if x >= 1000 else int(round(x, -2))
+    r = lambda x: int(round(x / 500.0) * 500) if x >= 1000 else max(int(round(x, -2)), 100)
     return {'per_deliverable_inr': {k: {'low': r(base['low'] * v), 'high': r(base['high'] * v)} for k, v in mult.items()},
             'basis': base['basis'], 'note': base['note'] + '. Carousel/photo/story = reel estimate x config cost_model.deliverables (rule of thumb).'}
 
@@ -200,6 +320,11 @@ def creator(u):
     if not c:
         return jsonify(error='No saved data (it may have been removed). Look it up again.'), 404
     touch(u)
+    import youtube
+    x = row('select niches, youtube from inf_creator_extra where workspace_id = ? and username = ?', (g.ws, u)) or {}
+    c['metrics'] = overlay(c['metrics'], x.get('niches'))
+    c.update(youtube=json.loads(x['youtube']) if x.get('youtube') else None, youtube_enabled=bool(youtube.key()),
+             youtube_hint=youtube.find_handle(f"{c.get('biography', '')} {c.get('website', '')}"))
     c.pop('lists', None)
     c.pop('pipeline', None)
     lists = rows('select l.id, l.name from inf_lists l join inf_list_items i on i.list_id = l.id where l.workspace_id = ? and i.username = ?', (g.ws, u))
@@ -214,8 +339,41 @@ def rate_card_ep(u):
     u = clean(u)
     if not mine(u):
         return not_found(u)
-    _, m, _ = saved(u)
+    m = priced(u)
     return {'username': u, 'followers': m.get('followers'), **rate_card(m)} if m else (jsonify(error='no saved data'), 404)
+
+
+def priced(u):
+    got = creators_of(g.ws, [u])
+    return got[0][2] if got else None
+
+
+def judge_quote(fee, kind, card, views=None):
+    """Pure. A quote against our own range for that format. The India CPV bands are shown next to it, not used for the verdict:
+    they are much lower than real reel rate cards, so they would call our own estimate overpriced."""
+    rng = card['per_deliverable_inr'][kind]
+    verdict = 'below' if fee < rng['low'] else 'above' if fee > rng['high'] else 'within'
+    return {'fee_inr': fee, 'kind': kind, 'range_inr': rng, 'verdict': verdict,
+            'off_pct': round((fee / rng['high'] - 1) * 100) if verdict == 'above' else round((1 - fee / rng['low']) * 100) if verdict == 'below' else 0,
+            'expected_views': views, 'cost_per_view_inr': round(fee / views, 2) if views and kind == 'reel' else None,
+            'note': 'Compared with our estimate for this creator. Usage rights, whitelisting and exclusivity cost extra.'}
+
+
+@bp.post(P + '/creators/<u>/quote')
+def quote(u):
+    u, b = clean(u), request.get_json(silent=True) or {}
+    if not mine(u):
+        return not_found(u)
+    m, kind = priced(u), b.get('kind') or 'reel'
+    if not m:
+        return jsonify(error='no saved data'), 404
+    try:
+        fee, views = float(b.get('fee') or 0), float(b['views']) if b.get('views') not in (None, '') else m.get('views_median')
+    except (TypeError, ValueError):
+        return jsonify(error='fee and views must be numbers'), 400
+    if kind not in KINDS or not 0 < fee < 1e9:
+        return jsonify(error=f'give a fee in rupees and a format: {", ".join(KINDS)}'), 400
+    return {'username': u, **judge_quote(fee, kind, rate_card(m), views)}
 
 
 @bp.get(P + '/suggestions')
@@ -265,9 +423,9 @@ def one_list(i):
     if not lst:
         return jsonify(error='list not found'), 404
     items = rows('select username, note, added_at from inf_list_items where list_id = ? order by added_at', (i,))
-    out = []
+    have, out = {u: (raw, m, at) for u, raw, m, at in creators_of(g.ws, [it['username'] for it in items])}, []
     for it in items:
-        raw, m, at = saved(it['username'])
+        raw, m, at = have.get(it['username'], (None, None, None))
         out.append({**plain(it), **({k: v for k, v in engine.row_of(it['username'], raw, m, at).items() if k != 'collabs'} if m else {'removed': True})})
     return {**plain(lst), 'creators': out}
 
@@ -292,7 +450,7 @@ def list_add(i):
         if not mine(u):
             missing.append(u)
             continue
-        run('insert into inf_list_items (list_id, username, note) values (?, ?, ?) on conflict (list_id, username) do update set note = excluded.note',
+        run('insert into inf_list_items (list_id, username, note) values (?, ?, ?) on conflict (list_id, username) do ' + ('update set note = excluded.note' if 'note' in b else 'nothing'),
             (i, u, str(b.get('note') or '')[:500]))
         touch(u)
         added.append(u)
@@ -313,10 +471,12 @@ def list_remove(i, u):
 
 @bp.get(P + '/pipeline')
 def pipeline():
-    out = []
-    for p in rows('select * from inf_pipeline where workspace_id = ? order by updated_at desc', (g.ws,)):
-        raw, m, _ = saved(p['username'])
-        out.append({**plain(p), 'name': raw and raw.get('name'), 'followers': m and m.get('followers'), 'er_median': m and m.get('er_median')})
+    ps, out = rows('select * from inf_pipeline where workspace_id = ? order by updated_at desc', (g.ws,)), []
+    have = {u: (raw, m) for u, raw, m, _ in creators_of(g.ws, [p['username'] for p in ps])}
+    for p in ps:
+        raw, m = have.get(p['username'], ({}, {}))
+        out.append({**plain(p), 'name': raw.get('name'), 'picture': raw.get('profile_picture_url'), 'followers': m.get('followers'),
+                    'er_median': m.get('er_median'), 'cost': m.get('cost')})
     return {'stages': STAGES, 'creators': out, 'counts': {s: sum(p['stage'] == s for p in out) for s in STAGES}}
 
 
@@ -554,8 +714,11 @@ def match_campaign(ws, cid, max_age_h=12, budget=None):
         recent = lambda d: d['status'] == 'posted' and (not d['posted_at'] or d['posted_at'] > datetime.now(timezone.utc) - timedelta(days=30))
         if not any(d['status'] == 'planned' and d['kind'] != 'story' or recent(d) for d in mine_):
             continue
-        if blocked(u) or engine.busy() or (budget is not None and budget[0] <= 0):
+        if blocked(u) or (budget is not None and budget[0] <= 0):
             continue
+        if engine.busy():
+            out['errors'].append("Instagram's hourly limit is reached. The rest is checked automatically later")
+            break
         if budget is not None:
             budget[0] -= 1
         raw = engine.fetch(u, max_age_h)
@@ -576,7 +739,8 @@ def match_campaign(ws, cid, max_age_h=12, budget=None):
             if d['status'] == 'posted' and d['shortcode'] in by_sc:
                 p = by_sc[d['shortcode']]
                 run('update inf_deliverables set likes = ?, comments = ?, views = ?, stats_at = now(), media_id = coalesce(media_id, ?), '
-                    'posted_at = coalesce(posted_at, ?) where id = ?', (p['likes'], p['comments'], p['views'], p['id'], p['ts'], d['id']))
+                    'posted_at = coalesce(posted_at, ?), disclosure = ? where id = ?',
+                    (p['likes'], p['comments'], p['views'], p['id'], p['ts'], check_asci_disclosure(p.get('caption'))['status'], d['id']))
                 run('insert into post_snapshots (shortcode, at, likes, comments, views) values (?, ?, ?, ?, ?) on conflict do nothing',
                     (p['shortcode'], engine.now_iso(), p['likes'], p['comments'], p['views']))
                 out['refreshed'] += 1
@@ -602,31 +766,44 @@ def report(i):
         return jsonify(error='campaign not found'), 404
     t = datetime.now(IST).date()
     ds = rows('select * from inf_deliverables where campaign_id = ? order by due nulls last, id', (i,))
-    tot = {'fee': 0.0, 'likes': 0, 'comments': 0, 'views': 0, 'emv': 0}
-    out = []
+    tot = {'fee': 0.0, 'fee_posted': 0.0, 'likes': 0, 'comments': 0, 'views': 0, 'emv': 0}
+    out, fee_viewed = [], 0.0   # cost per view must not count posts that have no views (carousels, posts still to come)
+    have = {u: (raw, m) for u, raw, m, _ in creators_of(g.ws, {d['username'] for d in ds})}
     for d in ds:
+        raw, m = have.get(d['username'], ({}, {}))
+        post = next((p for p in m.get('posts', []) if d['shortcode'] and p.get('shortcode') == d['shortcode']), {})
         eng = (d['likes'] or 0) + (d['comments'] or 0)
         fee = float(d['fee']) if d['fee'] is not None else None
         emv = features.emv(d['views'] or 0, eng) if d['status'] == 'posted' else 0
-        out.append({**plain(d), 'engagements': eng if d['status'] == 'posted' else None, 'emv': emv,
+        fol = m.get('followers')
+        out.append({**plain(d), 'name': raw.get('name'), 'picture': raw.get('profile_picture_url'), 'thumb': post.get('thumb'),
+                    'er': round(eng / fol, 5) if fol and d['status'] == 'posted' and d['likes'] is not None else None,
+                    'disclosure': d['disclosure'] or (check_asci_disclosure(post['caption'])['status'] if post else None),
+                    'engagements': eng if d['status'] == 'posted' and d['likes'] is not None else None, 'emv': emv,
                     'cpv': round(fee / d['views'], 3) if fee and d['views'] else None, 'cpe': round(fee / eng, 2) if fee and eng else None,
                     'missed': d['status'] == 'planned' and d['due'] is not None and d['due'] < t})
         if d['status'] != 'cancelled':
             tot['fee'] += fee or 0
         if d['status'] == 'posted':
+            tot['fee_posted'] += fee or 0
+            fee_viewed += (fee or 0) if d['views'] else 0
             tot['likes'] += d['likes'] or 0
             tot['comments'] += d['comments'] or 0
             tot['views'] += d['views'] or 0
             tot['emv'] += emv
     tot['engagements'] = tot['likes'] + tot['comments']
-    tot.update(cpe=round(tot['fee'] / tot['engagements'], 2) if tot['fee'] and tot['engagements'] else None,
-               cpv=round(tot['fee'] / tot['views'], 3) if tot['fee'] and tot['views'] else None,
-               cpm=round(tot['fee'] / tot['views'] * 1000, 2) if tot['fee'] and tot['views'] else None,
-               roi_emv=round(tot['emv'] / tot['fee'], 2) if tot['fee'] else None,
+    live = tot['fee_posted']
+    tot.update(cpe=round(live / tot['engagements'], 2) if live and tot['engagements'] else None,
+               cpv=round(fee_viewed / tot['views'], 3) if fee_viewed and tot['views'] else None,
+               cpm=round(fee_viewed / tot['views'] * 1000, 2) if fee_viewed and tot['views'] else None,
+               roi_emv=round(tot['emv'] / live, 2) if live else None,
                budget=float(c['budget']) if c['budget'] is not None else None,
                budget_left=round(float(c['budget']) - tot['fee'], 2) if c['budget'] is not None else None)
     status = {s: sum(d['status'] == s for d in ds) for s in ('planned', 'posted', 'cancelled')}
+    checked = [x for x in out if x['status'] == 'posted' and x['disclosure']]
     return {'campaign': plain(c), 'totals': tot, 'status': {**status, 'missed': sum(x['missed'] for x in out)}, 'deliverables': out,
+            'ad_label': {'checked': len(checked), 'missing': sum(x['disclosure'] != 'properly_disclosed' for x in checked),
+                         'note': "Read from the caption. Instagram's own paid partnership label is not in the API, so check the post before you raise it."},
             'chart': {'id': 'campaign_creators', 'title': 'Views and engagements per creator',
                       'rows': [{'username': x['username'], 'kind': x['kind'], 'views': x['views'], 'engagements': x['engagements']}
                                for x in out if x['status'] == 'posted']},
@@ -677,7 +854,7 @@ def brief(u):
 # ---------- creator removal (public) + retention ----------
 
 DATA_TABLES = ('creators', 'history', 'ai_tags', 'niche_overrides', 'youtube', 'failures', 'fetch_cache')
-PUBLIC_DATA = DATA_TABLES + ('inf_lookups', 'competitor_daily', 'competitor_posts')  # Instagram data copies, shared or per workspace
+PUBLIC_DATA = DATA_TABLES + ('inf_lookups', 'inf_creator_extra', 'competitor_daily', 'competitor_posts')  # Instagram data copies, shared or per workspace
 MAX_VERIFY_TRIES = 5
 
 
@@ -801,6 +978,7 @@ def retention(days=RETAIN_DAYS, limit=500):
         'and not exists (select 1 from inf_list_items i join inf_lists s on s.id = i.list_id where s.workspace_id = l.workspace_id and i.username = l.username) '
         'and not exists (select 1 from inf_pipeline p where p.workspace_id = l.workspace_id and p.username = l.username) '
         'and not exists (select 1 from inf_deliverables d where d.workspace_id = l.workspace_id and d.username = l.username)', (cut,))
+    run('delete from inf_creator_extra e where not exists (select 1 from inf_lookups l where l.workspace_id = e.workspace_id and l.username = e.username)')
     stale = [r['username'] for r in rows(
         'select c.username from creators c where not exists (select 1 from inf_lookups l where l.username = c.username) '
         'and c.username not in (select username from list_items union select username from pipeline union select username from campaign_posts '
@@ -872,7 +1050,7 @@ def check_asci_disclosure(caption):
     if DENIAL_RE.search(low):
         return {'status': 'denied_sponsorship', 'disclosed': False, 'tags_found': [],
                 'note': 'Caption explicitly states this post is NOT sponsored.'}
-    found = [t for t in DISCLOSURE_TAGS if t in low]
+    found = [t for t in DISCLOSURE_TAGS if re.search(re.escape(t) + r'(?!\w)', low)]  # '#ad' is not '#adventure'
     if found:
         return {'status': 'properly_disclosed', 'disclosed': True, 'tags_found': found,
                 'note': 'Disclosure tag found.'}
@@ -986,6 +1164,14 @@ def _test():
     assert cpv_band(0.08)['band'] == 'exceptional' and cpv_band(0.20)['band'] == 'excellent' and cpv_band(1.5)['band'] == 'needs_context'
     assert real_er_band(25_000, 0.015)['band'] == 'high' and real_er_band(25_000, 0.005)['band'] == 'average'
     assert check_asci_disclosure('Loving this #ad #sponsored')['status'] == 'properly_disclosed'
+    assert check_asci_disclosure('Hills #adventure #adidas')['status'] == 'unclear' and check_asci_disclosure('Glow serum #ad.')['disclosed']
+    card = {'per_deliverable_inr': {'reel': {'low': 6000, 'high': 18000}, 'carousel': {'low': 4000, 'high': 12500}}}
+    q = lambda *a: judge_quote(*a)
+    assert q(9000, 'reel', card, 12000)['verdict'] == 'within' and q(9000, 'reel', card, 12000)['cost_per_view_inr'] == 0.75
+    assert (q(27000, 'reel', card)['verdict'], q(27000, 'reel', card)['off_pct']) == ('above', 50) and q(3000, 'reel', card)['off_pct'] == 50
+    assert q(5000, 'carousel', card, 900)['cost_per_view_inr'] is None
+    m = {'followers': 20000, 'views_median': 10000, 'niches': ['comedy'], 'cost': 1}
+    assert overlay(m, None) is m and overlay(m, '["food"]')['niches'] == ['food'] and m['niches'] == ['comedy'] and overlay(m, '["food"]')['cost']['low'] > 0
     assert check_asci_disclosure('Not sponsored, bought it myself')['status'] == 'denied_sponsorship'
     assert check_asci_disclosure('Use code SAVE20 link in bio')['status'] == 'likely_hidden'
     assert 0 <= authenticity_breakdown(0.01, 20_000, 2.5, 0.1)['score'] <= 100

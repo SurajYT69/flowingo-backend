@@ -84,29 +84,6 @@ def r_creator(u):
     return c
 
 
-@app.post('/api/niche/<u>')
-def r_niche(u):
-    return {'niches': niche_ai.set_override(u, body().get('niches') or [])}
-
-
-@app.post('/api/youtube/<u>')
-def r_youtube(u):
-    return youtube.link(u, body().get('handle', ''))
-
-
-@app.post('/api/fetch')
-def r_fetch():
-    b = body()
-    text = b.get('handles', '')
-    if b.get('sheet'):
-        try:
-            text += '\n' + engine.sheet_csv(b['sheet'].strip())
-        except Exception as e:
-            return {'error': f'Could not read that sheet: {e}'}, 400
-    handles = engine.handles_from_text(text)[:30]  # ponytail: synchronous, 30 per request; add a job queue when batches grow
-    return jsonify([{'handle': h, 'ok': ok, 'message': msg} for h, ok, msg in engine.add(handles, delay=0.5)])
-
-
 @app.get('/api/suggestions')
 def r_suggestions():
     return jsonify(engine.suggestions())
@@ -122,52 +99,14 @@ def r_lists():
     return jsonify(engine.lists())
 
 
-@app.post('/api/lists')
-def r_list_new():
-    b = body()
-    return {'id': engine.create_list(b.get('name', ''), b.get('client', ''))}
-
-
-@app.post('/api/lists/<int:i>/items')
-def r_list_item(i):
-    b = body()
-    engine.list_set(i, b['username'], b.get('on', True), b.get('note', ''))
-    return {'ok': True}
-
-
-@app.delete('/api/lists/<int:i>')
-def r_list_del(i):
-    engine.delete_list(i)
-    return {'ok': True}
-
-
 @app.get('/api/campaigns')
 def r_camps():
     return jsonify(engine.campaigns())
 
 
-@app.post('/api/campaigns')
-def r_camp_new():
-    b = body()
-    return {'id': engine.create_campaign(b.get('name', ''), b.get('client', ''), b.get('brand', ''), b.get('budget') or None)}
-
-
 @app.get('/api/campaigns/<int:i>')
 def r_camp(i):
     return engine.campaign_report(i) or not_found()
-
-
-@app.post('/api/campaigns/<int:i>/posts')
-def r_camp_post(i):
-    b = body()
-    ok, msg = engine.add_campaign_post(i, b.get('url', ''), b.get('username', ''), b.get('cost') or None)
-    return {'ok': ok, 'message': msg}
-
-
-@app.post('/api/campaigns/<int:i>/refresh')
-def r_camp_refresh(i):
-    engine.refresh_campaign(i)
-    return jsonify(engine.campaign_report(i))
 
 
 @app.get('/api/utm')
@@ -179,17 +118,6 @@ def r_utm():
 @app.get('/api/pipeline')
 def r_pipe():
     return {'stages': engine.STAGES, 'items': engine.pipeline()}
-
-
-@app.post('/api/pipeline/<u>')
-def r_pipe_set(u):
-    return jsonify(engine.set_pipeline(u, **body()))
-
-
-@app.delete('/api/pipeline/<u>')
-def r_pipe_del(u):
-    engine.remove_pipeline(u)
-    return {'ok': True}
 
 
 @app.get('/api/account')
@@ -231,6 +159,8 @@ def r_img():
 
 @app.route('/api/<path:_>', methods=['GET', 'POST', 'DELETE'])
 def r_api_missing(_):
+    if request.method != 'GET':  # the old screens' writes, removed 2026-12-24: a tab left open must not write to the old tables
+        return jsonify(error='This screen has been updated. Reload the page.'), 410
     return not_found()
 
 

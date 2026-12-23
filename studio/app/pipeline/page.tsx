@@ -15,6 +15,7 @@ import { qk, usePipeline } from "@/lib/queries";
 import type { Pipeline, PipelineItem } from "@/lib/types";
 import { cap, compact, costRange, pct } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { toast } from "@/components/ui/toast";
 
 const msg = (u: string) => `Hi! I'm reaching out from our agency about a paid Instagram collaboration. We loved your recent posts, @${u}. Could you share your rates and availability?`;
 
@@ -31,10 +32,10 @@ export default function PipelinePage() {
       if (prev) qc.setQueryData<Pipeline>(qk.pipeline, { ...prev, items: prev.items.map((i) => (i.username === u ? { ...i, stage } : i)) });
       return { prev };
     },
-    onError: (_e, _v, ctx) => ctx?.prev && qc.setQueryData(qk.pipeline, ctx.prev),
+    onError: (e, _v, ctx) => { if (ctx?.prev) qc.setQueryData(qk.pipeline, ctx.prev); toast(e.message); },
     onSettled: () => { qc.invalidateQueries({ queryKey: qk.pipeline }); qc.invalidateQueries({ queryKey: ["creator"] }); },
   });
-  const remove = useMutation({ mutationFn: (u: string) => api.removeFromPipeline(u), onSuccess: () => qc.invalidateQueries({ queryKey: qk.pipeline }) });
+  const remove = useMutation({ mutationFn: (u: string) => api.removeFromPipeline(u), onSuccess: () => qc.invalidateQueries({ queryKey: qk.pipeline }), onError: (e) => toast(e.message) });
 
   const stages = p.data?.stages || [];
   const activePhoneStage = phoneStage || stages.find((s) => p.data?.items.some((i) => i.stage === s)) || stages[0] || "";

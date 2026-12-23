@@ -6,7 +6,7 @@ import json, sys, traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import audit, engine, niche_ai, planner, youtube  # noqa: E402
+import audit, engine, niche_ai, planner  # noqa: E402
 
 SLIM = ('username', 'name', 'sub_niche', 'content_style', 'content_language', 'brand_safe', 'followers', 'er_median', 'views_median', 'posts_per_week', 'niches', 'languages', 'cities',
         'tier', 'last_post', 'sponsored_share', 'contact_email')
@@ -21,16 +21,33 @@ def slim(r):
     return out
 
 
+# ---------- creators: friendly-name tools over the workspace API (since 2026-12-24 nothing here touches the old global tables) ----------
+
+I = '/api/influencers'
+bad = lambda r: isinstance(r, dict) and bool(r.get('error'))
+
+
+def app_url(path):
+    from modules import tracking
+    return (tracking.link_base() or 'http://127.0.0.1:8787') + path
+
+
 def t_search(query='', limit=10, sort='er_median'):
-    res = engine.search(query, sort=sort)
-    return {'understood_filters': {k: v for k, v in res['filters'].items() if v}, 'total': len(res['results']),
-            'creators': [slim(r) for r in res['results'][:int(limit)]]}
+    res = ws_call('GET', I + '/creators' + qs(q=query, limit=int(limit), sort=sort))
+    if bad(res):
+        return res
+    return {'understood_filters': {k: v for k, v in res['filters'].items() if v}, 'total': res['total'], 'creators': [slim(r) for r in res['results']]}
+
+
+def saved_creator(username):
+    from urllib.parse import quote
+    return ws_call('GET', f"{I}/creators/{quote(str(username).strip().lstrip('@'), safe='')}")
 
 
 def t_creator(username):
-    c = engine.creator(username.lstrip('@'))
-    if not c:
-        return {'error': f'@{username} is not saved. Use add_creators first.'}
+    c = saved_creator(username)
+    if bad(c):
+        return c
     m = c['metrics']
     return {**slim({**m, 'username': c['username'], 'name': c.get('name')}), 'biography': c.get('biography'),
             'risk_reasons': (m.get('risk') or {}).get('reasons'), 'by_format': m.get('by_kind'), 'collabs': m.get('collabs'),
@@ -39,38 +56,41 @@ def t_creator(username):
 
 
 def t_add(handles):
-    return [{'handle': h, 'ok': ok, 'note': msg} for h, ok, msg in engine.add(engine.handles_from_text(handles)[:30], delay=0.5)]
+    return ws_call('POST', I + '/lookup', {'handles': engine.handles_from_text(handles)[:30]})
 
 
 def t_brand(brand):
-    return engine.brand_report(brand)
+    return ws_call('GET', f"{I}/brands/{brand.strip().lstrip('@')}")
 
 
 def t_suggestions(limit=20):
-    return engine.suggestions()[:int(limit)]
+    res = ws_call('GET', I + '/suggestions')
+    return res if bad(res) else res['suggestions'][:int(limit)]
 
 
 def t_lists():
-    return engine.lists()
+    res = ws_call('GET', I + '/lists')
+    return res if bad(res) else res['lists']
+
+
+def list_named(name):
+    res = t_lists()
+    return None if bad(res) else next((l for l in res if l['name'].lower() == name.strip().lower()), None)
 
 
 def t_shortlist(list_name, usernames, client=''):
-    lst = next((l for l in engine.lists() if l['name'].lower() == list_name.lower()), None)
-    lid = lst['id'] if lst else engine.create_list(list_name, client)
-    names = [u.strip().lstrip('@') for u in (usernames if isinstance(usernames, list) else str(usernames).replace(',', ' ').split()) if u.strip()]
-    for u in names:
-        engine.list_set(lid, u)
-    return {'list_id': lid, 'added': names, 'report_url': f'http://127.0.0.1:8787/report.html?list={lid}'}
+    lst = list_named(list_name) or ws_call('POST', I + '/lists', {'name': list_name, 'client': client})
+    if bad(lst):
+        return lst
+    res = ws_call('POST', f"{I}/lists/{lst['id']}/items", {'usernames': names_of(usernames)})
+    return res if bad(res) else {'list_id': lst['id'], **res, 'report_url': app_url(f"/report/?list={lst['id']}")}
 
 
 def t_campaign(campaign_id=None):
     if campaign_id is None:
-        return engine.campaigns()
-    r = engine.campaign_report(int(campaign_id))
-    if r:
-        for p in r['posts']:
-            p.pop('snapshots', None)
-    return r
+        res = ws_call('GET', I + '/campaigns')
+        return res if bad(res) else res['campaigns']
+    return ws_call('GET', f'{I}/campaigns/{int(campaign_id)}/report')
 
 
 def names_of(usernames):
@@ -78,9 +98,9 @@ def names_of(usernames):
 
 
 def t_posts(username, limit=25):
-    c = engine.creator(username.lstrip('@'))
-    if not c:
-        return {'error': f'@{username} is not saved. Use add_creators first.'}
+    c = saved_creator(username)
+    if bad(c):
+        return c
     keep = ('date', 'kind', 'er', 'likes', 'comments', 'views', 'sponsored', 'url', 'caption')
     return [{k: p.get(k) for k in keep} for p in c['metrics']['posts'][:int(limit)]]
 
@@ -88,62 +108,80 @@ def t_posts(username, limit=25):
 def t_compare(usernames):
     out = []
     for u in names_of(usernames)[:10]:
-        c = engine.creator(u)
-        out.append(slim({**c['metrics'], 'username': c['username'], 'name': c.get('name')}) if c else {'username': u, 'error': 'not saved'})
+        c = saved_creator(u)
+        out.append({'username': u, 'error': 'not in this workspace'} if bad(c) else slim({**c['metrics'], 'username': c['username'], 'name': c.get('name')}))
     return out
 
 
 def t_refresh(usernames=''):
-    names = names_of(usernames) or [r[0] for r in engine.db().execute('select username from creators')]
-    return [{'handle': h, 'ok': ok, 'note': msg} for h, ok, msg in engine.add(names[:30], delay=0.5)]
+    names = names_of(usernames)
+    return ws_call('POST', I + '/lookup', {'handles': names[:30], 'refresh': True}) if names else {'error': 'Give the handles to refresh (max 30). Each one uses a lookup.'}
 
 
 def t_sheet(url):
-    return t_add(' '.join(engine.handles_from_text(engine.sheet_csv(url))))
+    res = ws_call('POST', I + '/handles', {'sheet': url})
+    if bad(res):
+        return res
+    new = [h for h in res['handles'] if h not in res['already']]
+    done = ws_call('POST', I + '/lookup', {'handles': new[:30]}) if new else {'results': []}
+    return {**done, 'in_sheet': res['found'], 'already_saved': len(res['already']), 'not_fetched_yet': new[30:]}
 
 
 def t_export(query=''):
-    path = Path(__file__).parent / 'exports' / f"creators-{engine.now_iso()[:10]}.csv"
-    path.parent.mkdir(exist_ok=True)
-    rows = engine.search(query)['results']
-    path.write_text(engine.to_csv(rows), encoding='utf-8')
-    return {'file': str(path), 'creators': len(rows)}
+    res = ws_call('GET', I + '/export.csv' + qs(q=query))
+    if bad(res):
+        return res
+    out = {'creators': max(len(res['text'].splitlines()) - 1, 0), 'csv': res['text']}
+    try:
+        path = Path(__file__).parent / 'exports' / f"creators-{engine.now_iso()[:10]}.csv"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(res['text'], encoding='utf-8')
+        return {'file': str(path), 'creators': out['creators']}
+    except OSError:  # hosted server: read-only disk, so the text itself is the answer
+        return out
 
 
 def t_unshortlist(list_name, usernames):
-    lst = next((l for l in engine.lists() if l['name'].lower() == list_name.lower()), None)
+    lst = list_named(list_name)
     if not lst:
         return {'error': f'No shortlist named {list_name}'}
     for u in names_of(usernames):
-        engine.list_set(lst['id'], u, on=False)
+        res = ws_call('DELETE', f"{I}/lists/{lst['id']}/items/{u}")
+        if bad(res):
+            return res
     return {'list_id': lst['id'], 'removed': names_of(usernames)}
 
 
 def t_shortlist_view(list_name):
-    lst = next((l for l in engine.lists() if l['name'].lower() == list_name.lower()), None)
+    lst = list_named(list_name)
     if not lst:
         return {'error': f'No shortlist named {list_name}'}
-    return {**lst, 'report_url': f"http://127.0.0.1:8787/report.html?list={lst['id']}", 'creators': [slim(r) for r in engine.search('', list_id=lst['id'])['results']]}
+    res = ws_call('GET', f"{I}/lists/{lst['id']}")
+    return res if bad(res) else {**lst, 'report_url': app_url(f"/report/?list={lst['id']}"),
+                                 'creators': [{'username': r['username'], 'note': r.get('note')} if r.get('removed') else {**slim(r), 'note': r.get('note')} for r in res['creators']]}
 
 
 def t_pipeline(username=None, stage=None, email=None, phone=None, rate=None, notes=None):
-    if not username:
-        return {'stages': engine.STAGES, 'creators': [{k: v for k, v in r.items() if k != 'picture'} for r in engine.pipeline()]}
-    return {'username': username.lstrip('@'), **engine.set_pipeline(username, stage=stage, email=email, phone=phone, rate=rate, notes=notes)}
+    return t_inf_pipeline(username or '', stage=stage, email=email, phone=phone, rate=rate, notes=notes)
 
 
 def t_new_campaign(name, client='', brand='', budget=None):
-    return {'campaign_id': engine.create_campaign(name, client, brand, budget)}
+    res = ws_call('POST', I + '/campaigns', {'name': name, 'client': client, 'brand': brand, 'budget': budget})
+    return res if bad(res) else {'campaign_id': res['id']}
 
 
 def t_campaign_post(campaign_id, url, username, cost=None):
-    ok, note = engine.add_campaign_post(int(campaign_id), url, username, cost)
-    return {'ok': ok, 'note': note}
+    kind = 'reel' if '/reel' in url else 'photo'
+    c = saved_creator(username)
+    if not bad(c):  # a /p/ link does not say whether it is a photo or a carousel
+        kind = next((p['kind'] for p in c['metrics']['posts'] if p.get('shortcode') == engine.shortcode(url) and p['kind'] in ('reel', 'carousel', 'photo')), kind)
+    res = ws_call('POST', f'{I}/campaigns/{int(campaign_id)}/deliverables', {'username': username, 'url': url, 'fee': cost, 'kind': kind})
+    return res if bad(res) else {'ok': True, 'deliverable': res['deliverables'][0], 'numbers': ws_call('POST', f'{I}/campaigns/{int(campaign_id)}/match')}
 
 
 def t_campaign_refresh(campaign_id):
-    engine.refresh_campaign(int(campaign_id))
-    return t_campaign(campaign_id)
+    res = ws_call('POST', f'{I}/campaigns/{int(campaign_id)}/match')
+    return res if bad(res) else {**t_campaign(campaign_id), 'match': res}
 
 
 def t_utm(url, campaign, creators):
@@ -151,18 +189,25 @@ def t_utm(url, campaign, creators):
 
 
 def t_niche(username, niches=''):
-    clean = niche_ai.set_override(username.lstrip('@'), names_of(niches))
-    return {'username': username.lstrip('@'), 'niches': clean or 'automatic (Gemini)', 'allowed': niche_ai.NICHES}
+    res = ws_call('PUT', f"{I}/creators/{username.strip().lstrip('@')}/niches", {'niches': names_of(niches)})
+    return {**res, 'allowed': niche_ai.NICHES}
 
 
 def t_retag(usernames='', force=False):
-    return niche_ai.tag(set(names_of(usernames)) or None, force=bool(force))
+    from modules.influencers import my_set
+    mine = my_set(int(current_auth()['ws']))  # tags are shared, so only creators this workspace has
+    return niche_ai.tag((set(names_of(usernames)) & mine) if usernames else mine, force=bool(force))
 
 
 def t_youtube(username, channel=''):
     if channel:
-        return youtube.link(username.lstrip('@'), channel)
-    return youtube.get(username.lstrip('@')) or {'error': 'No YouTube channel linked. Pass channel (e.g. @handle) to link one.'}
+        return ws_call('PUT', f"{I}/creators/{username.strip().lstrip('@')}/youtube", {'handle': channel})
+    c = saved_creator(username)
+    return c if bad(c) else c.get('youtube') or {'error': 'No YouTube channel linked. Pass channel (e.g. @handle) to link one.'}
+
+
+def t_inf_quote(username, fee, kind='reel', views=None):
+    return ws_call('POST', f"{I}/creators/{username.strip().lstrip('@')}/quote", {'fee': fee, 'kind': kind, 'views': views})
 
 
 def t_add_client(handle, competitors='', token_env='', notes=''):
@@ -193,11 +238,16 @@ def current_auth():
     return _auth_ctx or {'ws': int(engine.env().get('MCP_WORKSPACE') or 1), 'uid': 'mcp', 'role': 'owner', 'scope': 'read write', 'auth': 'static'}
 
 
+READ_POSTS = ('/compliance/check', '/invoice/calc', '/quote/verify', '/quote', '/handles')  # calculators and parsers: POST, but nothing is saved
+
+
 def ws_call(method, path, body=None):
     """Run a module endpoint in-process as the authenticated workspace/member (defaults to MCP_WORKSPACE owner)."""
     from flask import g, request
     import server
     ctx = current_auth()
+    if method != 'GET' and 'write' not in str(ctx.get('scope') or '').split() and path.startswith('/api/influencers/') and not path.endswith(READ_POSTS):
+        return {'error': 'This connection is read-only. Reconnect with write access to change anything.'}
     with server.app.test_request_context(path, method=method, json=body):
         g.ws, g.role = int(ctx['ws']), ctx['role']
         g.user = {'id': ctx.get('uid') or 'mcp', 'email': '', 'name': 'Claude (MCP)', 'avatar': ''}
@@ -484,7 +534,6 @@ def t_comp_alerts(unseen=True, mark_seen=False):
     return out
 
 
-I = '/api/influencers'
 
 
 def t_inf_usage():
@@ -531,7 +580,7 @@ def t_inf_lists(list_id=None, create_name='', client=''):
 
 
 def t_inf_list_add(list_id, usernames, note=''):
-    return ws_call('POST', f'{I}/lists/{int(list_id)}/items', {'usernames': usernames, 'note': note})
+    return ws_call('POST', f'{I}/lists/{int(list_id)}/items', {'usernames': usernames, **({'note': note} if note else {})})
 
 
 def t_inf_list_remove(list_id, username):
@@ -573,7 +622,7 @@ TOOLS = {
                         S({'query': STR('Plain-language search'), 'limit': {'type': 'integer', 'default': 10}, 'sort': STR('er_median, followers or views_median')})),
     'get_creator': (t_creator, 'Full analysis of one saved creator: engagement by format, authenticity reasons, tagged brands, growth, pipeline stage.',
                     S({'username': STR('Instagram handle')}, ['username'])),
-    'add_creators': (t_add, 'Fetch creators from Instagram (Business/Creator accounts only) and save them. One API call each, max 30.',
+    'add_creators': (t_add, 'Fetch creators from Instagram (Business/Creator accounts only) into this workspace. Each new one uses a lookup from the monthly quota, max 30.',
                      S({'handles': STR('Handles or profile links, separated by spaces or commas')}, ['handles'])),
     'brand_collabs': (t_brand, 'Which saved creators tagged a brand in their captions, sponsored first.', S({'brand': STR('Brand handle')}, ['brand'])),
     'suggestions': (t_suggestions, 'Accounts that saved creators tag but are not saved yet: a way to discover new creators.', S({'limit': {'type': 'integer', 'default': 20}})),
@@ -585,10 +634,10 @@ TOOLS = {
     'creator_posts': (t_posts, "A saved creator's last posts: date, format, engagement, likes, comments, views (reels only), sponsored flag, link, caption.",
                       S({'username': STR('Instagram handle'), 'limit': {'type': 'integer', 'default': 25}}, ['username'])),
     'compare_creators': (t_compare, 'Side-by-side numbers for up to 10 saved creators.', S({'usernames': STR('Handles separated by spaces or commas')}, ['usernames'])),
-    'refresh_creators': (t_refresh, 'Re-fetch saved creators from Instagram (all if none given, max 30). One API call each; the app limit is about 200 calls per hour.',
-                         S({'usernames': STR('Handles, optional')})),
-    'import_google_sheet': (t_sheet, 'Fetch and save every handle in a public Google Sheet (docs.google.com, shared as anyone with the link). Max 30.', S({'url': STR('Sheet link')}, ['url'])),
-    'export_csv': (t_export, 'Save search results as a CSV file in the exports folder and return its path.', S({'query': STR('Search, empty for all')})),
+    'refresh_creators': (t_refresh, 'Re-fetch creators from Instagram (max 30). Each one uses a lookup from the monthly quota.',
+                         S({'usernames': STR('Handles')}, ['usernames'])),
+    'import_google_sheet': (t_sheet, 'Fetch and save every handle in a public Google Sheet (docs.google.com, shared as anyone with the link). Fetches the first 30 new ones (each uses a lookup) and lists the rest.', S({'url': STR('Sheet link')}, ['url'])),
+    'export_csv': (t_export, 'Search results as CSV: a file path when run locally, the CSV text when hosted.', S({'query': STR('Search, empty for all')})),
     'view_shortlist': (t_shortlist_view, 'Creators in one shortlist plus its client report link.', S({'list_name': STR('Shortlist name')}, ['list_name'])),
     'remove_from_shortlist': (t_unshortlist, 'Remove creators from a shortlist (the creators stay saved).', S({'list_name': STR('Shortlist name'), 'usernames': STR('Handles')}, ['list_name', 'usernames'])),
     'pipeline': (t_pipeline, 'Outreach pipeline. With no username: list everyone and the stages. With a username: add or update stage, email, phone, rate (INR) or notes. Never contacts anyone.',
@@ -797,6 +846,8 @@ TOOLS = {
                      S({'optin_id': {'type': 'integer'}}, ['optin_id'])),
     'api_usage': (engine.api_usage, "How much of Meta's API limit is used (Business Discovery hourly, client insights daily), whether calls are paused "
                   "and until when, and how many accounts are cached. Check it before big jobs (many audits/compares); cached accounts cost no calls.", S({})),
+    'influencer_quote': (t_inf_quote, "Check a creator's quote against our estimated range for that format: below, within or above, and cost per view for reels.",
+                         S({'username': STR('Instagram handle'), 'fee': {'type': 'number', 'description': 'Quoted fee, INR'}, 'kind': STR('reel, carousel, photo or story'), 'views': {'type': 'number', 'description': 'Expected views, default their median reel'}}, ['username', 'fee'])),
     'youtube': (t_youtube, "A creator's linked YouTube channel stats; pass channel to link one. Needs YOUTUBE_API_KEY.", S({'username': STR('Instagram handle'), 'channel': STR('YouTube @handle or channel id, optional')}, ['username'])),
 }
 
@@ -810,7 +861,7 @@ For an audit or "full insights" request:
 4. Profile & SEO: write 2-3 options for name field (within 30 chars) and bio (within 150 chars) using the keywords and your research. These limits are strict: count the characters of each option, spaces and emojis included, stay just under the limit, and show the count next to it. When the user picks one, save it with plan_profile_change; the next audit checks if it is live.
 5. Content calendar. For a CONNECTED account (Flowingo workspace) use the planner tools: plan_list / plan_summary to see what exists, research festivals and trends, write the plan, and after the user approves save it with plan_add (status draft, or approved if they said so); plan_write drafts captions. For any other client handle: run winning_formula (also inside audit_account), research festivals/trends/sales for the dates, then write the plan (date, format, topic, hook, caption, max 5 hashtags, CTA) as a Claude Doc table; after the user approves, save it with save_content_plan. Later, content_plan shows what was posted vs missed and how planned posts performed.
 6. Competitors of a connected account: competitors_benchmark, competitor_detail, competitor_collabs and competitor_alerts read saved data (refreshed every 12 h), so they cost no API calls; competitors_add costs 1 call per new handle.
-7. Influencer marketing: use the influencer_* tools (workspace-scoped: search only covers creators this workspace looked up; influencer_lookup spends the monthly quota). The older search_creators/get_creator/add_creators tools are the legacy global set.
+7. Influencer marketing: use the influencer_* tools (workspace-scoped: search only covers creators this workspace looked up; influencer_lookup spends the monthly quota). search_creators, shortlists, pipeline and campaign tools are simpler names for the same workspace data.
 8. DM automation (automation_*): rules created via MCP default to paused (enabled=false) so the user can review before activating; bot texts must be plain English with no emojis and button titles max 20 chars. Check automation_health for send limits and 7-day Meta error codes.
 9. Own account metrics (metrics_*): first-party data for connected workspace accounts (overview, posts, best times, audience, growth, monthly report).
 10. Say what the data can't show (stories, highlights, category, contact buttons; carousels have no views) instead of guessing. Level 1 = public data; level 2 = private insights after the client grants access (how_to_connect).
@@ -850,6 +901,8 @@ WRITE_TOOLS = DESTRUCTIVE_TOOLS | {
     'influencer_campaign_create', 'influencer_deliverables_add', 'influencer_deliverable_update',
     'add_creators', 'add_client', 'plan_profile_change', 'save_content_plan', 'optin_invite_create',
     'automation_rule_rewind', 'moderation_hide', 'moderation_unhide', 'post_split_set',
+    'refresh_creators', 'import_google_sheet', 'add_to_shortlist', 'remove_from_shortlist', 'create_campaign', 'add_campaign_post', 'refresh_campaign',
+    'set_niche', 'retag_niches',
 }
 IDEMPOTENT_WRITES = {
     'automation_rule_update', 'plan_update', 'plan_set_status', 'plan_match',
@@ -857,7 +910,7 @@ IDEMPOTENT_WRITES = {
 }
 OPEN_WORLD_TOOLS = {
     'audit_account', 'compare_accounts', 'winning_formula', 'add_creators', 'competitors_add',
-    'influencer_lookup', 'influencer_brief', 'influencer_campaign_report', 'plan_ideas', 'plan_write',
+    'influencer_lookup', 'influencer_brief', 'influencer_campaign_report', 'refresh_creators', 'import_google_sheet', 'add_campaign_post', 'refresh_campaign', 'plan_ideas', 'plan_write',
     'youtube', 'metrics_overview', 'metrics_posts', 'metrics_best_times', 'metrics_audience',
 }
 

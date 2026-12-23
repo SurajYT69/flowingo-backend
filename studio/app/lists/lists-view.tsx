@@ -78,7 +78,7 @@ function ListDetail({ id, name, client }: { id: number; name: string; client: st
   const rows = useQuery({ queryKey: qk.creators({ list: id }), queryFn: () => api.creators({ list: id }) });
   const r = rows.data?.results || [];
   const remove = useMutation({
-    mutationFn: (u: string) => api.setListItem(id, u, false),
+    mutationFn: (u: string) => api.removeFromList(id, u),
     onSuccess: () => { qc.invalidateQueries({ queryKey: qk.creators({ list: id }) }); qc.invalidateQueries({ queryKey: qk.lists }); },
   });
   const drop = useMutation({ mutationFn: () => api.deleteList(id), onSuccess: () => { qc.invalidateQueries({ queryKey: qk.lists }); router.push("/lists/"); toast("List deleted"); } });

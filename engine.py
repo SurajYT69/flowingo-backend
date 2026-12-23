@@ -577,13 +577,14 @@ def row_of(u, raw, m, at):
             'website': raw.get('website'), 'fetched_at': at, **{k: v for k, v in m.items() if k != 'posts'}}
 
 
-def search(q='', sort='er_median', list_id=None, **extra):
+def search(q='', sort='er_median', list_id=None, source=None, **extra):
+    """source: (username, raw, m, fetched_at) rows to search instead of every saved creator (a workspace's own set)."""
     f = {**parse_query(q), **{k: v for k, v in extra.items() if v not in (None, '', [])}}
-    c = db()
-    members = {r[0] for r in c.execute('select username from list_items where list_id=?', (list_id,))} if list_id else None
+    members = {r[0] for r in db().execute('select username from list_items where list_id=?', (list_id,))} if list_id else None
     rows = []
-    for u, raw, m, at in c.execute('select username, raw, m, fetched_at from creators'):
-        raw, m = json.loads(raw), json.loads(m)
+    if source is None:
+        source = ((u, json.loads(raw), json.loads(m), at) for u, raw, m, at in db().execute('select username, raw, m, fetched_at from creators'))
+    for u, raw, m, at in source:
         if members is not None and u not in members: continue
         if f.get('min_followers') and m['followers'] < f['min_followers']: continue
         if f.get('max_followers') and m['followers'] > f['max_followers']: continue
@@ -664,28 +665,33 @@ CSV_COLS = ['username', 'name', 'followers', 'er_median', 'views_median', 'posts
             'cities', 'risk', 'cost_low_inr', 'cost_high_inr', 'contact_email', 'last_post', 'profile']
 
 
+def csv_safe(v):
+    """Names come from Instagram: a cell starting with = + - @ would run as a formula in Excel or Sheets."""
+    return "'" + v if isinstance(v, str) and v[:1] in ('=', '+', '-', '@', '\t', '\r') else v
+
+
 def to_csv(rows):
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(CSV_COLS)
     for r in rows:
-        w.writerow([r['username'], r.get('name') or '', r['followers'], r['er_median'], r.get('views_median') or '', r.get('posts_per_week') or '',
+        w.writerow([csv_safe(x) for x in [r['username'], r.get('name') or '', r['followers'], r['er_median'], r.get('views_median') or '', r.get('posts_per_week') or '',
                     r.get('tier'), ', '.join(r.get('niches', [])), ', '.join(r.get('languages', [])), ', '.join(r.get('cities', [])),
                     (r.get('risk') or {}).get('band'), (r.get('cost') or {}).get('low'), (r.get('cost') or {}).get('high'),
-                    r.get('contact_email') or '', r.get('last_post') or '', f"https://instagram.com/{r['username']}"])
+                    r.get('contact_email') or '', r.get('last_post') or '', f"https://instagram.com/{r['username']}"]])
     return out.getvalue()
 
 
 def handles_from_text(text):
     """Accepts @handles, instagram.com URLs, plain names, or a CSV with a username/handle column."""
-    found = re.findall(r'instagram\.com/([\w.]+)', text) + re.findall(r'@([\w.]{2,30})', text)
-    if not found:
-        rows = list(csv.reader(io.StringIO(text)))
-        if rows and any(h.strip().lower() in ('username', 'handle', 'instagram') for h in rows[0]):
-            i = [h.strip().lower() for h in rows[0]].index(next(h.strip().lower() for h in rows[0] if h.strip().lower() in ('username', 'handle', 'instagram')))
-            found = [r[i] for r in rows[1:] if len(r) > i]
-        else:
-            found = re.findall(r'[\w.]{2,30}', text)
+    links = lambda t: re.findall(r'instagram\.com/([\w.]+)', t) + re.findall(r'(?<![\w.+-])@([\w.]{2,30})', t)  # not the end of an email
+    rows = list(csv.reader(io.StringIO(text)))
+    head = [h.strip().lower().lstrip('\ufeff') for h in rows[0]] if rows else []
+    i = next((head.index(h) for h in ('username', 'handle', 'instagram', 'instagram handle', 'instagram username', 'profile') if h in head), None)
+    if i is not None and len(rows) > 1:  # a sheet with a handle column: ignore every other column
+        found = [(links(r[i]) or [r[i]])[0] for r in rows[1:] if len(r) > i and re.fullmatch(r'\S{2,200}', r[i].strip())]
+    else:
+        found = links(text) or re.findall(r'[\w.]{2,30}', text)
     skip = {'p', 'reel', 'reels', 'stories', 'explore', 'username', 'handle', 'instagram', 'www', 'https', 'http', 'com'}
     return [h.strip().strip('.').lower() for h in dict.fromkeys(found) if h.strip().strip('.').lower() not in skip]
 
@@ -697,7 +703,9 @@ def sheet_csv(url):
         raise ValueError('Paste a docs.google.com/spreadsheets link shared as "Anyone with the link"')
     gid = (re.search(r'[#&?]gid=(\d+)', url) or [None, '0'])[1]
     with urllib.request.urlopen(f'https://docs.google.com/spreadsheets/d/{m[1]}/export?format=csv&gid={gid}', timeout=30) as r:
-        return r.read().decode('utf-8', 'replace')
+        if 'csv' not in r.headers.get('Content-Type', ''):  # a private sheet answers with a sign-in page
+            raise ValueError('This sheet is private. Share it as "Anyone with the link", then try again')
+        return r.read(2_000_000).decode('utf-8', 'replace')
 
 
 # ---------- campaigns ----------
@@ -811,6 +819,9 @@ def _test():
     assert shortcode('https://www.instagram.com/reel/C9xYz_12/?igsh=abc') == 'C9xYz_12' and shortcode('https://instagram.com/user/p/AbC-1/') == 'AbC-1'
     assert set(handles_from_text('@one, https://instagram.com/two/')) == {'one', 'two'}
     assert handles_from_text('name,handle\nA,abc.def\nB,xyz') == ['abc.def', 'xyz']
+    assert handles_from_text('Name,Email,Instagram\nA,a@gmail.com,@abc.def\nB,b@x.in,https://instagram.com/xyz/?a=1\nC,c@x.in,') == ['abc.def', 'xyz']
+    assert handles_from_text('mail me a.b@gmail.com or @real_one') == ['real_one']
+    assert csv_safe('=HYPERLINK(1)') == "'=HYPERLINK(1)" and csv_safe(-5) == -5 and csv_safe('Asha') == 'Asha'
     assert 'utm_content=komal' in utm('shop.in/x?a=1', 'Diwali Drop', '@Komal') and 'a=1' in utm('shop.in/x?a=1', 'Diwali Drop', 'k')
     assert growth([{'date': '2026-11-01', 'followers': 100}, {'date': '2026-11-20', 'followers': 110}], 30) == 0.1
     assert pg_sql('insert or replace into campaign_posts values (?,?,?,?,?,?)') == ('insert into campaign_posts values (%s,%s,%s,%s,%s,%s) on conflict '
