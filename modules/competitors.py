@@ -320,6 +320,168 @@ def benchmark():
             'note': None if a else 'Connect an Instagram account to see your own row.'}
 
 
+# ---------- share of voice + weekly summary (saved data only) ----------
+
+VOICE = {'interactions': 'likes and comments', 'posts': 'posts', 'views': 'reel views'}
+
+
+def feed_of(u, own, ws, start, end):
+    """Saved public numbers of one account's posts in a window. own = its connected-account id, or None for a tracked competitor."""
+    if own:
+        return rows("select media_id, posted_at, product_type as kind, likes, comments, views, caption, permalink as url, false as sponsored, '[]'::jsonb as mentions from media_insights "
+                    "where workspace_id = ? and ig_user_id = ? and product_type <> 'STORY' and posted_at >= ? and posted_at < ?", (ws, own, start, end))
+    return rows('select media_id, posted_at, kind, likes, comments, views, caption, url, sponsored, mentions from competitor_posts where username = ? and posted_at >= ? and posted_at < ?', (u, start, end))
+
+
+def covered(u, own, ws, start):
+    """Do we hold every post since `start`? The first read brings only the newest 25, so a busy account's older posts can be missing.
+    ponytail: a gap from weeks of not tracking is not detected; compare competitor_daily dates if that ever matters."""
+    if own:
+        r = row("select min(posted_at) as first, count(*) as n from media_insights where workspace_id = ? and ig_user_id = ? and product_type <> 'STORY'", (ws, own))
+        total = None
+    else:
+        r = row('select min(posted_at) as first, count(*) as n from competitor_posts where username = ?', (u,))
+        d = row('select media_count from competitor_daily where username = ? order by date desc limit 1', (u,))
+        total = d and d['media_count']
+    return r['n'] < 25 or r['first'] <= start or (total is not None and r['n'] >= total)
+
+
+def shares(accounts):
+    """Pure. accounts: [{username, own, posts: [...]}] -> each account's part of the group's likes + comments, posts and reel views (%).
+    A post whose likes are hidden counts with its comments only."""
+    out = []
+    for a in accounts:
+        ps = a['posts']
+        out.append({'username': a['username'], 'own': a['own'], 'posts': len(ps),
+                    'interactions': sum((p['likes'] or 0) + (p['comments'] or 0) for p in ps),
+                    'views': sum(p['views'] or 0 for p in ps if p['kind'] == 'reel'), 'likes_hidden': sum(p['likes'] is None for p in ps)})
+    for k in VOICE:
+        total = sum(a[k] for a in out)
+        for a in out:
+            a[f'{k}_share'] = round(100 * a[k] / total, 1) if total else None
+    return sorted(out, key=lambda a: (-a['interactions'], a['username']))
+
+
+def voice(ws, a, start, end):
+    """Share of voice of the workspace's account `a` (or None) among the competitors it tracks, between two moments, against the window just before."""
+    us = [r['username'] for r in rows('select c.username from competitors c where workspace_id = ? and exists (select 1 from competitor_daily d where d.username = c.username) '
+                                      'order by added_at', (ws,))]
+    who = ([(a['username'], a['ig_user_id'])] if a else []) + [(u, None) for u in us if not a or u != a['username']]
+    before = start - (end - start)
+    now = shares([{'username': u, 'own': bool(o), 'posts': feed_of(u, o, ws, start, end)} for u, o in who])
+    partial = [u for u, o in who if not covered(u, o, ws, start)]
+    old = {}
+    if who and all(covered(u, o, ws, before) for u, o in who):  # a half-known earlier period would invent a rise
+        old = {x['username']: x for x in shares([{'username': u, 'own': bool(o), 'posts': feed_of(u, o, ws, before, start)} for u, o in who])}
+    pics = {r['username']: r for r in rows('select distinct on (username) username, picture, followers from competitor_daily where username = any(?) order by username, date desc', ([u for u, _ in who],))}
+    mine = a and row('select picture from ig_accounts where workspace_id = ? and ig_user_id = ?', (ws, a['ig_user_id']))
+    for r in now:
+        r['picture'] = (mine or {}).get('picture') if r['own'] else (pics.get(r['username']) or {}).get('picture')
+        r['at_least'] = r['username'] in partial
+        for k in VOICE:
+            was = (old.get(r['username']) or {}).get(f'{k}_share')
+            r[f'{k}_change'] = round(r[f'{k}_share'] - was, 1) if was is not None and r[f'{k}_share'] is not None else None
+    notes = []
+    if partial:
+        notes.append(f"{', '.join('@' + u for u in partial)} posted more than Flowingo had read when tracking began, so the real share is higher.")
+    if any(r['likes_hidden'] for r in now):
+        notes.append('Some posts hide their likes, so only their comments are counted.')
+    return {'from': start.astimezone(IST).date().isoformat(), 'to': (end - timedelta(seconds=1)).astimezone(IST).date().isoformat(), 'accounts': now,
+            'compared': bool(old), 'notes': notes}
+
+
+@bp.get('/api/competitors/voice')
+def share_of_voice():
+    d = str(request.args.get('days') or 28)
+    if d not in ('7', '28', '90'):
+        return jsonify(error='days must be 7, 28 or 90'), 400
+    end = datetime.now(IST)
+    r = voice(g.ws, own_account(request.args.get('ig')), end - timedelta(days=int(d)), end)
+    return {**r, 'days': int(d), 'note': 'Only your account and the accounts you track, not the whole market. From public likes, comments and reel views; reach is private.'}
+
+
+def week_bounds(day):
+    """The last finished Monday-to-Sunday week before `day` (IST)."""
+    mon = day - timedelta(days=day.weekday() + 7)
+    at = datetime(mon.year, mon.month, mon.day, tzinfo=IST)
+    return at, at + timedelta(days=7)
+
+
+def week_card(u, ps, prev_n, first, last):
+    """Pure: one competitor's week. first/last = followers at the start and end of it, or None."""
+    kinds = {}
+    for p in ps:
+        kinds[p['kind']] = kinds.get(p['kind'], 0) + 1
+    top = max(ps, key=lambda p: (p['likes'] or 0) + (p['comments'] or 0), default=None)
+    partners = sorted({h for p in ps for h in (p['mentions'] or []) if not family(h, u)})
+    return {'username': u, 'posts': len(ps), 'posts_before': prev_n, 'formats': kinds, 'followers_gained': last - first if first is not None and last is not None else None,
+            'sponsored': sum(bool(p['sponsored']) for p in ps), 'partners': partners[:6],
+            'top_post': top and {'url': top['url'], 'kind': top['kind'], 'caption': ((top['caption'] or '').strip().split('\n')[0])[:120],
+                                 'interactions': (top['likes'] or 0) + (top['comments'] or 0), 'views': top['views']}}
+
+
+def week_lines(cards):
+    """Pure: the week in a few plain sentences."""
+    if not cards:
+        return []
+    s = lambda n, w: f"{n:,} {w}{'' if n == 1 else 's'}"
+    out = []
+    busy = max(cards, key=lambda c: c['posts'])
+    if busy['posts']:
+        out.append(f"@{busy['username']} posted most: {s(busy['posts'], 'post')}" + (f", against {busy['posts_before']} the week before." if busy['posts_before'] is not None else '.'))
+        best = max((c for c in cards if c['top_post']), key=lambda c: c['top_post']['interactions'])
+        if best['top_post']['interactions']:
+            out.append(f"Strongest post: a {best['top_post']['kind']} by @{best['username']} with {best['top_post']['interactions']:,} likes and comments.")
+    else:
+        out.append('None of the accounts you track posted.')
+    grew = max((c for c in cards if (c['followers_gained'] or 0) > 0), key=lambda c: c['followers_gained'], default=None)
+    if grew:
+        out.append(f"@{grew['username']} gained the most followers: {grew['followers_gained']:,}.")
+    paid = [c for c in cards if c['sponsored']]
+    if paid:
+        out.append('Paid posts: ' + ', '.join(f"@{c['username']} {c['sponsored']}" for c in paid) + '.')
+    quiet = [c['username'] for c in cards if not c['posts']]
+    if quiet and busy['posts']:
+        out.append('Quiet all week: ' + ', '.join('@' + u for u in quiet) + '.')
+    return out
+
+
+def week_of(ws, day=None):
+    start, end = week_bounds(day or datetime.now(IST).date())
+    cards = []
+    for r in rows('select username from competitors where workspace_id = ? order by added_at', (ws,)):
+        u = r['username']
+        at = lambda d: (row('select followers from competitor_daily where username = ? and date between ? and ? and followers is not null order by date desc limit 1',
+                            (u, d - timedelta(days=2), d)) or {}).get('followers')  # within 2 days, else "not known"
+        if not row('select 1 as x from competitor_daily where username = ? limit 1', (u,)):
+            continue
+        prev = start - timedelta(days=7)
+        n = len(feed_of(u, None, ws, prev, start)) if covered(u, None, ws, prev) else None
+        cards.append(week_card(u, feed_of(u, None, ws, start, end), n, at(start.date() - timedelta(days=1)), at(end.date() - timedelta(days=1))))
+    return {'from': start.date().isoformat(), 'to': (end.date() - timedelta(days=1)).isoformat(), 'competitors': cards, 'lines': week_lines(cards)}
+
+
+@bp.get('/api/competitors/weekly')
+def weekly():
+    return week_of(g.ws)
+
+
+def weekly_alerts(day=None):
+    """Jobs, Mondays: last week's summary as one alert per workspace (never twice for a week)."""
+    day = day or datetime.now(IST).date()
+    out = []
+    for w in rows('select distinct workspace_id as ws from competitors order by 1'):
+        r = week_of(w['ws'], day)
+        if not r['competitors']:
+            continue
+        n = sum(c['posts'] for c in r['competitors'])
+        a = row('insert into alerts (workspace_id, module, kind, subject, ref, title, body, data) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (workspace_id, kind, ref) do nothing returning id as x',
+                (w['ws'], 'competitors', 'weekly', '', 'week:' + r['from'], f"Last week: {n} {'post' if n == 1 else 'posts'} from {len(r['competitors'])} {'competitor' if len(r['competitors']) == 1 else 'competitors'}",
+                 ' '.join(r['lines']), json.dumps({'from': r['from'], 'to': r['to']})))
+        out.append(f"{w['ws']}:{'saved' if a else 'already there'}")
+    return out
+
+
 @bp.get('/api/competitors/collabs')
 def collabs():
     days = min(max(int(request.args.get('days', 30) or 30), 1), 365)
@@ -397,6 +559,17 @@ def _test():
     assert follower_spike(s) is None
     assert follower_spike(s + [{'date': d0 + timedelta(days=10), 'followers': 10180 + 400}]) == (400, 1)
     assert follower_spike(s + [{'date': d0 + timedelta(days=10), 'followers': 10180 + 90}]) is None
+    q = lambda l, c, v=None, k='reel', **x: {'likes': l, 'comments': c, 'views': v, 'kind': k, 'caption': 'Hook\nx', 'url': 'u', 'sponsored': False, 'mentions': [], **x}
+    sv = shares([{'username': 'me', 'own': True, 'posts': [q(90, 10, 500)]}, {'username': 'a', 'own': False, 'posts': [q(200, 50, 1500), q(None, 50, 9, 'photo')]}, {'username': 'b', 'own': False, 'posts': []}])
+    assert [(r['username'], r['interactions_share'], r['posts_share'], r['views_share']) for r in sv] == [('a', 75.0, 66.7, 75.0), ('me', 25.0, 33.3, 25.0), ('b', 0.0, 0.0, 0.0)], sv
+    assert sv[0]['likes_hidden'] == 1 and shares([{'username': 'b', 'own': False, 'posts': []}])[0]['interactions_share'] is None
+    assert [d.date().isoformat() for d in week_bounds(date(2026, 12, 23))] == ['2026-12-14', '2026-12-21'] and week_bounds(date(2026, 12, 21))[0].day == 14
+    c1 = week_card('a', [q(5, 1), q(50, 1, sponsored=True, mentions=['brandx', 'a_offline'])], 1, 100, 130)
+    c2 = week_card('longname', [], 0, None, 5)
+    assert c1['top_post']['interactions'] == 51 and c1['followers_gained'] == 30 and c2['followers_gained'] is None and c2['top_post'] is None, (c1, c2)
+    assert week_lines([c1, c2]) == ['@a posted most: 2 posts, against 1 the week before.', 'Strongest post: a reel by @a with 51 likes and comments.', '@a gained the most followers: 30.',
+                                    'Paid posts: @a 1.', 'Quiet all week: @longname.'], week_lines([c1, c2])
+    assert week_lines([c2]) == ['None of the accounts you track posted.'] and week_lines([]) == []
     import engine
     assert engine.posting_rate(['2026-09-29', '2026-09-30'], today='2026-12-21') == (0.0, 82)
     assert engine.posting_rate(['2026-12-20', '2026-12-15', '2026-12-08', '2026-12-01'], today='2026-12-21') == (1.0, 1)

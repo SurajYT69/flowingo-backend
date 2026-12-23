@@ -76,7 +76,7 @@ def privacy():
 <h2>Who we share with</h2>
 <p>Only service providers that run Flowingo for us: Supabase (database and login, Mumbai region), Vercel (hosting) and Google (Gemini, for tagging niches and drafting captions; we do not send your leads' contact details to it). We share data with authorities only when the law requires it.</p>
 <h2>How long we keep it</h2>
-<p>We keep your data while your workspace is active. Stored conversations and flagged comments are deleted after 90 days, and the raw event records Instagram sends us after 30 days. Disconnecting an Instagram account deletes its stored access. Cached public data is refreshed or removed on a schedule. When you delete your workspace or ask us to, we delete your data within 30 days, except what the law requires us to keep.</p>
+<p>We keep your data while your workspace is active. Stored conversations and flagged comments are deleted after 90 days, and the raw event records Instagram sends us after 30 days. Monthly client reports are kept until the workspace deletes them; their private links stop working on the date shown or when the workspace turns them off, and we count opens without storing who opened them. Disconnecting an Instagram account deletes its stored access. Cached public data is refreshed or removed on a schedule. When you delete your workspace or ask us to, we delete your data within 30 days, except what the law requires us to keep.</p>
 <h2>Your rights</h2>
 <p>You can ask to see, correct, export or delete your data, and withdraw consent at any time, in line with India's Digital Personal Data Protection Act, 2023. People whose details were captured as leads can ask the workspace owner, or us, to delete them. See <a href="/data-deletion">Data deletion</a>.</p>
 <h2>Security</h2>

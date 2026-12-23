@@ -78,6 +78,11 @@ def t_competitors():
     return competitors.refresh_due()
 
 
+def t_comp_weekly():
+    from . import competitors
+    return competitors.weekly_alerts()
+
+
 def t_inf_campaigns():
     from . import influencers
     return influencers.campaigns_tick()
@@ -98,6 +103,11 @@ def t_plan_match():
     return [f'{u}:{n}' for u, n in planner.match_all()]
 
 
+def monday_morning():
+    now = datetime.now(IST)
+    return now.weekday() == 0 and now.hour >= 8
+
+
 def after_2am():
     return datetime.now(IST).hour >= 2
 
@@ -112,6 +122,7 @@ TASKS = {
     'automation.events': (t_auto_events, 0.05, None),   # every tick: leftover webhook events + queued sends
     'automation.sweep': (t_sweep, 0.05, None),          # every tick: missed comments (72 h, max 30)
     'competitors.refresh': (t_competitors, 1, None),
+    'competitors.weekly': (t_comp_weekly, 20, monday_morning),  # last week's summary as one alert
     'influencers.campaigns': (t_inf_campaigns, 6, None),
     'influencers.retention': (t_inf_retention, 24, after_2am),
     'inbox.retention': (t_inbox_retention, 24, after_2am),

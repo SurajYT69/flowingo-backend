@@ -57,15 +57,20 @@ def in_range(value, lo, hi):
     return round(max(0, 100 - 100 * ((lo - value) / lo if value < lo else (value - hi) / hi)))
 
 
-# ---------- clients ----------
-def clients():
-    rows = engine.db().execute('select username, ig_id, token_env, competitors, notes, plan, added from clients order by added').fetchall()
-    return [{'username': u, 'ig_id': i, 'token_env': t, 'competitors': names(c), 'notes': n, 'plan': json.loads(p) if p else None, 'added': a}
-            for u, i, t, c, n, p, a in rows]
+# ---------- clients (per workspace; ws 1 = the original workspace) ----------
+def _rows(sql, params=()):
+    from modules.common import rows  # late import: modules import audit
+    return rows(sql, params)
 
 
-def client(handle):
-    return next((c for c in clients() if c['username'] == clean(handle)), None)
+def clients(ws=1):
+    return [{'username': r['username'], 'ig_id': r['ig_id'], 'token_env': r['token_env'], 'competitors': names(r['competitors']), 'notes': r['notes'],
+             'plan': r['plan'], 'added': r['added_at'].isoformat(timespec='seconds')}
+            for r in _rows('select * from audit_clients where workspace_id = ? order by added_at, username', (ws,))]
+
+
+def client(handle, ws=1):
+    return next((c for c in clients(ws) if c['username'] == clean(handle)), None)
 
 
 def has_insights(ig_id, token_env=None):
@@ -73,29 +78,51 @@ def has_insights(ig_id, token_env=None):
     return 'error' not in r, (r.get('error') or {}).get('message')
 
 
-def add_client(handle, competitors='', token_env='', notes=''):
+def insight_source(u, ws=1, cl=None):
+    """Whose token may read this account's private numbers: the workspace's own connection first. Host tokens (the system user or a
+    client's token variable) belong to workspace 1, so no other workspace can reach private numbers through them."""
+    own = _rows("select ig_user_id from ig_accounts where workspace_id = ? and username = ? and status = 'active'", (ws, u))
+    if own:
+        return {'ig_id': own[0]['ig_user_id'], 'token_env': f"acct:{ws}:{own[0]['ig_user_id']}"}
+    return {'ig_id': cl['ig_id'], 'token_env': cl['token_env']} if cl and ws == 1 else None
+
+
+def add_client(handle, competitors='', token_env='', notes='', ws=1):
     h = clean(handle)
+    if token_env and ws != 1:
+        return {'error': 'Connect the account in Settings instead of naming a token.'}
+    if is_blocked(h):
+        return {'error': BLOCKED}
     raw = engine.fetch(h, 6)
     if 'error' in raw:
         return {'error': f"@{h}: {raw['error'].get('message')} (must be a Business/Creator account, exact handle)"}
-    old = client(h) or {}
+    old = client(h, ws) or {}
     comps = names(competitors) or old.get('competitors') or []
     token_env = token_env or old.get('token_env')
-    ok, why = has_insights(raw['id'], token_env)
     c = engine.db()
-    c.execute('insert or replace into clients values (?,?,?,?,?,?,?)', (h, raw['id'], token_env, ','.join(comps), notes or old.get('notes') or '',
-              json.dumps(old['plan']) if old.get('plan') else None, old.get('added') or engine.now_iso()))
+    c.execute('insert into audit_clients (workspace_id, username, ig_id, token_env, competitors, notes) values (?, ?, ?, ?, ?, ?) on conflict (workspace_id, username) '
+              'do update set ig_id = excluded.ig_id, token_env = excluded.token_env, competitors = excluded.competitors, notes = excluded.notes',
+              (ws, h, raw['id'], token_env, ','.join(comps), notes or old.get('notes') or ''))
     snapshot(c, h, raw)
     c.commit()
+    src = insight_source(h, ws, {'ig_id': raw['id'], 'token_env': token_env})
+    ok, why = has_insights(src['ig_id'], src['token_env']) if src else (False, None)
     return {'username': h, 'name': raw.get('name'), 'followers': raw.get('followers_count'), 'competitors': comps,
             'level': 2 if ok else 1, 'insights': ok, 'insights_error': None if ok else why, 'how_to_connect': None if ok else HOW_TO_CONNECT}
 
 
-def remove_client(handle):
+def remove_client(handle, ws=1):
     c = engine.db()
-    c.execute('delete from clients where username=?', (clean(handle),))
+    c.execute('delete from audit_clients where workspace_id = ? and username = ?', (ws, clean(handle)))
     c.commit()
     return {'removed': clean(handle), 'note': 'Past audits are kept.'}
+
+
+BLOCKED = 'This account asked to be removed from Flowingo.'
+
+
+def is_blocked(u):
+    return bool(_rows('select 1 as x from blocked_creators where username = ?', (u,)))
 
 
 def snapshot(c, u, raw, er=None):
@@ -103,16 +130,21 @@ def snapshot(c, u, raw, er=None):
 
 
 def refresh():
-    """Nightly: update every client's history (1 small call when cached) and competitors, so daytime audits read cache."""
-    out, c = [], engine.db()
-    for cl in clients():
-        raw = engine.fetch_all(cl['username'], A['max_posts'])
+    """Nightly: update every client's history (1 small call when cached) and competitors, so daytime audits read cache.
+    Public data only, so a handle shared by several workspaces is read once."""
+    out, c, todo = [], engine.db(), {}
+    for r in _rows('select username, competitors from audit_clients order by added_at'):
+        todo.setdefault(r['username'], []).extend(names(r['competitors']))
+    done = set()
+    for u, comps in todo.items():
+        raw = engine.fetch_all(u, A['max_posts'])
         if 'error' in raw:
-            out.append((cl['username'], False, raw['error'].get('message')))
+            out.append((u, False, raw['error'].get('message')))
             continue
-        snapshot(c, cl['username'], raw, engine.metrics({**raw, 'media': {'data': raw['media']['data'][:engine.POSTS]}})['er_median'])
-        out.append((cl['username'], True, f"{raw.get('followers_count')} followers, {len(raw['media']['data'])} posts"))
-        for comp in cl['competitors']:
+        snapshot(c, u, raw, engine.metrics({**raw, 'media': {'data': raw['media']['data'][:engine.POSTS]}})['er_median'])
+        out.append((u, True, f"{raw.get('followers_count')} followers, {len(raw['media']['data'])} posts"))
+        for comp in [x for x in dict.fromkeys(comps) if x not in done]:
+            done.add(comp)
             r = engine.fetch(comp)
             out.append((comp, 'error' not in r, (r.get('error') or {}).get('message') or 'competitor updated'))
             if 'error' not in r:
@@ -124,9 +156,9 @@ def refresh():
     return out
 
 
-def plan_profile(handle, name='', bio='', website='', note=''):
+def plan_profile(handle, name='', bio='', website='', note='', ws=1):
     """Save the profile change you recommended; later audits check whether the live profile matches it."""
-    cl = client(handle)
+    cl = client(handle, ws)
     if not cl:
         return {'error': f'@{clean(handle)} is not a client. Use add_client first.'}
     plan = {k: v for k, v in {'name': name, 'biography': bio, 'website': website, 'note': note}.items() if v}
@@ -137,7 +169,7 @@ def plan_profile(handle, name='', bio='', website='', note=''):
     errs = [f'name is {len(name)} chars, keep within {A["name_max"]}'] if len(name) > A['name_max'] else []
     plan['planned_at'] = engine.now_iso()
     c = engine.db()
-    c.execute('update clients set plan=? where username=?', (json.dumps(plan), cl['username']))
+    c.execute('update audit_clients set plan = ? where workspace_id = ? and username = ?', (json.dumps(plan), ws, cl['username']))
     c.commit()
     return {'username': cl['username'], 'plan': plan, 'warnings': errs,
             'note': f'Apply it on Instagram yourself (the API cannot edit profiles). Name can change {A["name_changes_per_14_days"]}x per 14 days.'}
@@ -281,10 +313,10 @@ def timing(posts):
     return rows, best
 
 
-def peers(m, brand, me):
+def peers(m, brand, me, ws=1):
     """Same-tier saved creators as a benchmark (brands are compared to their competitors instead)."""
     rows = []
-    for u, mm in engine.db().execute('select username, m from creators'):
+    for u, mm in engine.db().execute('select username, m from creators where username in (select username from inf_lookups where workspace_id = ?)', (ws,)):
         mm = json.loads(mm)
         if u != me and mm.get('tier') == m.get('tier') and mm.get('er_median') is not None:
             rows.append((u, mm))
@@ -325,8 +357,7 @@ def compare(handles):
             'rows': [{k: r[k] for k in ('username', 'followers', 'er_median_pct', 'reel_views_median', 'posts_per_week', 'reel_share')} for r in ok]}}
 
 
-def insights_section(cl):
-    acct = dict(ig_id=cl['ig_id'], token_env=cl['token_env'])
+def insights_section(acct):  # acct = insight_source()
     with ThreadPoolExecutor(3) as ex:
         f_tot, f_aud, f_posts = ex.submit(account.profile_insights, 30, **acct), ex.submit(account.audience, **acct), ex.submit(account.posts, 25, **acct)
         tot, aud, ps = f_tot.result(), f_aud.result(), f_posts.result()
@@ -355,14 +386,14 @@ def insights_section(cl):
     return sc, data, charts
 
 
-def changes(u, raw, m):
-    prev = engine.db().execute('select at, data from audits where username=? order by at desc limit 1', (u,)).fetchone()
+def changes(u, raw, m, ws=1):
+    prev = next(iter(_rows('select at, data from audit_runs where workspace_id = ? and username = ? order by at desc limit 1', (ws, u))), None)
     if not prev:
         return None, []
-    old = json.loads(prev[1]).get('profile', {})
+    old = prev['data'].get('profile') or {}
     now = {'name': raw.get('name'), 'username': raw.get('username'), 'biography': raw.get('biography'), 'website': raw.get('website')}
     diff = [{'field': k, 'before': old.get(k), 'after': v} for k, v in now.items() if old.get(k) != v]
-    return prev[0], diff
+    return prev['at'].isoformat(timespec='seconds'), diff
 
 
 def plan_status(cl, raw):
@@ -380,16 +411,16 @@ def findings(checks, eng, cont, ins):
            'active': SRC['algorithm'], 'consistency': SRC['posts_per_week']}
     for c in checks:
         if not c['ok']:
-            out.append({'area': c['area'], 'issue': c['detail'], 'impact': 'high' if c['weight'] > 1 else 'medium', 'basis': why.get(c['check'])})
+            out.append({'key': c['check'], 'area': c['area'], 'issue': c['detail'], 'impact': 'high' if c['weight'] > 1 else 'medium', 'basis': why.get(c['check'])})
     if eng.get('vs_benchmark') is not None and eng['vs_benchmark'] < 1:
-        out.append({'area': 'engagement', 'issue': f"ER {eng['er_median_pct']}% is below the {eng['benchmark_er_pct']}% benchmark ({eng['benchmark_basis']})",
+        out.append({'key': 'er_benchmark', 'area': 'engagement', 'issue': f"ER {eng['er_median_pct']}% is below the {eng['benchmark_er_pct']}% benchmark ({eng['benchmark_basis']})",
                     'impact': 'high', 'basis': SRC['er_brand'] if 'brand' in eng['benchmark_basis'] else SRC['er_creator_by_tier']})
     if eng.get('reel_views_per_follower') is not None and eng['reel_views_per_follower'] < A['reel_view_ratio']:
-        out.append({'area': 'reach', 'issue': f"Reels get {eng['reel_views_per_follower']} views per follower (benchmark ~{A['reel_view_ratio']})", 'impact': 'high', 'basis': SRC['reel_view_ratio']})
+        out.append({'key': 'reel_views', 'area': 'reach', 'issue': f"Reels get {eng['reel_views_per_follower']} views per follower (benchmark ~{A['reel_view_ratio']})", 'impact': 'high', 'basis': SRC['reel_view_ratio']})
     if cont.get('best_format'):
-        out.append({'area': 'content', 'issue': f"Best format by engagement: {cont['best_format']}. Do more of it.", 'impact': 'opportunity', 'basis': None})
+        out.append({'key': 'best_format', 'area': 'content', 'issue': f"Best format by engagement: {cont['best_format']}. Do more of it.", 'impact': 'opportunity', 'basis': None})
     if ins and ins.get('non_follower_view_share') is not None and ins['non_follower_view_share'] < 0.3:
-        out.append({'area': 'reach', 'issue': f"Only {pct(ins['non_follower_view_share'])}% of views come from non-followers: content isn't being shared/discovered", 'impact': 'high', 'basis': SRC['algorithm']})
+        out.append({'key': 'non_followers', 'area': 'reach', 'issue': f"Only {pct(ins['non_follower_view_share'])}% of views come from non-followers: content isn't being shared/discovered", 'impact': 'high', 'basis': SRC['algorithm']})
     order = {'high': 0, 'medium': 1, 'opportunity': 2}
     return sorted(out, key=lambda f: order[f['impact']])
 
@@ -454,10 +485,12 @@ def with_splits(full, splits):
     return {**full, 'media': {**full['media'], 'data': data}}
 
 
-def audit(handle, competitors='', save=True, splits=()):
+def audit(handle, competitors='', save=True, splits=(), ws=1):
     u = clean(handle)
-    cl = client(u)
-    comps = [c for c in (names(competitors) or (cl or {}).get('competitors') or []) if c != u][:4]
+    if is_blocked(u):
+        return {'error': BLOCKED}
+    cl = client(u, ws)
+    comps = [c for c in (names(competitors) or (cl or {}).get('competitors') or []) if c != u and not is_blocked(c)][:4]
     with ThreadPoolExecutor(2) as ex:  # Meta: spread calls, avoid spikes
         f_full = ex.submit(engine.fetch_all, u, A['max_posts'], 30, 6)
         raws = [None] + list(ex.map(lambda h: engine.fetch(h, 12), comps))
@@ -485,10 +518,11 @@ def audit(handle, competitors='', save=True, splits=()):
               'snapshots': len(hist), 'note': None if len(hist) >= 2 else 'First snapshot today; growth appears after daily refresh (python audit.py refresh).'}
     ins_score, ins, ins_charts = (None, None, [])
     level = 1
-    if cl and engine.busy('buc'):
+    src = insight_source(u, ws, cl)
+    if src and engine.busy('buc'):
         ins = {'skipped': engine.BUC_MSG.format('a few'), 'paused_until': engine.paused_until('buc')}
-    elif cl and has_insights(cl['ig_id'], cl['token_env'])[0]:
-        ins_score, ins, ins_charts = insights_section(cl)
+    elif src and has_insights(src['ig_id'], src['token_env'])[0]:
+        ins_score, ins, ins_charts = insights_section(src)
         level = 2
     pscore = lambda cs: round(100 * sum(x['ok'] * x['weight'] for x in cs) / sum(x['weight'] for x in cs))
     sections = {'profile': pscore(pchecks), 'content': pscore(cchecks), 'engagement': eng_score,
@@ -497,7 +531,7 @@ def audit(handle, competitors='', save=True, splits=()):
     w = {k: A['weights'][k] for k, v in sections.items() if v is not None}
     overall = round(sum(sections[k] * w[k] for k in w) / sum(w.values())) if w else None
     comp_rows = [light(r) if 'error' not in r else {'username': h, 'error': r['error'].get('message')} for h, r in zip(comps, raws[1:])]
-    since, diff = changes(u, raw, m)
+    since, diff = changes(u, raw, m, ws)
 
     posts_rows = [{'date': p['date'], 'kind': p['kind'], 'er_pct': pct(p['er']), 'likes': p['likes'], 'comments': p['comments'], 'views': p['views']} for p in reversed(m['posts'])]
     me_row = {'username': u, 'followers': m['followers'], 'er_median_pct': pct(m['er_median']), 'reel_views_median': m.get('views_median'),
@@ -519,7 +553,7 @@ def audit(handle, competitors='', save=True, splits=()):
            'profile': prof, 'profile_checks': pchecks, 'content': cont, 'content_checks': cchecks, 'engagement': eng,
            'crossposts': cross, 'lifetime': life, 'best_times_ist': best_slots, 'growth': growth,
            'authenticity': {'band': risk.get('band'), 'reasons': risk.get('reasons')},
-           'benchmark_peers': peers(m, brand, u), 'competitors': comp_rows, 'insights': ins,
+           'benchmark_peers': peers(m, brand, u, ws), 'competitors': comp_rows, 'insights': ins,
            'changes_since_last_audit': {'since': since, 'changes': diff} if since else None, 'profile_plan': plan_status(cl, raw),
            'findings': findings(pchecks + cchecks, eng, cont, ins), 'charts': charts, 'winning_formula': formula_of(u, mf),
            'research_tasks': research_tasks(raw, m, terms, comps, brand), 'report_outline': REPORT_OUTLINE,
@@ -532,10 +566,22 @@ def audit(handle, competitors='', save=True, splits=()):
         keep['profile'] = {'name': raw.get('name'), 'username': raw.get('username'), 'biography': raw.get('biography'), 'website': raw.get('website')}
         keep['metrics'] = {k: m.get(k) for k in ('followers', 'er_median', 'views_median', 'posts_per_week', 'total_posts')}
         keep['findings'] = [f['issue'] for f in out['findings']]
-        c.execute('insert or replace into audits values (?,?,?)', (u, out['audited_at'], json.dumps(keep, ensure_ascii=False)))
+        keep['finding_keys'] = {f['key']: f['issue'] for f in out['findings'] if f['impact'] != 'opportunity'}
+        full_ = {k: v for k, v in out.items() if k not in NOT_SAVED}
+        full_['name'], full_['picture'] = raw.get('name'), raw.get('profile_picture_url')
+        full_['posts'] = [{k: p.get(k) for k in ('id', 'date', 'kind', 'url', 'thumb', 'likes', 'comments', 'views')} | {'er_pct': pct(p['er'])} for p in m['posts']]
+        out['audit_id'] = _rows('insert into audit_runs (workspace_id, username, at, data, result) values (?, ?, ?, ?, ?) on conflict (workspace_id, username, at) '
+                                'do update set data = excluded.data, result = excluded.result returning id as x',
+                                (ws, u, out['audited_at'], json.dumps(keep, ensure_ascii=False), json.dumps(full_, ensure_ascii=False)))[0]['x']
+        c.execute('update audit_runs set result = null where workspace_id = ? and username = ? and result is not null and id not in '
+                  '(select id from audit_runs where workspace_id = ? and username = ? order by at desc limit 12)', (ws, u, ws, u))
         snapshot(c, u, raw, m['er_median'])
         c.commit()
     return out
+
+
+# For Claude or the moment only: not worth storing with every audit.
+NOT_SAVED = ('meta_api', 'how_to_connect', 'research_tasks', 'report_outline', 'profile_setup_checklist', 'benchmark_sources')
 
 
 def formula_of(u, mf):
@@ -544,9 +590,9 @@ def formula_of(u, mf):
     return {k: f.get(k) for k in ('recipe', 'avoid', 'numbers', 'best_times_ist_top_posts', 'top_examples', 'method', 'error') if f.get(k) is not None}
 
 
-def history(handle):
+def history(handle, ws=1):
     u = clean(handle)
-    rows = [(at, json.loads(d)) for at, d in engine.db().execute('select at, data from audits where username=? order by at', (u,))]
+    rows = [(r['at'].isoformat(timespec='seconds'), r['data']) for r in _rows('select at, data from audit_runs where workspace_id = ? and username = ? order by at', (ws, u))]
     if not rows:
         return {'error': f'No saved audits for @{u}. Run audit_account first.'}
     trend = [{'date': at[:10], 'overall': d['overall_score'], **{k: v for k, v in d['section_scores'].items()},
@@ -562,8 +608,17 @@ def history(handle):
             'followers_change': (last['metrics']['followers'] or 0) - (first['metrics']['followers'] or 0),
             'profile_changes': profile_changes, 'latest_findings': last['findings'],
             'fixed_since_first': [f for f in first['findings'] if f not in last['findings']],
+            'since_last': moved(rows[-2][1], last) if len(rows) > 1 else None,
             'charts': [{'id': 'score_trend', 'title': 'Audit score over time', 'rows': trend},
                        {'id': 'followers_trend', 'title': 'Followers over time', 'rows': [{'date': h['date'], 'followers': h['followers']} for h in engine.history_of(engine.db(), u)]}]}
+
+
+def moved(before, after):
+    """Pure: which problems went away and which are new, by check. None when the older audit was saved before checks had names."""
+    a, b = before.get('finding_keys'), after.get('finding_keys')
+    if a is None or b is None:
+        return None
+    return {'fixed': [t for k, t in a.items() if k not in b], 'new': [t for k, t in b.items() if k not in a]}
 
 
 def _test():
@@ -591,6 +646,11 @@ def _test():
     fr = {'media': {'data': [{'permalink': 'https://www.instagram.com/reel/code7/', 'view_count': 57065}, {'permalink': 'https://www.instagram.com/p/code10/'}]}}
     ws_ = with_splits(fr, [{'shortcode': 'code7', 'ig_views': 3406}, {'shortcode': 'code10', 'ig_views': 5}])['media']['data']
     assert ws_[0]['view_count'] == 3406 and 'view_count' not in ws_[1] and fr['media']['data'][0]['view_count'] == 57065
+    fs = findings([c for c in checks if not c['ok']] + [check('hashtag_cap', False, '7 hashtags', 'content')], {}, {'best_format': 'reel'}, None)
+    assert all(f['key'] for f in fs) and fs[-1]['key'] == 'best_format', fs
+    k = lambda **x: {'finding_keys': x}
+    assert moved(k(bio_length='Bio uses 20/150 chars', website='No link in bio'), k(bio_length='Bio uses 30/150 chars', active='Quiet')) == {'fixed': ['No link in bio'], 'new': ['Quiet']}
+    assert moved({}, k(a='b')) is None
     print('audit self-check OK')
 
 

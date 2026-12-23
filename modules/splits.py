@@ -32,6 +32,11 @@ def clean(b):
     return (vals, None) if vals else (None, 'give at least one number')
 
 
+def saved(ws, u):
+    """What the audit engine needs: one account's client-supplied numbers."""
+    return rows('select shortcode, ' + ', '.join(NUMS) + ' from post_splits where workspace_id = ? and username = ?', (ws, u))
+
+
 @bp.get('/api/splits')
 def listing():
     u = (request.args.get('username') or '').strip().lstrip('@').lower()

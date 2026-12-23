@@ -335,7 +335,7 @@ def month_block(ws, ig, start, end, posts_too=True):
     if posts_too:
         ps = rows('select media_id, posted_at, product_type, media_type, caption, permalink, thumbnail, views, reach, likes, comments, shares, '
                   'saved, total_interactions from media_insights where workspace_id = ? and ig_user_id = ? and posted_at >= ? and posted_at < ? '
-                  'order by total_interactions desc nulls last', (ws, ig, start, end))
+                  'order by total_interactions desc nulls last', (ws, ig, *(datetime(d.year, d.month, d.day, tzinfo=IST) for d in (start, end))))  # months are Indian months
         er = [p['total_interactions'] / p['reach'] for p in ps if p['reach'] and p['total_interactions'] is not None]
         out.update(posts=ps, posts_count=len(ps), top_posts=ps[:5], median_engagement_on_reach=round(st.median(er), 4) if er else None)
     return out

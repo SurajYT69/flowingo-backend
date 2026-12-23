@@ -3,7 +3,7 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, CalendarDays, Columns3, Compass, Flag, Grid2X2, House, ListChecks, MessageCircle, Settings, Swords, X } from "lucide-react";
+import { BarChart3, CalendarDays, ClipboardCheck, Columns3, Compass, FileText, Flag, Grid2X2, House, ListChecks, MessageCircle, Settings, Swords, X } from "lucide-react";
 import { useCounts } from "./sidebar";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +16,8 @@ const PRIMARY = [
 
 const MORE_ITEMS = [
   { href: "/competitors/", label: "Competitors", icon: Swords, match: (p: string) => p.startsWith("/competitors") },
+  { href: "/audits/", label: "Audits", icon: ClipboardCheck, match: (p: string) => p.startsWith("/audits") },
+  { href: "/reports/", label: "Reports", icon: FileText, match: (p: string) => p.startsWith("/reports") },
   { href: "/discover/", label: "Discover", icon: Compass, match: (p: string) => p.startsWith("/discover") || p.startsWith("/creator") || p.startsWith("/suggestions") || p.startsWith("/add") },
   { href: "/lists/", label: "Shortlists", icon: ListChecks, match: (p: string) => p.startsWith("/lists") },
   { href: "/pipeline/", label: "Pipeline", icon: Columns3, match: (p: string) => p.startsWith("/pipeline") },

@@ -104,16 +104,16 @@ def formula(handle, mf=None):
 
 
 # ---------- content calendar ----------
-def _client(handle):
-    cl = audit.client(handle)
+def _client(handle, ws=1):
+    cl = audit.client(handle, ws)
     if not cl:
         raise ValueError(f'@{audit.clean(handle)} is not a client. Use add_client first.')
     return cl
 
 
-def save_plan(handle, posts, replace=False):
+def save_plan(handle, posts, replace=False, ws=1):
     """posts: list of {date: YYYY-MM-DD, format, topic, hook, caption, hashtags, cta, notes}."""
-    cl = _client(handle)
+    cl = _client(handle, ws)
     if isinstance(posts, str):
         posts = json.loads(posts)
     rows, warn = [], []
@@ -134,22 +134,23 @@ def save_plan(handle, posts, replace=False):
         return {'error': 'no posts given'}
     c = engine.db()
     if replace:
-        c.execute('delete from calendar where username=? and date between ? and ?', (cl['username'], min(r[0] for r in rows), max(r[0] for r in rows)))
+        c.execute('delete from client_calendar where workspace_id=? and username=? and date between ? and ?', (ws, cl['username'], min(r[0] for r in rows), max(r[0] for r in rows)))
     used = Counter()
     for d, *_ in rows:  # next free slot per day
-        used[d] = used[d] or max([i for (i,) in c.execute('select idx from calendar where username=? and date=?', (cl['username'], d))] or [0])
+        used[d] = used[d] or max([i for (i,) in c.execute('select idx from client_calendar where workspace_id=? and username=? and date=?', (ws, cl['username'], d))] or [0])
     for r in rows:
         used[r[0]] += 1
-        c.execute('insert or replace into calendar values (?,?,?,?,?,?,?,?,?,?,?)', (cl['username'], r[0], used[r[0]], *r[1:], engine.now_iso()))
+        c.execute('insert into client_calendar (workspace_id, username, date, idx, format, topic, hook, caption, hashtags, cta, notes, created) '
+                  'values (?,?,?,?,?,?,?,?,?,?,?,?)', (ws, cl['username'], r[0], used[r[0]], *r[1:], engine.now_iso()))
     c.commit()
     return {'username': cl['username'], 'saved': len(rows), 'from': min(r[0] for r in rows), 'to': max(r[0] for r in rows), 'warnings': warn,
             'note': 'Flowingo never posts. The client posts; content_plan later checks what went live and how it did.'}
 
 
-def clear_plan(handle, date_from, date_to=''):
-    cl = _client(handle)
+def clear_plan(handle, date_from, date_to='', ws=1):
+    cl = _client(handle, ws)
     c = engine.db()
-    c.execute('delete from calendar where username=? and date between ? and ?', (cl['username'], date_from, date_to or date_from))
+    c.execute('delete from client_calendar where workspace_id=? and username=? and date between ? and ?', (ws, cl['username'], date_from, date_to or date_from))
     c.commit()
     return {'username': cl['username'], 'cleared': [date_from, date_to or date_from]}
 
@@ -177,13 +178,13 @@ def match(plan, posts, today):
     return out, used
 
 
-def plan_status(handle, month=''):
+def plan_status(handle, month='', ws=1):
     """Plan for a month (YYYY-MM, default current) matched against live posts, with adherence and planned-vs-unplanned performance."""
-    cl = _client(handle)
+    cl = _client(handle, ws)
     month = month or datetime.now(audit.account.IST).strftime('%Y-%m')
     cols = ['date', 'idx', 'format', 'topic', 'hook', 'caption', 'hashtags', 'cta', 'notes']
     plan = [dict(zip(cols, r)) for r in engine.db().execute(
-        f"select {', '.join(cols)} from calendar where username=? and date like ? order by date, idx", (cl['username'], month + '%'))]
+        f"select {', '.join(cols)} from client_calendar where workspace_id=? and username=? and date like ? order by date, idx", (ws, cl['username'], month + '%'))]
     if not plan:
         return {'username': cl['username'], 'month': month, 'plan': [], 'note': 'No plan saved for this month. Run winning_formula, then save_content_plan.'}
     raw = engine.fetch_all(cl['username'], 100, budget_s=20, max_age_h=3)  # one call: the newest 100 posts cover a month

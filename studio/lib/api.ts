@@ -23,7 +23,7 @@ export async function call<T>(path: string, opts: { method?: string; body?: unkn
 }
 
 /** Instagram image links expire in about a day: always go through server.py's cached proxy. */
-export const img = (u?: string | null) => (u ? "/img?u=" + encodeURIComponent(u) : null);
+export const img = (u?: string | null) => (!u ? null : u.startsWith("/") || u.startsWith("data:") ? u : "/img?u=" + encodeURIComponent(u)); // our own copies are served as they are
 
 export interface SearchQuery { q?: string; sort?: string; size?: string; minEr?: string; risk?: string; lang?: string; tier?: string; niches?: string[]; list?: number }
 export function searchParams(qy: SearchQuery) {

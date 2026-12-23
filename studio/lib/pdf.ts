@@ -19,16 +19,16 @@ const PX = 8; // image pixels per mm: sharp enough for print, small file
 
 /** Decode off the main thread, already shrunk to 300 px wide: Instagram photos are often 3000 px+,
  *  and decoding 200 of those at full size on the main thread froze the tab for 10 s. */
-async function loadImg(src: string | null): Promise<ImageBitmap | null> {
+export async function loadImg(src: string | null, width = 240): Promise<ImageBitmap | null> {
   if (!src) return null;
   try {
     const blob = await (await fetch(src)).blob(); // same-origin /img, served from the browser cache
-    return await createImageBitmap(blob, { resizeWidth: 240, resizeQuality: "medium" });
+    return await createImageBitmap(blob, { resizeWidth: width, resizeQuality: "medium" });
   } catch { return null; }
 }
 
 /** Cover-crop an image to w×h mm (circle for avatars) on white, as a small JPEG. */
-function crop(im: ImageBitmap, w: number, h: number, round = false) {
+export function crop(im: ImageBitmap, w: number, h: number, round = false) {
   const c = document.createElement("canvas");
   c.width = Math.round(w * PX); c.height = Math.round(h * PX);
   const g = c.getContext("2d")!;

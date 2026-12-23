@@ -1,14 +1,16 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUpRight, AtSign, Plus, TrendingUp, X } from "lucide-react";
+import { ArrowUpRight, AtSign, CalendarDays, Plus, TrendingUp, X } from "lucide-react";
 import { confirmAsk } from "@/components/app/ask";
 import { CompetitorDrawer } from "@/components/app/competitor-drawer";
 import { IgAvatar } from "@/components/shell/account-bar";
 import { useAccount, useAlerts, useBenchmark, useCompetitorMutations, useCompetitors, useDemo } from "@/lib/v2";
 import { demoAlerts, demoBenchmark, demoCompetitors } from "@/lib/demo";
-import { compact } from "@/lib/format";
-import { btn, field } from "@/components/ui/kit";
+import { compact, shortDate } from "@/lib/format";
+import { demoVoice, demoWeekly, useVoice, useWeekly, type VoiceKey } from "@/lib/clients";
+import { VoiceBar } from "@/components/app/share-of-voice";
+import { Card, btn, field } from "@/components/ui/kit";
 import { Roll } from "@/components/ui/roll";
 import { Segment } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -87,7 +89,8 @@ export default function Competitors() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Leaderboard */}
-        <section className="card-surface min-w-0 lg:col-span-8 lg:self-start">
+        <div className="min-w-0 space-y-5 lg:col-span-8">
+        <section className="card-surface min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-5">
             <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">Leaderboard</h2>
             <Segment value={metric} onChange={setMetric} className="max-w-full overflow-x-auto [scrollbar-width:none]" items={METRICS.map(({ value, label }) => ({ value, label }))} />
@@ -146,6 +149,9 @@ export default function Competitors() {
             <p className="border-t border-line px-5 py-3 text-caption text-muted-foreground">Small accounts get higher engagement on followers. Compare with accounts of a similar size</p>
           )}
         </section>
+        {list.length > 0 && <VoiceCard ig={ig} demo={demo} />}
+        {list.length > 0 && <WeekCard demo={demo} />}
+        </div>
 
         <div className="space-y-5 lg:col-span-4">
           {/* The one cobalt surface: where you stand on the chosen metric */}
@@ -198,7 +204,7 @@ export default function Competitors() {
             </div>
             <div className="max-h-[360px] overflow-y-auto">
               {alerts.length ? alerts.map((a, k) => {
-                const Icon = a.kind === "post_spike" ? ArrowUpRight : a.kind === "follower_spike" ? TrendingUp : AtSign;
+                const Icon = a.kind === "post_spike" ? ArrowUpRight : a.kind === "follower_spike" ? TrendingUp : a.kind === "weekly" ? CalendarDays : AtSign;
                 return (
                   <a key={a.id} href={a.data?.url || undefined} target="_blank" rel="noreferrer" className={cn("flex gap-2.5 py-3 outline-none hover:text-brand-ink", k && "border-t border-line")}>
                     <Icon className={cn("mt-0.5 size-4 shrink-0", a.seen_at ? "text-muted-foreground" : "text-warn")} strokeWidth={1.75} />
@@ -216,4 +222,31 @@ export default function Competitors() {
       <AnimatePresence>{open && <CompetitorDrawer u={open} onClose={() => setOpen(null)} />}</AnimatePresence>
     </div>
   );
+}
+
+function VoiceCard({ ig, demo }: { ig?: string; demo: boolean }) {
+  const [days, setDays] = useState<"7" | "28" | "90">("28");
+  const [by, setBy] = useState<VoiceKey>("interactions");
+  const q = useVoice(ig, Number(days), !demo);
+  const d = demo ? demoVoice : q.data;
+  return (
+    <section className="card-surface p-5">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-body font-semibold tracking-[-0.01em] text-ink">Share of voice</h2>
+        <div className="flex max-w-full flex-wrap gap-2">
+          <Segment value={by} onChange={setBy} items={[{ value: "interactions", label: "Likes, comments" }, { value: "posts", label: "Posts" }, { value: "views", label: "Reel views" }]} />
+          {!demo && <Segment value={days} onChange={setDays} items={[{ value: "7", label: "7d" }, { value: "28", label: "28d" }, { value: "90", label: "90d" }]} />}
+        </div>
+      </div>
+      <p className="mb-4 text-caption text-muted-foreground">{d ? `${shortDate(d.from)} to ${shortDate(d.to)}, ${d.accounts.some((a) => a.own) ? "you and the accounts you track" : "the accounts you track"}, not the whole market${d.compared ? ". Points show the change from the period before" : ""}` : " "}</p>
+      {d ? <VoiceBar data={d} by={by} /> : <p className="py-6 text-ui text-muted-foreground">{q.error ? "Could not load this. Try again in a minute" : "Loading"}</p>}
+    </section>
+  );
+}
+
+function WeekCard({ demo }: { demo: boolean }) {
+  const q = useWeekly(!demo);
+  const d = demo ? demoWeekly() : q.data;
+  if (!d?.lines.length) return null;
+  return <Card title="Last week" aside={`${shortDate(d.from)} to ${shortDate(d.to)}`}><ul className="space-y-1.5 text-body text-ink-2">{d.lines.map((l) => <li key={l}>{l}</li>)}</ul></Card>;
 }

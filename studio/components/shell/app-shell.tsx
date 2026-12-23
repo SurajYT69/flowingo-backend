@@ -12,8 +12,8 @@ import { Asker } from "@/components/app/ask";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const bare = path.startsWith("/report") || path.startsWith("/login") || path.startsWith("/review"); // printable report, login and the public client review page have no app chrome
-  const open = path.startsWith("/login") || path.startsWith("/review"); // no signed-in user here: skip the palette's data
+  const open = ["/login", "/review", "/client-report"].some((p) => path.startsWith(p)); // no signed-in user here: skip the palette's data
+  const bare = open || path === "/report" || path.startsWith("/report/"); // printable report, login and the public client review page have no app chrome
   return (
     <Providers>
       <MotionConfig reducedMotion="user" transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}>

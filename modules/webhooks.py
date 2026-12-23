@@ -97,9 +97,11 @@ def data_deletion():
     if not p:
         return jsonify(error='bad signed_request'), 400
     uid, code = str(p.get('user_id') or ''), secrets.token_hex(8)
+    run('update audit_runs set result = null where username in (select username from ig_accounts where ig_user_id = ?)', (uid,))  # full audits can hold private insights
     run('delete from ig_accounts where ig_user_id = ?', (uid,))
     run('delete from webhook_events where ig_user_id = ?', (uid,))
-    for t in ('links', 'rule_steps', 'media_daily', 'chat_messages', 'contacts', 'lead_state', 'comment_flags', 'shield_settings', 'leads', 'dm_log'):  # link_clicks go with links
+    for t in ('links', 'rule_steps', 'media_daily', 'chat_messages', 'contacts', 'lead_state', 'comment_flags', 'shield_settings', 'leads', 'dm_log',
+              'account_daily', 'media_insights', 'audience_snapshots', 'client_reports', 'report_brands'):  # link_clicks go with links
         run(f'delete from {t} where ig_user_id = ?', (uid,))
     run('insert into deletion_requests (code, ig_user_id, source, done_at) values (?, ?, ?, now())', (code, uid, 'meta'))
     return {'url': base_url() + '/data-deletion/?code=' + code, 'confirmation_code': code}

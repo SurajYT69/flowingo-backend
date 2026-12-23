@@ -854,7 +854,7 @@ def brief(u):
 # ---------- creator removal (public) + retention ----------
 
 DATA_TABLES = ('creators', 'history', 'ai_tags', 'niche_overrides', 'youtube', 'failures', 'fetch_cache')
-PUBLIC_DATA = DATA_TABLES + ('inf_lookups', 'inf_creator_extra', 'competitor_daily', 'competitor_posts')  # Instagram data copies, shared or per workspace
+PUBLIC_DATA = DATA_TABLES + ('inf_lookups', 'inf_creator_extra', 'competitor_daily', 'competitor_posts', 'audit_runs', 'audits')  # Instagram data copies, shared or per workspace
 MAX_VERIFY_TRIES = 5
 
 
@@ -863,6 +863,7 @@ def remove_creator(u, reason='creator request'):
     contacts and notes, shortlist notes, competitor list entries, campaign deliverables) stay, without Instagram numbers."""
     for t in PUBLIC_DATA:
         run(f'delete from {t} where username = ?', (u,))
+    run("update audit_runs set result = null where result->'competitors' @> ?::jsonb", (json.dumps([{'username': u}]),))  # audits of others that compare with them
     run('update inf_deliverables set likes = null, comments = null, views = null, media_id = null where username = ?', (u,))
     run('insert into blocked_creators (username, reason) values (?, ?) on conflict (username) do update set reason = excluded.reason, at = now()', (u, reason))
 
@@ -982,7 +983,7 @@ def retention(days=RETAIN_DAYS, limit=500):
     stale = [r['username'] for r in rows(
         'select c.username from creators c where not exists (select 1 from inf_lookups l where l.username = c.username) '
         'and c.username not in (select username from list_items union select username from pipeline union select username from campaign_posts '
-        'union select username from clients union select username from competitors union select username from ig_accounts) limit ?', (limit,))]
+        'union select username from clients union select username from audit_clients union select username from competitors union select username from ig_accounts) limit ?', (limit,))]
     for u in stale:
         for t in DATA_TABLES:
             if t != 'failures':

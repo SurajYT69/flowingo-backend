@@ -17,7 +17,9 @@ create table if not exists niche_overrides (username text primary key, niches te
 create table if not exists ai_tags (username text primary key, hash text, data text, at text);
 create table if not exists youtube (username text primary key, data text, at text);
 create table if not exists fetch_cache (username text primary key, raw text, at text, full_at text);
-create table if not exists clients (username text primary key);
+create table if not exists clients (username text primary key, ig_id text, token_env text, competitors text, notes text, plan text, added text);
+create table if not exists audits (username text, at text, data text, primary key (username, at));
+create table if not exists calendar (username text, date text, idx integer, format text, topic text, hook text, caption text, hashtags text, cta text, notes text, created text, primary key (username, date, idx));
 """
 
 

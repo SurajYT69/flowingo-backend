@@ -1,3 +1,4 @@
 psycopg[binary]>=3.2
 flask>=3.1
 cryptography>=44
+pillow>=12
