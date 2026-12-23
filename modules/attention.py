@@ -38,7 +38,7 @@ def _plural(n, singular, plural=None):
 
 
 def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, alerts=None,
-                    lookups=None, accounts=None, chats=None, flagged=0, now=None):
+                    lookups=None, accounts=None, chats=None, flagged=0, proofs=None, now=None):
     """Pure: group, format, and sort attention items. Never raises."""
     now_utc = _dt_utc(now) or datetime.now(timezone.utc)
     now_ist = now_utc.astimezone(IST)
@@ -234,6 +234,20 @@ def build_attention(*, dm_failed_rows=None, paused_rows=None, plan_items=None, a
     except Exception:
         pass
 
+    # 10. Insights screenshots creators sent, not checked yet
+    try:
+        n = int((proofs or {}).get('n') or 0)
+        if n > 0:
+            items.append({
+                'id': 'proofs_waiting', 'kind': 'proofs_waiting', 'severity': 'warn',
+                'title': f"{n} {_plural(n, 'screenshot')} from creators to check",
+                'label': 'Creator screenshots', 'value': str(n), 'detail': 'numbers to confirm',
+                'count': n,
+                'action': {'label': 'Check numbers', 'href': f"/campaigns/?id={proofs['campaign_id']}"},
+            })
+    except Exception:
+        pass
+
     sev_rank = {'bad': 0, 'warn': 1}
     items.sort(key=lambda it: (sev_rank.get(it.get('severity'), 2), -(it.get('count') or 0), it.get('id') or ''))
     return {'count': sum(int(it.get('count') or 0) for it in items), 'items': items}
@@ -274,6 +288,7 @@ def get_attention():
     return jsonify(build_attention(
         chats=chats,
         flagged=flagged,
+        proofs=_safe(lambda: row("select count(*) as n, min(d.campaign_id) as campaign_id from campaign_proofs p join inf_deliverables d on d.id = p.deliverable_id where p.workspace_id = ? and p.status = 'new'", (ws,)), None),
         dm_failed_rows=dm_failed_rows,
         paused_rows=paused_rows,
         plan_items=plan_items,
@@ -350,6 +365,7 @@ def _test():
     w = build_attention(chats={'waiting': 3, 'closing': 1}, flagged=2)
     assert w['count'] == 5 and [i['kind'] for i in w['items']] == ['chats_waiting', 'comments_flagged'] and '1 close' in w['items'][0]['detail']
     assert build_attention(chats={'waiting': 0}, flagged=None)['count'] == 0
+    assert build_attention(proofs={'n': 2, 'campaign_id': 7})['items'][0]['action']['href'] == '/campaigns/?id=7' and build_attention(proofs={'n': 0, 'campaign_id': None})['count'] == 0
     print('attention self-check OK')
 
 

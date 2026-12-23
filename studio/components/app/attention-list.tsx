@@ -5,7 +5,7 @@
    The whole row is the link; only a broken row gets a filled button, the rest a quiet "Open" that wakes on hover. */
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, BellDot, CalendarX2, MessageCircle, ShieldAlert, CheckCircle2, CirclePause, Clock3, MessageSquareX, PlugZap, UserSearch, type LucideIcon } from "lucide-react";
+import { ArrowRight, BellDot, CalendarX2, MessageCircle, ShieldAlert, CheckCircle2, CirclePause, Clock3, Image as ImageIcon, MessageSquareX, PlugZap, UserSearch, type LucideIcon } from "lucide-react";
 import type { AttentionItem } from "@/lib/types";
 import { btn } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,7 @@ export function SeverityShape({ severity, className }: { severity: AttentionItem
 /** One line icon per kind of problem (lucide, 1.5 stroke, ink-2 on a neutral tile). Severity is the corner dot, not the tile colour. */
 const ICON: Record<string, LucideIcon> = {
   dm_failed: MessageSquareX, account_paused: CirclePause, account_problem: PlugZap,
-  plan_stuck: Clock3, plan_missed: CalendarX2, alerts_unseen: BellDot, lookups_high: UserSearch, chats_waiting: MessageCircle, comments_flagged: ShieldAlert,
+  plan_stuck: Clock3, plan_missed: CalendarX2, alerts_unseen: BellDot, lookups_high: UserSearch, chats_waiting: MessageCircle, comments_flagged: ShieldAlert, proofs_waiting: ImageIcon,
 };
 
 function KindIcon({ it, dense }: { it: AttentionItem; dense?: boolean }) {

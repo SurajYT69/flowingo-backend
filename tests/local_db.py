@@ -51,4 +51,4 @@ def api(server, method, path, ws=1, role='owner', body=None):
     with server.app.test_request_context(path, method=method, json=body):
         g.ws, g.role, g.user = ws, role, {'id': 't'}
         r = server.app.make_response(server.app.view_functions[request.url_rule.endpoint](**request.view_args))
-        return r.status_code, r.get_json(silent=True) if r.is_json else r.get_data(as_text=True)
+        return r.status_code, r.get_json(silent=True) if r.is_json else r.get_data().decode('utf-8', 'replace')

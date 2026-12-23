@@ -6,7 +6,7 @@ from flask import Blueprint, request
 from .common import env, row
 
 bp = Blueprint('legal', __name__)
-UPDATED = '25 December 2026'
+UPDATED = '24 December 2026'
 
 CSS = """body{margin:0;background:#FAFAFA;color:#14121F;font:15px/1.65 ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif}
 main{max-width:720px;margin:0 auto;padding:56px 24px 80px}h1{font-size:28px;letter-spacing:-.02em;margin:0 0 4px}
@@ -33,7 +33,7 @@ def ai_privacy():
 <p>This supplemental notice explains how Flowingo uses AI models and third-party LLM processors, in plain language, in line with India's DPDP Act, 2023 and Meta's Platform Terms.</p>
 <h2>LLM processor</h2>
 <ul>
-<li><b>Provider:</b> Google Gemini (<code>gemini-flash-lite-latest</code> / fallback <code>gemini-3.5-flash-lite</code>) for niche tagging, content ideas, caption drafts, outreach briefs, and compliance/collab triage.</li>
+<li><b>Provider:</b> Google Gemini (<code>gemini-flash-lite-latest</code> / fallback <code>gemini-3.5-flash-lite</code>) for niche tagging, content ideas, caption drafts, brand voice suggestions, outreach briefs, reading the numbers on Insights screenshots creators send for a campaign, and compliance/collab triage.</li>
 <li><b>What we never send:</b> lead emails, phone numbers, OAuth access tokens, or private passwords.</li>
 <li><b>Retention:</b> Flowingo stores only generated outputs inside your workspace (deleted within 30 days of workspace deletion). API calls use paid/standard non-training API endpoints where applicable.</li>
 </ul>
@@ -63,6 +63,8 @@ def privacy():
 <li><b>Direct messages:</b> when a workspace connects an account, we store the text of conversations people have with that account from then on, so the business can read and answer them in one place, with the person's Instagram name, handle, photo and follower count, and any tags or notes the business adds. We store that a photo, video or voice note was sent, not the file itself. Older chats are not imported. A message the person unsends is deleted from our copy.</li>
 <li><b>Comments:</b> new comments are checked against a word list for abuse and spam. We keep only the ones it stops at, so the business can decide to hide them.</li>
 <li><b>Link clicks:</b> when someone opens a link sent by an automation, we record that the link sent to that person was opened, and when. We do not store their IP address or device. Replying "delete" to the account removes this record, the stored conversation and any contact details shared in it.</li>
+<li><b>Campaign pages for creators:</b> post links and Insights screenshots a creator sends through a private link from a brand. Google Gemini reads the numbers on a screenshot, and a person at the brand confirms them before they count. Screenshots are deleted 30 days after the brand's decision, or 90 days after upload if there is none. The confirmed numbers stay with the campaign.</li>
+<li><b>Link-in-bio pages:</b> visits and button taps are counted as daily totals. We do not store who visited, their IP address or device. If you fill in a contact form there, your email or phone number and your consent are stored for that business. To stop form abuse we keep a scrambled code of your network for up to 3 days; it cannot be turned back into an IP address.</li>
 </ul>
 <h2>How we use it</h2>
 <ul>
@@ -139,4 +141,4 @@ def data_deletion():
 <h2>Delete everything</h2>
 <p>Email {contact()} from the address you sign in with and write "Delete my Flowingo data". We delete your account, workspaces, connected accounts, automations and leads within 30 days and confirm by email.</p>
 <h2>If you are a lead</h2>
-<p>If you shared your contact details with a business through a Flowingo automation, ask that business to delete them, or email us with the Instagram username you used.</p>""")
+<p>If you shared your contact details with a business through a Flowingo automation or a link-in-bio form, ask that business to delete them, or email us with the Instagram username, email or phone number you used.</p>""")

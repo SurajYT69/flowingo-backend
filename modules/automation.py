@@ -113,13 +113,17 @@ def find_conflicts(rule, existing):
         if other.get('trigger') != rule.get('trigger'):
             continue
         o_media = set(other.get('media_ids') or [])
+        if rule.get('next_post_since') or other.get('next_post_since'):
+            continue  # its post is not known yet
         media_overlap = not r_media or not o_media or bool(r_media & o_media)
         if not media_overlap:
             continue
         o_kws = {k.strip().lower() for k in (other.get('keywords') or []) if k.strip()}
         kw_overlap = not r_kws or not o_kws or bool(r_kws & o_kws)
         if kw_overlap:
-            warns.append(f"Overlaps with active rule #{other.get('id')} ({other.get('name') or other.get('trigger')}).")
+            name = other.get('name') or other.get('trigger')
+            warns.append(f"{name} (rule {other.get('id')}) answers the same words. When both match, only the older rule replies." if bool(r_media) == bool(o_media)
+                         else f"On the picked posts this rule answers instead of {name}." if r_media else f"{name} still answers on the posts picked for it.")
     return warns
 
 
@@ -327,6 +331,30 @@ def rules_for(ws, ig, trigger):
     return rows('select * from automations where workspace_id = ? and ig_user_id = ? and trigger = ? and enabled order by id', (ws, ig, trigger))
 
 
+def next_post(posts, since):
+    """Pure. The first post published after `since`: [{id, timestamp}] -> id or None."""
+    new = [(t, p['id']) for p in posts if p.get('timestamp') and (t := datetime.strptime(p['timestamp'], '%Y-%m-%dT%H:%M:%S%z')) > since]
+    return min(new)[1] if new else None
+
+
+def bind_next(ws, ig, media=None):
+    """Rules waiting for the next post: attach it once it is live. `media` = the post a comment came in on (a known older post needs no call)."""
+    waiting = rows("select id, next_post_since from automations where workspace_id = ? and ig_user_id = ? and trigger = 'comment' and enabled and next_post_since is not null", (ws, ig))
+    if not waiting:
+        return 0
+    if media:
+        known = row('select posted_at from media_insights where workspace_id = ? and ig_user_id = ? and media_id = ?', (ws, ig, media))
+        if known and known['posted_at'] <= min(r['next_post_since'] for r in waiting):
+            return 0
+    res, err = call(ws, ig, f'{ig}/media', fields='id,timestamp', limit=25)
+    n = 0
+    for r in waiting:
+        if (mid := next_post(res.get('data', []), r['next_post_since'])):
+            run('update automations set media_ids = ?, next_post_since = null, updated_at = now() where id = ? and next_post_since is not null', ([mid], r['id']))
+            n += 1
+    return n
+
+
 # ---------- guard ----------
 
 def paused(ws, ig):
@@ -490,8 +518,9 @@ def handle_comment(ws, ig, v):
         return ['skip: own comment']
     media = (v.get('media') or {}).get('id')
     out = []
-    for r in rules_for(ws, ig, 'comment'):
-        if r['media_ids'] and media not in r['media_ids']:
+    bind_next(ws, ig, media)
+    for r in sorted(rules_for(ws, ig, 'comment'), key=lambda r: not r['media_ids']):  # a rule made for this post wins over an "any post" rule
+        if r['next_post_since'] or (r['media_ids'] and media not in r['media_ids']):
             continue
         if not matches(r, text):
             continue
@@ -713,10 +742,10 @@ def sweep(max_comments=30):
     for a in rows("select distinct a.workspace_id, a.ig_user_id from automations a join ig_accounts i on i.workspace_id = a.workspace_id "
                   "and i.ig_user_id = a.ig_user_id and i.status = 'active' where a.enabled and a.trigger = 'comment'"):
         ws, ig = a['workspace_id'], a['ig_user_id']
-        media = set()
-        for r in rules_for(ws, ig, 'comment'):
-            media |= set(r['media_ids'] or [])
-        if not media or any(not r['media_ids'] for r in rules_for(ws, ig, 'comment')):
+        bind_next(ws, ig)
+        rs = [r for r in rules_for(ws, ig, 'comment') if not r['next_post_since']]
+        media = {m for r in rs for m in r['media_ids'] or []}
+        if any(not r['media_ids'] for r in rs):
             res, err = call(ws, ig, f'{ig}/media', fields='id,timestamp', limit=10)
             cutoff = datetime.now(timezone.utc) - timedelta(hours=72)
             media |= {m['id'] for m in res.get('data', []) if datetime.strptime(m['timestamp'], '%Y-%m-%dT%H:%M:%S%z') > cutoff}
@@ -820,14 +849,14 @@ def use_template(key):
     a = account_arg(b)
     if not a:
         return jsonify(error='Connect an Instagram account first.'), 400
-    rule = {**apply_vars(tpl['rule'], vars_), **{k: v for k, v in b.items() if k in FIELDS}, 'template': key}
+    rule = {**apply_vars(tpl['rule'], vars_), **{k: v for k, v in b.items() if k in FIELDS or k == 'next_post'}, 'template': key}
     rule.setdefault('name', tpl['title'])
     data, errs = clean(rule)
     if errs:
         return jsonify(error='; '.join(errs)), 400
     cols = ['workspace_id', 'ig_user_id', *data]
     r = rows(f"insert into automations ({', '.join(cols)}) values ({', '.join('?' * len(cols))}) returning *", (g.ws, a['ig_user_id'], *data.values()))
-    return r[0], 201
+    return {**r[0], 'warnings': find_conflicts(r[0], rows('select * from automations where workspace_id = ? and ig_user_id = ?', (g.ws, a['ig_user_id'])))}, 201
 
 
 # ---------- endpoints ----------
@@ -853,6 +882,13 @@ def clean(b, partial=False):
         out['public_replies'] = [str(k).strip()[:300] for k in (out['public_replies'] or []) if str(k).strip()][:10]
     if 'media_ids' in out:
         out['media_ids'] = [str(m) for m in (out['media_ids'] or [])] or None
+        out['next_post_since'] = None
+    if b.get('next_post'):
+        out.update(media_ids=None, next_post_since=datetime.now(timezone.utc))
+    elif 'next_post' in b:
+        out['next_post_since'] = None
+    if out.get('trigger', 'comment') != 'comment':
+        out.update(media_ids=None, next_post_since=None)
     if 'buttons' in out:
         bs = [{'title': str(x.get('title', ''))[:20], 'url': str(x.get('url', ''))} for x in (out['buttons'] or [])][:3]
         if any(not re.match(r'https?://', x['url']) or not x['title'] for x in bs):
@@ -874,6 +910,27 @@ def account_arg(b=None):
 
 def can_edit():
     return None if g.role in ('owner', 'admin', 'member') else (jsonify(error='Viewers cannot change automations.'), 403)
+
+
+@bp.get('/api/automation/posts')
+def pick_posts():
+    """Posts to choose from in a rule, newest first. Saved posts are the fallback when Instagram does not answer."""
+    a = account_arg()
+    if not a:
+        return jsonify(error='Connect an Instagram account first.'), 400
+    ig, after = a['ig_user_id'], request.args.get('after') or ''
+    if after and not re.fullmatch(r'[\w=+/-]{1,500}', after):
+        return jsonify(error='bad cursor'), 400
+    res, err = call(g.ws, ig, f'{ig}/media', fields='id,caption,media_type,media_product_type,timestamp,thumbnail_url,media_url', limit=24, **({'after': after} if after else {}))
+    if err:
+        if after:
+            return jsonify(error='Instagram did not answer. Try again in a minute.'), 502
+        ps = rows("select media_id, posted_at, product_type, caption, thumbnail from media_insights where workspace_id = ? and ig_user_id = ? and product_type <> 'STORY' order by posted_at desc limit 60", (g.ws, ig))
+        return {'posts': [{'id': p['media_id'], 'date': p['posted_at'].isoformat(), 'kind': p['product_type'], 'caption': (p['caption'] or '')[:120], 'thumb': p['thumbnail']} for p in ps], 'after': None, 'saved': True}
+    kind = lambda m: 'reel' if m.get('media_product_type') == 'REELS' else {'CAROUSEL_ALBUM': 'carousel', 'VIDEO': 'video'}.get(m.get('media_type'), 'photo')
+    pg = res.get('paging') or {}
+    return {'posts': [{'id': m['id'], 'date': m.get('timestamp'), 'kind': kind(m), 'caption': (m.get('caption') or '')[:120], 'thumb': m.get('thumbnail_url') or (None if m.get('media_type') == 'VIDEO' else m.get('media_url'))}
+                      for m in res.get('data', [])], 'after': (pg.get('cursors') or {}).get('after') if pg.get('next') else None, 'saved': False}
 
 
 @bp.get('/api/automation/rules')
@@ -911,6 +968,8 @@ def update_rule(rid):
         return jsonify(error='; '.join(errs)), 400
     if not data:
         return jsonify(error='nothing to change'), 400
+    if data.get('next_post_since') and row('select 1 as x from automations where id = ? and workspace_id = ? and next_post_since is not null', (rid, g.ws)):
+        del data['next_post_since']  # already waiting: another save must not skip a post that went live in between
     r = rows(f"update automations set {', '.join(k + ' = ?' for k in data)}, updated_at = now() where id = ? and workspace_id = ? returning *",
              (*data.values(), rid, g.ws))
     if not r:
@@ -1058,7 +1117,7 @@ def _load_rule_stats(ws, ig=None, days=30):
         log_q += ' and at > ?'
         log_args.append(since)
     log_q += ' group by automation_id, status, kind'
-    lead_q = f"select automation_id, count(*) as n from leads where workspace_id = ?{ig_sql}"
+    lead_q = f"select automation_id, count(*) as n from leads where source = 'dm' and workspace_id = ?{ig_sql}"  # a link-in-bio form is not a DM rule
     lead_args = [ws, *ig_arg]
     if since is not None:
         lead_q += ' and captured_at > ?'
@@ -1105,17 +1164,27 @@ def log():
 
 @bp.get('/api/automation/leads')
 def leads():
-    return jsonify(rows('select * from leads where workspace_id = ? order by id desc limit 1000', (g.ws,)))
+    source, ig = request.args.get('source') or None, request.args.get('ig') or None
+    return jsonify(rows('select * from leads where workspace_id = ? and (?::text is null or source = ?) and (?::text is null or ig_user_id = ?) order by id desc limit 1000', (g.ws, source, source, ig, ig)))
+
+
+@bp.delete('/api/automation/leads/<int:i>')
+def delete_lead(i):
+    """Someone asked to be removed."""
+    if (stop := can_edit()):
+        return stop
+    run('delete from leads where id = ? and workspace_id = ?', (i, g.ws))
+    return {'ok': True}
 
 
 @bp.get('/api/automation/leads.csv')
 def leads_csv():
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(['captured_at', 'account', 'user_id', 'username', 'email', 'phone', 'rule', 'consent_text'])
+    w.writerow(['captured_at', 'account', 'user_id', 'username', 'email', 'phone', 'rule', 'source', 'consent_text'])
     for l in rows('select l.*, a.username as account, r.name as rule from leads l left join ig_accounts a on a.workspace_id = l.workspace_id '
                   'and a.ig_user_id = l.ig_user_id left join automations r on r.id = l.automation_id where l.workspace_id = ? order by l.id', (g.ws,)):
-        w.writerow([l['captured_at'], l['account'], l['user_id'], l['username'], l['email'], l['phone'], l['rule'], l['consent_text']])
+        w.writerow([l['captured_at'], l['account'], l['user_id'], l['username'], l['email'], l['phone'], l['rule'], l['source'], l['consent_text']])
     return buf.getvalue(), 200, {'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="flowingo-leads.csv"'}
 
 
@@ -1151,6 +1220,8 @@ def rewind_rule(rid):
     except (TypeError, ValueError):
         return jsonify(error='max_send must be an integer'), 400
     ws, ig = g.ws, r['ig_user_id']
+    if r['next_post_since']:
+        return jsonify(error='This rule is waiting for your next post, so there are no comments to go back to.'), 409
     media = list(r['media_ids'] or [])
     if not media:
         res, err = call(ws, ig, f'{ig}/media', fields='id,timestamp', limit=10)
@@ -1376,6 +1447,12 @@ if __name__ == '__main__':
     assert explain_error({'code': 551})[0] == 'recipient' and explain_error({'code': 200})[0] == 'permission'
     assert not account_checks({'status': 'active'}, [{'code': 200, 'subcode': None}])['connected_tools_ok']
     assert cap() == 500
+    t0 = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    ps = [{'id': 'c', 'timestamp': '2026-01-04T00:00:00+0000'}, {'id': 'b', 'timestamp': '2026-01-03T00:00:00+0000'}, {'id': 'a', 'timestamp': '2026-01-01T00:00:00+0000'}]
+    assert next_post(ps, t0) == 'b' and next_post(ps[2:], t0) is None and next_post([], t0) is None
+    base = {'trigger': 'comment', 'dm_text': 'x'}
+    assert clean({**base, 'next_post': True, 'media_ids': ['1']})[0]['media_ids'] is None and clean({**base, 'media_ids': ['1']})[0]['next_post_since'] is None
+    assert clean({'trigger': 'dm', 'dm_text': 'x', 'next_post': True})[0]['next_post_since'] is None and 'next_post_since' not in clean({'name': 'n'}, partial=True)[0]
     assert is_negative_comment('This is a total scam!') and is_negative_comment('bakwas product') and not is_negative_comment('link please')
     assert should_public_reply(0) and should_public_reply(24) and not should_public_reply(100)
     assert should_public_reply(30, roll=0.4) and not should_public_reply(30, roll=0.6)

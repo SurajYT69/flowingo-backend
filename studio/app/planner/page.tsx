@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, CalendarDays, CalendarRange, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, Clapperboard, Columns3, Copy, Download, GalleryHorizontal, Hourglass, Image as ImageIcon, Link2, MessageCircle, PartyPopper, Plus, Send, Sparkles, Trash2, X } from "lucide-react";
+import { AlertTriangle, AudioLines, CalendarDays, CalendarRange, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, Clapperboard, Columns3, Copy, Download, GalleryHorizontal, Hourglass, Image as ImageIcon, Link2, MessageCircle, PartyPopper, Plus, Send, Sparkles, Trash2, X } from "lucide-react";
 import { addDays, dmCodes, isoDay, monthKey, startOfWeek, stripDm, useAccount, useDemo, useFestivals, usePlan, usePlanItem, usePlanMutations, useRules, type Festival, type PlanItem, type PlanStatus } from "@/lib/v2";
 import { demoPlan } from "@/lib/demo";
 import { btn, field } from "@/components/ui/kit";
@@ -11,6 +11,8 @@ import { Segment } from "@/components/ui/tabs";
 import { Tip } from "@/components/ui/tooltip";
 import { confirmAsk, textAsk } from "@/components/app/ask";
 import { toast } from "@/components/ui/toast";
+import { BrandVoiceDialog } from "@/components/app/brand-voice";
+import { LANGS, useBrandVoice } from "@/lib/pages";
 
 const COLS: { s: PlanStatus; l: string }[] = [{ s: "idea", l: "Ideas" }, { s: "draft", l: "Drafts" }, { s: "in_review", l: "In review" }, { s: "approved", l: "Approved" }, { s: "posted", l: "Posted" }];
 const NEXT: Partial<Record<PlanStatus, PlanStatus>> = { idea: "draft", draft: "in_review", changes: "in_review", in_review: "approved", approved: "posted" };
@@ -140,6 +142,7 @@ export default function Planner() {
   const plan = usePlan(from, to, ig);
   const m = usePlanMutations();
   const [open, setOpen] = useState<PlanItem | "new" | null>(null);
+  const [voice, setVoice] = useState(false);
   const [review, setReview] = useState<{ url: string; expires_at: string } | null>(null);
   const fest = useFestivals();
   const fests = (fest.data || []).filter((x) => x.date >= from && x.date <= to);
@@ -149,9 +152,10 @@ export default function Planner() {
   const items = demo ? demoPlan() : plan.data?.items || [];
   const step = (n: number) => setAnchor(view === "week" ? addDays(anchor, 7 * n) : new Date(anchor.getFullYear(), anchor.getMonth() + n, 1));
   useEffect(() => {
-    if (!new URLSearchParams(location.search).get("new")) return;
+    const p = new URLSearchParams(location.search), voice = p.get("voice");
+    if (!p.get("new") && !voice) return;
     history.replaceState(null, "", "/planner/");
-    const t = setTimeout(() => setOpen("new")); // after the first paint (Ctrl+K "Plan a new post")
+    const t = setTimeout(() => (voice ? setVoice(true) : setOpen("new"))); // after the first paint (Ctrl+K "Plan a new post")
     return () => clearTimeout(t);
   }, []);
 
@@ -173,7 +177,8 @@ export default function Planner() {
   return (
     <div className="space-y-5">
       <PageHeader title="Planner"
-        more={demo ? [] : [
+        more={demo ? [{ label: "Brand voice", icon: AudioLines, onClick: () => setVoice(true) }] : [
+          { label: "Brand voice", icon: AudioLines, onClick: () => setVoice(true) },
           { label: m.reviewLink.isPending ? "Making link…" : "Client review link", icon: Link2, disabled: m.reviewLink.isPending, onClick: () => m.reviewLink.mutate({ ig, from, to, days: 7 }, { onSuccess: setReview }) },
           { label: "Export CSV", icon: Download, href: csv },
           { label: m.match.isPending ? "Checking…" : "Check what went live", icon: CheckCheck, disabled: m.match.isPending, onClick: () => m.match.mutate(ig) },
@@ -252,6 +257,7 @@ export default function Planner() {
         <Calendar month={month} items={items} fests={fests} onFest={planFor} onOpen={setOpen} onNew={(d) => setOpen({ ...blank(), date: d })} />
       )}
 
+      {voice && <BrandVoiceDialog ig={ig} demo={demo} onClose={() => setVoice(false)} />}
       <AnimatePresence>{open && <Editor item={open === "new" ? blank() : open} isNew={open === "new" || !(open as PlanItem).id} ig={ig} demo={demo} onClose={() => setOpen(null)} m={m} />}</AnimatePresence>
     </div>
   );
@@ -296,10 +302,14 @@ function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: 
   const [f, setF] = useState({ ...item, caption: stripDm(item.caption) });
   const [marks, setMarks] = useState(() => dmCodes(item.caption));
   const [hooks, setHooks] = useState<string[]>([]);
+  const [lang, setLang] = useState("");
+  const [slips, setSlips] = useState<string[]>([]);
   const [tab, setTab] = useState<"details" | "activity">("details");
   const [pick, setPick] = useState("");
   const rules = useRules();
   const acct = item.ig_user_id || ig;
+  const voice = useBrandVoice(acct, !demo).data;
+  const language = lang || voice?.voice.language || "English";
   const myRules = (rules.data || []).filter((r) => !acct || r.ig_user_id === acct);
   const compose = (cap: string, ids: number[]) => [stripDm(cap), ...ids.map((i) => `[DM:${i}]`)].filter(Boolean).join("\n");
   const set = (k: keyof PlanItem) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -340,18 +350,22 @@ function Editor({ item, isNew, ig, demo, onClose, m }: { item: PlanItem; isNew: 
           <label className="block text-caption text-muted-foreground">Shot list / brief<textarea rows={3} className={cn(field, "mt-1 h-auto py-2")} value={f.brief} onChange={set("brief")} /></label>
           {!demo && (
             <div>
-              <button type="button" className={cn(btn.secondary, "w-full")} disabled={m.write.isPending || !(f.title.trim() || f.hook.trim())}
-                onClick={() => m.write.mutate({ ...(isNew ? {} : { item_id: f.id }), topic: f.title.trim() || f.hook.trim(), format: f.format, ig },
-                  { onSuccess: (r) => { setHooks(r.draft.hooks || []); setF((cur) => ({ ...cur, hook: cur.hook || r.draft.hooks[0] || "", caption: cur.caption || r.draft.caption, hashtags: cur.hashtags || r.draft.hashtags, cta: cur.cta || r.draft.cta, brief: cur.brief || r.draft.brief })); } })}>
+              <div className="flex gap-2">
+              <select className={cn(field, "h-9 w-32 shrink-0")} aria-label="Language of the draft" value={language} onChange={(e) => setLang(e.target.value)}>{LANGS.map((l) => <option key={l}>{l}</option>)}</select>
+              <button type="button" className={cn(btn.secondary, "min-w-0 flex-1")} disabled={m.write.isPending || !(f.title.trim() || f.hook.trim())}
+                onClick={() => m.write.mutate({ ...(isNew ? {} : { item_id: f.id }), topic: f.title.trim() || f.hook.trim(), format: f.format, ig: acct, language },
+                  { onSuccess: (r) => { setHooks(r.draft.hooks || []); setSlips(r.draft.avoid_hits || []); setF((cur) => ({ ...cur, hook: cur.hook || r.draft.hooks[0] || "", caption: cur.caption || r.draft.caption, hashtags: cur.hashtags || r.draft.hashtags, cta: cur.cta || r.draft.cta, brief: cur.brief || r.draft.brief })); } })}>
                 <Sparkles className="text-brand" />{m.write.isPending ? "Writing… (about 10 s)" : f.title.trim() || f.hook.trim() ? "Fill empty fields with AI" : "Type a title to use AI"}
               </button>
+              </div>
+              {slips.length > 0 && <p className="mt-2 text-caption text-warn" role="status">The draft uses {slips.length === 1 ? "a word" : "words"} you avoid: {slips.join(", ")}. Change it before you save</p>}
               {hooks.length > 1 && (
                 <div className="mt-3 space-y-1.5">
                   <div className="text-caption text-muted-foreground">Other hooks, tap one to use it</div>
                   {hooks.map((h) => <button key={h} type="button" onClick={() => setF({ ...f, hook: h })} className={cn("block w-full rounded-lg border px-3 py-2 text-left text-ui", f.hook === h ? "border-brand bg-brand-soft text-brand-ink" : "border-line hover:bg-surface-2")}>{h}</button>)}
                 </div>
               )}
-              <p className="mt-2 text-caption text-muted-foreground">AI fills only empty fields. Save to keep the result.</p>
+              <p className="mt-2 text-caption text-muted-foreground">AI fills only empty fields{voice?.saved ? " and follows the brand voice" : ""}. Save to keep the result.</p>
             </div>
           )}
           {!demo && !isNew && f.status !== "posted" && (

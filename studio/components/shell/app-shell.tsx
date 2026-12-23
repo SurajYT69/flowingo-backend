@@ -12,7 +12,7 @@ import { Asker } from "@/components/app/ask";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const open = ["/login", "/review", "/client-report"].some((p) => path.startsWith(p)); // no signed-in user here: skip the palette's data
+  const open = ["/login", "/review", "/client-report", "/creator-brief"].some((p) => path.startsWith(p)); // no signed-in user here: skip the palette's data
   const bare = open || path === "/report" || path.startsWith("/report/"); // printable report, login and the public client review page have no app chrome
   return (
     <Providers>

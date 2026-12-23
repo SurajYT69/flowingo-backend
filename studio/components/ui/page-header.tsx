@@ -25,7 +25,7 @@ export function PageHeader({ title, sub, badge, children, more, className }: { t
             <>
               <div className="hidden items-center gap-1 md:flex">
                 {extra.map((a) => a.href
-                  ? <Link key={a.label} href={a.href} download={a.download} className={btn.ghost}>{a.icon && <a.icon />}{a.label}</Link>
+                  ? <Link key={a.label} href={a.href} prefetch={a.href.startsWith("/api/") ? false : undefined} download={a.download} className={btn.ghost}>{a.icon && <a.icon />}{a.label}</Link>
                   : <button key={a.label} type="button" className={btn.ghost} onClick={a.onClick} disabled={a.disabled}>{a.icon && <a.icon />}{a.label}</button>)}
               </div>
               <DropdownMenu>

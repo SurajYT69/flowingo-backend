@@ -13,6 +13,8 @@ Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for
         influencers.campaigns every 6 h: find creators' campaign posts + refresh their numbers (max 20 creators)
         influencers.retention daily: drop lookups unused 90 days, delete creator data nothing keeps
         inbox.retention   daily: delete stored chats and flagged comments older than 90 days, raw events older than 30
+        bio.posts         every 6 h: own small copies of the newest posts' pictures for published link-in-bio pages
+        collab.cleanup    daily: old Insights screenshots and flood counters
         planner.match     hourly: planned items -> live posts saved by metrics.posts (marks them posted)
 Run locally: python -m modules.jobs run [task]
 """
@@ -98,6 +100,16 @@ def t_inbox_retention():
     return inbox.retention()
 
 
+def t_bio_posts():
+    from . import bio
+    return bio.refresh_all()
+
+
+def t_collab_cleanup():
+    from . import collab
+    return collab.cleanup()
+
+
 def t_plan_match():
     from . import planner
     return [f'{u}:{n}' for u, n in planner.match_all()]
@@ -126,6 +138,8 @@ TASKS = {
     'influencers.campaigns': (t_inf_campaigns, 6, None),
     'influencers.retention': (t_inf_retention, 24, after_2am),
     'inbox.retention': (t_inbox_retention, 24, after_2am),
+    'bio.posts': (t_bio_posts, 6, None),                # after metrics.posts: image links are fresh then
+    'collab.cleanup': (t_collab_cleanup, 24, after_2am),
     'planner.match': (t_plan_match, 1, None),           # after metrics.posts in the same tick
 }
 

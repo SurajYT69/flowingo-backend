@@ -276,6 +276,35 @@ def t_report_revoke(report_id):
     return ws_call('POST', f'/api/reports/{int(report_id)}/revoke')
 
 
+def t_brand_voice(ig=''):
+    return ws_call('GET', '/api/brand/voice' + qs(ig=ig))
+
+
+def t_brand_voice_set(ig='', **fields):
+    return ws_call('PUT', '/api/brand/voice', {'ig': ig, **{k: v for k, v in fields.items() if v is not None}})
+
+
+def t_creator_pages(campaign_id):
+    return ws_call('GET', f'/api/influencers/campaigns/{int(campaign_id)}/pages')
+
+
+def t_creator_page_create(campaign_id, username, message='', show_fee=False, days=60):
+    return ws_call('POST', f'/api/influencers/campaigns/{int(campaign_id)}/pages', {'username': username, 'message': message, 'show_fee': bool(show_fee), 'days': days})
+
+
+def t_creator_page_revoke(page_id):
+    return ws_call('POST', f'/api/influencers/pages/{int(page_id)}/revoke')
+
+
+def t_bio_page(ig='', days=30):
+    r = ws_call('GET', '/api/bio' + qs(ig=ig, days=days))
+    if 'page' in r:  # pictures are no use here and very long
+        r['page'].pop('photo', None)
+        for p in r['posts']:
+            p.pop('thumb', None)
+    return r
+
+
 def t_voice(ig='', days=28):
     return ws_call('GET', '/api/competitors/voice' + qs(ig=ig, days=days))
 
@@ -348,14 +377,14 @@ def t_plan_summary(ig='', month=''):
     return ws_call('GET', '/api/planner/summary' + qs(ig=ig, month=month))
 
 
-def t_plan_ideas(ig='', date_from='', date_to='', count=8, about='', language='English', save=False):
+def t_plan_ideas(ig='', date_from='', date_to='', count=8, about='', language='', save=False):
     return ws_call('POST', '/api/planner/ai/ideas', {'ig': ig, 'from': date_from, 'to': date_to, 'count': count, 'about': about,
                                                        'language': language, 'save': bool(save)})
 
 
-def t_plan_write(item_id=None, topic='', format='reel', about='', language='English', tone='', emojis=False, apply=False):
+def t_plan_write(item_id=None, topic='', format='reel', about='', language='', tone='', emojis=None, apply=False):
     return ws_call('POST', '/api/planner/ai/write', {'item_id': item_id, 'topic': topic, 'format': format, 'about': about, 'language': language,
-                                                       'tone': tone, 'emojis': bool(emojis), 'apply': bool(apply)})
+                                                       'tone': tone, **({} if emojis is None else {'emojis': bool(emojis)}), 'apply': bool(apply)})
 
 
 def t_plan_match(ig=''):
@@ -368,9 +397,9 @@ def t_auto_rules():
 
 def t_auto_rule_create(trigger, dm_text, ig='', name='', keywords=None, match='word', media_ids=None, buttons=None,
                        public_replies=None, follow_gate=False, follow_gate_text='', opener=True, opener_text='',
-                       ask_contact=False, ask_text='', thanks_text='', consent_text='', enabled=False):
+                       ask_contact=False, ask_text='', thanks_text='', consent_text='', enabled=False, next_post=False):
     body = {'ig': ig, 'name': name, 'trigger': trigger, 'dm_text': dm_text, 'match': match, 'follow_gate': bool(follow_gate),
-            'opener': bool(opener), 'ask_contact': bool(ask_contact), 'enabled': bool(enabled)}
+            'opener': bool(opener), 'ask_contact': bool(ask_contact), 'enabled': bool(enabled), 'next_post': bool(next_post)}
     for k, v in (('keywords', keywords), ('media_ids', media_ids), ('buttons', buttons), ('public_replies', public_replies),
                  ('follow_gate_text', follow_gate_text), ('opener_text', opener_text), ('ask_text', ask_text),
                  ('thanks_text', thanks_text), ('consent_text', consent_text)):
@@ -395,8 +424,8 @@ def t_auto_templates():
     return ws_call('GET', '/api/automation/templates')
 
 
-def t_auto_template_use(template_key, vars, ig='', name='', keywords=None, media_ids=None, follow_gate=None, enabled=False):
-    body = {'ig': ig, 'vars': vars if isinstance(vars, dict) else json.loads(vars), 'enabled': bool(enabled)}
+def t_auto_template_use(template_key, vars, ig='', name='', keywords=None, media_ids=None, follow_gate=None, enabled=False, next_post=False):
+    body = {'ig': ig, 'vars': vars if isinstance(vars, dict) else json.loads(vars), 'enabled': bool(enabled), 'next_post': bool(next_post)}
     for k, v in (('name', name), ('keywords', keywords), ('media_ids', media_ids), ('follow_gate', follow_gate)):
         if v not in (None, ''):
             body[k] = v
@@ -650,7 +679,7 @@ def t_inf_rate(username):
     return ws_call('GET', f'{I}/creators/{username.lstrip("@")}/rate-card')
 
 
-def t_inf_brief(username, campaign_id=None, goal='', offer='', language='English', sender=''):
+def t_inf_brief(username, campaign_id=None, goal='', offer='', language='', sender=''):
     return ws_call('POST', f'{I}/creators/{username.lstrip("@")}/brief',
                    {'campaign_id': campaign_id, 'goal': goal, 'offer': offer, 'language': language, 'sender': sender})
 
@@ -797,10 +826,10 @@ TOOLS = {
     'plan_ideas': (t_plan_ideas, 'Gemini post ideas for a connected account and date window (max 45 days), using what works on the account. '
                    'Prefer your own web research for festivals and trends, then save with plan_add; save=true stores Gemini ideas directly as status idea.',
                    S({'ig': STR('Connected account username or id, e.g. monoshiri.ai'), 'date_from': STR('YYYY-MM-DD'), 'date_to': STR('YYYY-MM-DD'), 'count': {'type': 'integer', 'default': 8},
-                      'about': STR('What the brand does, offers, audience'), 'language': STR('English, Hinglish or Hindi'), 'save': {'type': 'boolean', 'default': False}})),
+                      'about': STR("What the brand does; default: the account's saved brand voice"), 'language': STR("English, Hinglish or Hindi; default: the brand voice"), 'save': {'type': 'boolean', 'default': False}})),
     'plan_write': (t_plan_write, 'Gemini draft for a planner item or topic: 3 hooks, caption, hashtags (max 5), CTA, shot list. apply=true fills only empty fields of the item.',
                    S({'item_id': {'type': 'integer'}, 'topic': STR('If no item_id'), 'format': STR('reel, carousel, photo or story'), 'about': STR('Brand brief'),
-                      'language': STR('English, Hinglish or Hindi'), 'tone': STR(''), 'emojis': {'type': 'boolean', 'default': False}, 'apply': {'type': 'boolean', 'default': False}})),
+                      'language': STR('English, Hinglish or Hindi; default: the brand voice'), 'tone': STR('Default: the brand voice'), 'emojis': {'type': 'boolean', 'description': 'Default: the brand voice'}, 'apply': {'type': 'boolean', 'default': False}})),
     'plan_match': (t_plan_match, 'Mark planner items posted now by matching them to live posts saved by the metrics job (same format, within 1 day). Runs hourly anyway.',
                    S({'ig': STR('Connected account username or id, e.g. monoshiri.ai')})),
     # ----- Competitors (tracked per workspace; public data) -----
@@ -827,6 +856,19 @@ TOOLS = {
                              S({'ig': STR('Connected account, optional'), 'month': STR('YYYY-MM, default last month'), 'sections': {'type': 'array', 'items': {'type': 'string', 'enum': ['metrics', 'posts', 'plan', 'dms', 'competitors']}},
                                 'note': STR('Message to the client shown at the top, optional'), 'days': {'type': 'integer', 'enum': [7, 30, 90], 'default': 30}})),
     'client_report_list': (t_reports, 'Saved client reports: month, link, expiry, whether it was opened.', S({'ig': STR('Connected account, optional')})),
+    'brand_voice_get': (t_brand_voice, 'How a connected account writes: about, audience, tone, products, words to avoid, language, emojis. Read it before writing captions or briefs for that account.',
+                        S({'ig': STR('Connected account, optional')})),
+    'brand_voice_set': (t_brand_voice_set, 'Save the brand voice of a connected account; only the fields you pass change. Used by plan_ideas, plan_write and influencer_brief. Bot DMs stay plain English.',
+                        S({'ig': STR('Connected account, optional'), 'about': STR('What the brand does'), 'audience': STR(''), 'tone': STR('How it sounds'), 'products': STR('Products and facts the AI may use'),
+                           'avoid': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Words never to use'}, 'language': {'type': 'string', 'enum': ['English', 'Hinglish', 'Hindi']}, 'emojis': {'type': 'boolean'}})),
+    'creator_page_list': (t_creator_pages, "A campaign's private creator links (state, opens) and the Insights screenshots creators sent. Numbers in 'read' are unconfirmed AI readings: never report them as results.",
+                          S({'campaign_id': {'type': 'integer'}}, ['campaign_id'])),
+    'creator_page_create': (t_creator_page_create, "Make a creator's private campaign link (brief, post links, screenshots; no login). An older link for the same creator stops working. Ask the user first: anyone with the link can read the brief.",
+                            S({'campaign_id': {'type': 'integer'}, 'username': STR('Creator handle with a deliverable in this campaign'), 'message': STR('Shown at the top, optional'),
+                               'show_fee': {'type': 'boolean', 'default': False}, 'days': {'type': 'integer', 'enum': [14, 30, 60, 90], 'default': 60}}, ['campaign_id', 'username'])),
+    'creator_page_revoke': (t_creator_page_revoke, "Turn off a creator's campaign link.", S({'page_id': {'type': 'integer'}}, ['page_id'])),
+    'bio_page': (t_bio_page, 'The link-in-bio page of a connected account: buttons, visits, taps per button and contacts. Editing is done in the dashboard.',
+                 S({'ig': STR('Connected account, optional'), 'days': {'type': 'integer', 'enum': [7, 30, 90], 'default': 30}})),
     'client_report_revoke': (t_report_revoke, 'Turn off the link of a client report.', S({'report_id': {'type': 'integer'}}, ['report_id'])),
     # ----- Influencers (workspace-scoped; prefer these over the older global creator tools) -----
     'influencer_usage': (t_inf_usage, 'Lookup quota this month for the workspace (used, limit, left) and how many creators it has.', S({})),
@@ -842,7 +884,7 @@ TOOLS = {
     'influencer_rate_card': (t_inf_rate, 'Estimated INR fee range per deliverable (reel, carousel, photo, story) with the reasoning.', S({'username': STR('Instagram handle')}, ['username'])),
     'influencer_brief': (t_inf_brief, 'Gemini draft: outreach email + DM + creative brief + dos/donts for a creator (optionally for a campaign). Text only; Flowingo '
                          'sends nothing. Placeholders like [fee] are left for the user.',
-                         S({'username': STR('Instagram handle'), 'campaign_id': {'type': 'integer'}, 'goal': STR(''), 'offer': STR('What the creator gets'), 'language': STR('English, Hinglish or Hindi'),
+                         S({'username': STR('Instagram handle'), 'campaign_id': {'type': 'integer'}, 'goal': STR(''), 'offer': STR('What the creator gets'), 'language': STR('English, Hinglish or Hindi; default: the brand voice of the campaign brand'),
                             'sender': STR('Brand/agency name')}, ['username'])),
     'influencer_suggestions': (t_inf_suggestions, 'Accounts the workspace\'s creators tag that are not looked up yet (discovery by snowball).', S({})),
     'influencer_brand': (t_inf_brand, 'Which workspace creators tagged a brand, sponsored first.', S({'brand': STR('Brand handle')}, ['brand'])),
@@ -872,7 +914,7 @@ TOOLS = {
                                'Bot texts must be plain English, no emojis; button titles max 20 chars.',
                                S({'trigger': STR('comment, dm or story_reply'), 'dm_text': STR('Reward DM text'), 'ig': STR('Connected account id or username, optional'),
                                   'name': STR('Rule name'), 'keywords': {'type': 'array', 'items': {'type': 'string'}}, 'match': STR('word or partial'),
-                                  'media_ids': {'type': 'array', 'items': {'type': 'string'}}, 'buttons': {'type': 'array', 'items': {'type': 'object'}},
+                                  'media_ids': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Comment rules: only these posts (ids from metrics_posts). Empty = any post'}, 'next_post': {'type': 'boolean', 'default': False, 'description': 'Comment rules: wait for the next post published, then answer only there'}, 'buttons': {'type': 'array', 'items': {'type': 'object'}},
                                   'public_replies': {'type': 'array', 'items': {'type': 'string'}}, 'follow_gate': {'type': 'boolean', 'default': False},
                                   'follow_gate_text': STR(''), 'opener': {'type': 'boolean', 'default': True}, 'opener_text': STR(''),
                                   'ask_contact': {'type': 'boolean', 'default': False}, 'ask_text': STR(''), 'thanks_text': STR(''),
@@ -886,7 +928,7 @@ TOOLS = {
     'automation_template_use': (t_auto_template_use, 'Create a DM automation rule from a template. Starts PAUSED (enabled=false) by default.',
                                 S({'template_key': STR('Template key'), 'vars': {'type': 'object', 'description': 'Template variables'}, 'ig': STR(''),
                                    'name': STR(''), 'keywords': {'type': 'array', 'items': {'type': 'string'}},
-                                   'media_ids': {'type': 'array', 'items': {'type': 'string'}}, 'follow_gate': {'type': 'boolean'},
+                                   'media_ids': {'type': 'array', 'items': {'type': 'string'}, 'description': 'Only these posts. Empty = any post'}, 'next_post': {'type': 'boolean', 'default': False, 'description': 'Only the next post published'}, 'follow_gate': {'type': 'boolean'},
                                    'enabled': {'type': 'boolean', 'default': False}}, ['template_key', 'vars'])),
     'automation_log': (t_auto_log, 'Recent DM automation send log (sent, queued, failed with plain-language Meta error reasons).',
                        S({'limit': {'type': 'integer', 'default': 50}})),
@@ -974,7 +1016,7 @@ For an audit or "full insights" request:
 2. Research it yourself: run every item in research_tasks with web search, plus anything the findings raise. Cite links. Benchmarks in benchmark_sources are a baseline; prefer fresher sources you find.
 3. Write the report as a Claude Doc (or an artifact if Docs is unavailable), following report_outline. Draw interactive charts from charts[].rows (one chart per decision, finding in the title). Do not set yourself a word, page or item target for the report. Keep each point tight, but never shorten it by leaving points out: the client uses it as the full record and will not re-read the sources. Keep the summary short and let the body run as long as the material needs.
 4. Profile & SEO: write 2-3 options for name field (within 30 chars) and bio (within 150 chars) using the keywords and your research. These limits are strict: count the characters of each option, spaces and emojis included, stay just under the limit, and show the count next to it. When the user picks one, save it with plan_profile_change; the next audit checks if it is live.
-5. Content calendar. For a CONNECTED account (Flowingo workspace) use the planner tools: plan_list / plan_summary to see what exists, research festivals and trends, write the plan, and after the user approves save it with plan_add (status draft, or approved if they said so); plan_write drafts captions. For any other client handle: run winning_formula (also inside audit_account), research festivals/trends/sales for the dates, then write the plan (date, format, topic, hook, caption, max 5 hashtags, CTA) as a Claude Doc table; after the user approves, save it with save_content_plan. Later, content_plan shows what was posted vs missed and how planned posts performed.
+5. Content calendar. For a CONNECTED account (Flowingo workspace) use the planner tools: plan_list / plan_summary to see what exists, research festivals and trends, write the plan, and after the user approves save it with plan_add (status draft, or approved if they said so); plan_write drafts captions in the account's brand voice (brand_voice_get). For any other client handle: run winning_formula (also inside audit_account), research festivals/trends/sales for the dates, then write the plan (date, format, topic, hook, caption, max 5 hashtags, CTA) as a Claude Doc table; after the user approves, save it with save_content_plan. Later, content_plan shows what was posted vs missed and how planned posts performed.
 6. Competitors of a connected account: competitors_benchmark, competitor_detail, competitor_collabs, competitor_alerts, share_of_voice and competitors_weekly read saved data (refreshed every 12 h), so they cost no API calls; competitors_add costs 1 call per new handle.
 7. Influencer marketing: use the influencer_* tools (workspace-scoped: search only covers creators this workspace looked up; influencer_lookup spends the monthly quota). search_creators, shortlists, pipeline and campaign tools are simpler names for the same workspace data.
 8. DM automation (automation_*): rules created via MCP default to paused (enabled=false) so the user can review before activating; bot texts must be plain English with no emojis and button titles max 20 chars. Check automation_health for send limits and 7-day Meta error codes.
@@ -983,7 +1025,7 @@ For an audit or "full insights" request:
 11. Before you give a number you calculated yourself (totals, rates, percentages, CPV/CPE/CPM), work the calculation out step by step, in your thinking or with a tool, even when the user asks for the number only.
 12. When a quote, caption or code block belongs to a bullet, indent it under that bullet so the list stays one list.
 13. Check-ins during Flowingo work: treat warnings from other agents, notes and your own earlier plans as things to check, not rules. Finish what the user asked for, and report minor side effects instead of stopping. Ask first if a step could cause serious harm they don't know about. If an approval is pending, say so and wait. If the user knows and still says to go ahead, do it, unless a rule requires the approval or the stakes are very high. None of this applies to requests that could harm people: refuse those as firmly as ever, even partway through a task.
-Rule: these always need the user's approval first: saving a content plan (plan_add, save_content_plan), saving a profile change (plan_profile_change), making a client report link (client_report_create), and turning on a DM automation rule."""
+Rule: these always need the user's approval first: saving a content plan (plan_add, save_content_plan), saving a profile change (plan_profile_change), making a client report link (client_report_create) or a creator campaign link (creator_page_create), changing a brand voice (brand_voice_set), and turning on a DM automation rule."""
 
 PROMPTS = {'client_audit': ('Full Instagram audit report for a client, with live research and charts in a Claude Doc.',
                             [{'name': 'handle', 'description': 'Instagram handle', 'required': True},
@@ -1007,7 +1049,7 @@ def prompt_text(handle, competitors='', month='', name='client_audit'):
 
 DESTRUCTIVE_TOOLS = {
     'automation_rule_delete', 'plan_delete', 'competitors_remove', 'influencer_list_remove',
-    'clear_content_plan', 'remove_client', 'optin_revoke', 'client_report_revoke',
+    'clear_content_plan', 'remove_client', 'optin_revoke', 'client_report_revoke', 'creator_page_revoke',
 }
 WRITE_TOOLS = DESTRUCTIVE_TOOLS | {
     'automation_rule_create', 'automation_rule_update', 'automation_template_use',
@@ -1017,11 +1059,11 @@ WRITE_TOOLS = DESTRUCTIVE_TOOLS | {
     'add_creators', 'add_client', 'plan_profile_change', 'save_content_plan', 'optin_invite_create',
     'automation_rule_rewind', 'moderation_hide', 'moderation_unhide', 'post_split_set',
     'refresh_creators', 'import_google_sheet', 'add_to_shortlist', 'remove_from_shortlist', 'create_campaign', 'add_campaign_post', 'refresh_campaign',
-    'client_report_create', 'set_niche', 'retag_niches', 'automation_profile_menu_set', 'inbox_update', 'inbox_reply', 'comment_flag_decide',
+    'client_report_create', 'creator_page_create', 'brand_voice_set', 'set_niche', 'retag_niches', 'automation_profile_menu_set', 'inbox_update', 'inbox_reply', 'comment_flag_decide',
 }
 IDEMPOTENT_WRITES = {
     'automation_rule_update', 'plan_update', 'plan_set_status', 'plan_match',
-    'influencer_deliverable_update', 'plan_profile_change', 'optin_revoke', 'post_split_set', 'inbox_update', 'automation_profile_menu_set', 'client_report_revoke',
+    'influencer_deliverable_update', 'plan_profile_change', 'optin_revoke', 'post_split_set', 'inbox_update', 'automation_profile_menu_set', 'client_report_revoke', 'creator_page_revoke', 'brand_voice_set',
 }
 OPEN_WORLD_TOOLS = {
     'inbox_chats', 'inbox_thread', 'inbox_reply', 'automation_profile_menu', 'automation_profile_menu_set', 'comment_flags', 'comment_flag_decide',

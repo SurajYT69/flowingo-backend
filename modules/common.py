@@ -1,5 +1,6 @@
 """Shared helpers for modules: env, database rows, token encryption, signed state, base URL."""
-import base64, hashlib, hmac, json, time
+import base64, hashlib, hmac, json, re, time
+from datetime import datetime, timedelta, timezone
 from flask import request
 import engine
 
@@ -79,3 +80,26 @@ def parse_signed_request(sr, secret):
 def base_url():
     """Public origin for redirect links: PUBLIC_URL if set, else the request's own origin."""
     return (env('PUBLIC_URL') or request.host_url).rstrip('/')
+
+
+
+def link_token(kind, rid, nonce):
+    """Private link: <id>.<signature over kind + id + nonce>. Changing the nonce kills the link."""
+    mac = hmac.new(env('TOKEN_KEY').encode(), f'{kind}:{rid}:{nonce}'.encode(), hashlib.sha256).digest()
+    return f'{rid}.' + base64.urlsafe_b64encode(mac[:24]).decode()
+
+
+def by_link_token(kind, table, tok):
+    """The table row a private link belongs to, or None. The caller checks expiry and revocation."""
+    m = re.fullmatch(r'(\d{1,18})\.[\w-]{32}', tok or '')
+    r = row(f'select * from {table} where id = ?', (int(m[1]),)) if m and env('TOKEN_KEY') else None
+    return r if r and hmac.compare_digest(link_token(kind, r['id'], r['nonce']), tok) else None
+
+
+def too_many(what, limit):
+    """Count one public request from this network today; True above the limit. Stores a keyed hash that changes daily, not the IP."""
+    ip = (request.headers.get('X-Real-Ip') or request.headers.get('X-Forwarded-For', '').split(',')[0] or request.remote_addr or '').strip()[:64]
+    day = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    who = hmac.new(env('TOKEN_KEY').encode(), f'{what}:{day}:{ip}'.encode(), hashlib.sha256).hexdigest()[:32]
+    r = row('insert into public_hits (who, day, n) values (?, ?, 1) on conflict (who, day) do update set n = public_hits.n + 1 returning n', (who, day))
+    return r['n'] > limit

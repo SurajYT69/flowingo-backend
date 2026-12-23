@@ -7,6 +7,7 @@ import { motion } from "motion/react";
 import { Copy, ExternalLink, FileText, Link2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { PostPin } from "@/components/charts/time-chart";
 import { confirmAsk } from "@/components/app/ask";
+import { CreatorLinks } from "@/components/app/creator-links";
 import { DataTable } from "@/components/ui/data-table";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/ui/page-header";
@@ -16,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { qk, useAllCreators, useCampaigns } from "@/lib/queries";
+import { METRICS, METRIC_WORD } from "@/lib/pages";
 import type { CampaignReport, Deliverable, Kind } from "@/lib/types";
 import { cap, compact, inr, rate, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -86,7 +88,8 @@ const AD: Record<string, { text: string; tone?: string }> = {
 };
 
 function StatusCell({ d }: { d: Deliverable }) {
-  const [text, dot, tone] = d.status === "posted" ? [`Live${d.posted_at ? ", " + day(d.posted_at) : ""}`, "bg-up", "text-ink"]
+  const [text, dot, tone] = d.status === "posted" && d.matched_by === "creator" && !d.stats_at && d.kind !== "story" ? ["Live, not read yet", "border border-ink-2", "text-ink-2"]
+    : d.status === "posted" ? [`Live${d.posted_at ? ", " + day(d.posted_at) : ""}`, "bg-up", "text-ink"]
     : d.status === "cancelled" ? ["Cancelled", "bg-line-strong", "text-muted-foreground"]
     : d.missed ? [`Missed, was due ${day(d.due!)}`, "bg-warn", "text-warn"]
     : [d.due ? `Due ${day(d.due)}` : "Planned", "border border-ink-2", "text-ink-2"];
@@ -137,8 +140,8 @@ function Detail({ id }: { id: number }) {
         },
         { label: "Posts live", value: active.length ? `${s.posted} of ${active.length}` : null, tone: s.missed ? "warn" : "default",
           note: !active.length ? "Add the first deliverable" : s.missed ? `${s.missed} missed` : next ? `Next due ${day(next)}` : s.planned ? "No due dates set" : "All live" },
-        { label: "Views", value: t.views ? compact(t.views) : null, note: t.views ? "Reels only" : "Views come only from reels" },
-        { label: "Cost per 1K views", value: t.cpm ? rate(t.cpm) : null, note: t.cpm ? "Fees of live reels ÷ views" : "Needs a live reel with a fee" },
+        { label: "Views", value: t.views ? compact(t.views) : null, note: active.some((d) => d.from_creator.includes("views")) ? "Reels, and posts with a confirmed screenshot" : t.views ? "Reels only" : "From reels, or a confirmed screenshot" },
+        { label: "Cost per 1K views", value: t.cpm ? rate(t.cpm) : null, note: t.cpm ? "Fees of posts with views ÷ views" : "Needs views and a fee" },
         { label: "Engagements", value: t.engagements ? compact(t.engagements) : null, note: s.posted && !t.engagements ? "Not read yet" : s.posted ? (t.cpe ? `${rate(t.cpe)} each` : `${compact(t.likes)} likes, ${compact(t.comments)} comments`) : "Nothing live yet" },
         { label: "Media value", value: t.emv ? inr(t.emv) : null, note: t.emv ? "What this reach would cost as ads" : s.posted ? "Not read yet" : "Nothing live yet", info: "Earned media value: an estimate from views and engagement, not money received." },
       ]} />
@@ -166,6 +169,7 @@ function Detail({ id }: { id: number }) {
       ) : <Empty title="No deliverables yet">Add what each creator owes you. Live posts that tag the brand are then found for you.</Empty>}
       {ad.missing > 0 && <p className="text-ui text-muted-foreground"><span className="font-medium text-ink">{ad.missing} of {ad.checked} live posts have no #ad in the caption.</span> {ad.note}</p>}
 
+      <CreatorLinks id={id} deliverables={ds} />
       <Utm name={c.name} creators={creators} />
       {editing && <CampaignDialog c={c} onClose={() => setEditing(false)} onSaved={changed} />}
       {open && <DeliverableDialog d={open} onClose={() => setOpen(null)} onSaved={changed} />}
@@ -221,6 +225,12 @@ function DeliverableDialog({ d, onClose, onSaved }: { d: Deliverable; onClose: (
       <DialogContent className="max-h-[calc(100dvh-32px)] gap-0 overflow-y-auto rounded-2xl p-6 shadow-lg sm:max-w-[520px]">
         <DialogTitle className="text-title font-semibold tracking-[-0.01em] text-ink">@{d.username}</DialogTitle>
         <DialogDescription className="mt-1 text-ui text-muted-foreground"><Link href={`/creator/?u=${encodeURIComponent(d.username)}`} className="hover:text-ink hover:underline">Open profile</Link></DialogDescription>
+        {d.insights && (
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 rounded-xl border border-line px-4 py-2 text-ui">
+            <dt className="col-span-2 py-1.5 text-caption text-muted-foreground">Confirmed from the creator&apos;s Insights</dt>
+            {METRICS.filter((k) => d.insights![k] != null).map((k) => <div key={k} className="flex justify-between gap-3 py-1.5"><dt className="text-ink-2">{METRIC_WORD[k]}</dt><dd className="font-medium text-ink tnum">{d.insights![k].toLocaleString("en-IN")}</dd></div>)}
+          </dl>
+        )}
         <form className="mt-5 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           <L text="Status"><select className={field} value={f.status} onChange={set("status")}><option value="planned">Planned</option><option value="posted">Live</option><option value="cancelled">Cancelled</option></select></L>
           <L text="Format"><select className={field} value={f.kind} onChange={set("kind")}>{FORMATS.map((k) => <option key={k} value={k}>{cap(k)}</option>)}</select></L>
@@ -279,7 +289,7 @@ function Utm({ name, creators }: { name: string; creators: string[] }) {
       <h3 id="utm-h" className="text-lead font-semibold text-ink">Tracking links</h3>
       <p className="mt-0.5 text-ui text-muted-foreground">One UTM link per creator in this campaign, for Google Analytics.</p>
       <form className="mt-4 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (url.trim()) make.mutate(); }}>
-        <input className={cn(field, "min-w-0 flex-1")} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Landing page, like yourbrand.in/diwali" aria-label="Landing page" required />
+        <input className={cn(field, "min-w-0 sm:flex-1")} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Landing page, like yourbrand.in/diwali" aria-label="Landing page" required />
         <button className={cn(btn.secondary, "h-10 shrink-0")}><Link2 aria-hidden />Make links</button>
       </form>
       {!!links.length && (

@@ -19,21 +19,21 @@ import {
   useRules,
   useRulesStats,
   useRulesStatsSummary,
-  useTemplates,
   type CollabTriageResult,
   type LogRow,
   type ModerationResult,
   type RewindPreview,
   type Rule,
   type RuleStats,
-  type Template,
 } from "@/lib/v2";
+import { targetWords } from "@/components/app/post-target";
 import { demoHealth, demoLeads, demoLog, demoRules, demoRulesStats, demoRulesSummary } from "@/lib/demo";
 import { call } from "@/lib/api";
 import { compact } from "@/lib/format";
 import { toast } from "@/components/ui/toast";
 import { confirmAsk } from "@/components/app/ask";
 import { RuleFunnelStrip } from "@/components/app/rule-funnel";
+import { RuleWizard } from "@/components/app/rule-wizard";
 import { RuleEditor } from "@/components/app/rule-editor";
 import { InboxTab } from "@/components/app/inbox";
 import { CommentShield } from "@/components/app/comment-shield";
@@ -50,7 +50,6 @@ const TRIGGER: Record<string, string> = { comment: "Comment", dm: "DM", story_re
 const FACTOR: Record<string, [string, number]> = { dm_success: ["Messages delivered", 15], automation_health: ["Inbox permissions", 15], velocity: ["Sending pace", 15], meta_api: ["Meta limits", 15], queue_backlog: ["Queue", 15], message_quality: ["Reply variety", 15], token_health: ["Connection", 10] };
 const BUCKET: Record<string, string> = { most_relevant: "Worth replying first", less_relevant: "Lower priority", waiting: "Needs more details" };
 const KIND: Record<string, string> = { public_reply: "Public reply", private_reply: "Reply to comment", dm: "DM", manual: "Typed reply" };
-const NEED: Record<string, string> = { link: "Link to send", price_link: "Price list link", file_link: "File or freebie link", code: "Discount code", shop_link: "Shop link", form_link: "Form link", rules_link: "Giveaway rules link", email: "Email for collabs", freebie: "Freebie name", brand: "Brand name" };
 // Server defaults (modules/automation.py) so the thread shows what really goes out when a text is left empty.
 const OPENER = "Hey {username}! Tap the button below and I will send it right away.";
 const GATE = "You are one step away {username}! This is for followers only. Follow the account, then tap the button below.";
@@ -200,7 +199,6 @@ function RulesTab({ startNew }: { startNew: boolean }) {
   const m = useRuleMutations();
   const [sel, setSel] = useState<number | null>(null);
   const [newOpen, setNewOpen] = useState(startNew);
-  const [pick, setPick] = useState<Template | null>(null);
   const [rewind, setRewind] = useState<RewindPreview | null>(null);
   const [edit, setEdit] = useState<Rule | null>(null);
 
@@ -302,7 +300,7 @@ function RulesTab({ startNew }: { startNew: boolean }) {
                       <span className="min-w-0 flex-1">
                         <span className={cn("block truncate text-ui font-medium", r.enabled ? "text-ink" : "text-ink-2")}>{r.name}</span>
                         <span className="mt-0.5 block truncate text-caption text-muted-foreground">
-                          {TRIGGER[r.trigger] || r.trigger}{r.keywords?.length ? ` · ${r.keywords.slice(0, 3).join(", ")}` : ""}
+                          {TRIGGER[r.trigger] || r.trigger}{r.keywords?.length ? ` · ${r.keywords.slice(0, 3).join(", ")}` : ""}{r.trigger === "comment" && ` · ${targetWords(r)}`}
                         </span>
                       </span>
                       {bars.ok && <span className="hidden sm:block"><Bars days={bars.out.get(r.id) || Array(14).fill(0)} max={bars.max} /></span>}
@@ -324,7 +322,10 @@ function RulesTab({ startNew }: { startNew: boolean }) {
             </ul>
           ) : (
             <div className="px-5 pb-6 pt-2">
-              <p className="text-ui text-muted-foreground">No rules yet. Start from a template: someone comments a word, they get your link in DMs.</p>
+              <p className="text-ui text-ink-2">Someone comments a word, and your link goes to their DMs</p>
+              <ol className="mt-3 space-y-2 text-ui text-muted-foreground">
+                {["Pick a post", "Choose the word", "Add your link and turn it on"].map((x, i) => <li key={x} className="flex items-center gap-2.5"><span className="grid size-5 place-items-center rounded-full bg-brand-soft text-micro font-medium text-brand-ink tnum">{i + 1}</span>{x}</li>)}
+              </ol>
               <button type="button" disabled={demo} className={cn(btn.secondary, "mt-3")} onClick={() => setNewOpen(true)}><Plus className="size-4" />New rule</button>
             </div>
           )}
@@ -464,9 +465,8 @@ function RulesTab({ startNew }: { startNew: boolean }) {
         ) : <p className="px-5 pb-6 pt-1 text-ui text-muted-foreground">Messages Flowingo sends show up here</p>}
       </section>
 
-      <AnimatePresence>{newOpen && <NewRuleDialog onClose={() => setNewOpen(false)} onPick={(t) => { setNewOpen(false); setPick(t); }} />}</AnimatePresence>
+      {newOpen && <RuleWizard ig={account?.ig_user_id} askAccess={!(log.data || []).some((x) => x.status === "sent" && x.kind !== "public_reply")} preview={(r) => <Thread r={r} />} onClose={() => setNewOpen(false)} onMore={setEdit} />}
       <AnimatePresence>{edit && <RuleEditor key={edit.id} rule={edit} onClose={() => setEdit(null)} />}</AnimatePresence>
-      <AnimatePresence>{pick && <TemplateDialog t={pick} ig={account?.ig_user_id} onClose={() => setPick(null)} create={m.fromTemplate} onCreated={setEdit} />}</AnimatePresence>
       <AnimatePresence>{rewind && <RewindDialog preview={rewind} onClose={() => setRewind(null)} onRun={() => m.rewind.mutate({ id: rewind.rule_id, dry_run: false }, { onSuccess: (r) => { toast(`Queued ${r.queued_now} missed comments`); setRewind(null); } })} running={m.rewind.isPending} />}</AnimatePresence>
     </div>
   );
@@ -539,26 +539,6 @@ function ModalHead({ title, sub, onClose }: { title: string; sub?: string; onClo
   );
 }
 
-function NewRuleDialog({ onClose, onPick }: { onClose: () => void; onPick: (t: Template) => void }) {
-  const tpl = useTemplates();
-  return (
-    <Modal onClose={onClose} wide>
-      <ModalHead title="New rule" sub="Pick what should happen. You fill in your link or text next" onClose={onClose} />
-      <div className="mt-5 grid gap-2 sm:grid-cols-2">
-        {(tpl.data || []).map((t, i) => (
-          <motion.button key={t.key} type="button" onClick={() => onPick(t)}
-            initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}
-            className="rounded-xl border border-line p-3.5 text-left outline-none transition-colors hover:border-brand/30 hover:bg-brand-soft/40 focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="block text-ui font-medium text-ink">{t.title}</span>
-            <span className="mt-0.5 block text-caption leading-snug text-muted-foreground">{t.about}</span>
-          </motion.button>
-        ))}
-        {tpl.isLoading && Array.from({ length: 6 }, (_, i) => <span key={i} className="h-[72px] rounded-xl bg-soft" />)}
-      </div>
-    </Modal>
-  );
-}
-
 function RewindDialog({ preview, onClose, onRun, running }: { preview: RewindPreview; onClose: () => void; onRun: () => void; running: boolean }) {
   return (
     <Modal onClose={onClose}>
@@ -579,25 +559,6 @@ function RewindDialog({ preview, onClose, onRun, running }: { preview: RewindPre
           {running ? "Queueing…" : preview.runnable ? `Send to ${Math.min(preview.runnable, 50)}` : "Nothing to send"}
         </button>
       </div>
-    </Modal>
-  );
-}
-
-function TemplateDialog({ t, ig, onClose, create, onCreated }: { t: Template; ig?: string; onClose: () => void; create: ReturnType<typeof useRuleMutations>["fromTemplate"]; onCreated?: (r: Rule) => void }) {
-  const [vars, setVars] = useState<Record<string, string>>({});
-  const [kw, setKw] = useState("");
-  return (
-    <Modal onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); create.mutate({ key: t.key, ig, vars, ...(kw.trim() ? { keywords: kw.split(/[,\s]+/).filter(Boolean) } : {}) }, { onSuccess: (r) => { onClose(); onCreated?.(r as Rule); } }); }}>
-        <ModalHead title={t.title} sub={t.about} onClose={onClose} />
-        <div className="mt-5 space-y-3">
-          {t.needs.map((n) => (
-            <label key={n} className="block text-caption text-muted-foreground">{NEED[n] || n}<input required className={cn(field, "mt-1")} value={vars[n] || ""} onChange={(e) => setVars({ ...vars, [n]: e.target.value })} placeholder={n.includes("link") ? "https://" : ""} /></label>
-          ))}
-          <label className="block text-caption text-muted-foreground">Keywords, optional (the template has its own)<input className={cn(field, "mt-1")} value={kw} onChange={(e) => setKw(e.target.value)} placeholder="link, guide" /></label>
-        </div>
-        <button type="submit" className={cn(btn.primary, "mt-6 w-full")} disabled={create.isPending}>{create.isPending ? "Creating…" : "Create and turn on"}</button>
-      </form>
     </Modal>
   );
 }

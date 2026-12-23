@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, ClipboardCheck, Compass, FileText, Flag, House, ListChecks, Columns3, MessageCircle, Settings, Swords } from "lucide-react";
+import { BarChart3, CalendarDays, ClipboardCheck, Compass, FileText, Flag, Globe, House, ListChecks, Columns3, MessageCircle, Settings, Swords } from "lucide-react";
 
 export type NavKey = "review" | "alerts" | "messages";
 
@@ -26,6 +26,7 @@ export const NAV: NavGroup[] = [
       { href: "/planner/", label: "Planner", icon: CalendarDays, count: "review", match: (p) => p.startsWith("/planner") },
       { href: "/competitors/", label: "Competitors", icon: Swords, count: "alerts", match: (p) => p.startsWith("/competitors") },
       { href: "/automations/", label: "Messages", icon: MessageCircle, count: "messages", match: (p) => p.startsWith("/automations") },
+      { href: "/bio/", label: "Link in bio", icon: Globe, match: (p) => p.startsWith("/bio") },
     ],
   },
   {
@@ -60,6 +61,7 @@ export function pageTitleForPath(path: string): string {
   if (path.startsWith("/planner")) return "Planner";
   if (path.startsWith("/competitors")) return "Competitors";
   if (path.startsWith("/automations")) return "Messages";
+  if (path.startsWith("/bio")) return "Link in bio";
   if (path.startsWith("/audits")) return "Audits";
   if (path.startsWith("/reports")) return "Client reports";
   if (path.startsWith("/discover")) return "Discover";

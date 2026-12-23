@@ -13,10 +13,10 @@ PUT    /api/reports/brand                     {ig, name, logo: data URL or null}
 GET    /api/public/client-report/<token>      what the client sees (no login)
 GET    /api/public/client-report/<token>/img/<media_id>
 """
-import base64, hashlib, hmac, io, json, re, secrets, statistics as st, sys
+import base64, io, json, re, secrets, statistics as st, sys
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
-from .common import base_url, env, row, rows, run
+from .common import base_url, by_link_token, env, link_token, row, rows, run
 
 bp = Blueprint('reports', __name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -84,7 +84,7 @@ def dm_numbers(ws, ig, start, end):
     sent = {r['kind']: r['n'] for r in rows("select kind, count(*) as n from dm_log where workspace_id = ? and ig_user_id = ? and at >= ? and at < ? and status = 'sent' group by kind", a)}
     people = row("select count(distinct recipient_id) as n from dm_log where workspace_id = ? and ig_user_id = ? and at >= ? and at < ? and status = 'sent' "
                  "and kind in ('dm', 'private_reply', 'manual')", a)['n']
-    leads = row('select count(*) as n from leads where workspace_id = ? and ig_user_id = ? and captured_at >= ? and captured_at < ?', a)['n']
+    leads = row("select count(*) as n from leads where source = 'dm' and workspace_id = ? and ig_user_id = ? and captured_at >= ? and captured_at < ?", a)['n']
     clicks = row('select count(distinct coalesce(l.recipient_id, l.code)) as n from link_clicks c join links l on l.id = c.link_id '
                  'where l.workspace_id = ? and l.ig_user_id = ? and c.at >= ? and c.at < ?', a)['n']
     return {'messages': sum(sent.get(k, 0) for k in ('dm', 'private_reply', 'manual')), 'people': people, 'public_replies': sent.get('public_reply', 0),
@@ -168,8 +168,7 @@ def summary(r):
 # ---------- link ----------
 
 def token_for(rid, nonce):
-    mac = hmac.new(env('TOKEN_KEY').encode(), f'client-report:{rid}:{nonce}'.encode(), hashlib.sha256).digest()
-    return f'{rid}.' + base64.urlsafe_b64encode(mac[:24]).decode()
+    return link_token('client-report', rid, nonce)
 
 
 def link(r):
@@ -181,9 +180,8 @@ def state(r, now=None):
 
 
 def by_token(tok):
-    m = re.fullmatch(r'(\d{1,18})\.[\w-]{32}', tok or '')
-    r = row('select * from client_reports where id = ?', (int(m[1]),)) if m and env('TOKEN_KEY') else None
-    return r if r and hmac.compare_digest(token_for(r['id'], r['nonce']), tok) and state(r) == 'live' else None
+    r = by_link_token('client-report', 'client_reports', tok)
+    return r if r and state(r) == 'live' else None
 
 
 def face(r):

@@ -18,6 +18,10 @@
       "destination": "/api/app"
     },
     {
+      "source": "/b/:path*",
+      "destination": "/api/app"
+    },
+    {
       "source": "/ai-privacy",
       "destination": "/api/app"
     },

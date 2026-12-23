@@ -38,10 +38,10 @@ export interface Benchmark { rows: { username: string; own: boolean; picture?: s
 export interface Rule {
   id: number; ig_user_id: string; name: string; trigger: string; keywords: string[]; match?: "word" | "partial"; enabled: boolean; dm_text: string;
   follow_gate: boolean; follow_gate_text?: string | null; ask_contact: boolean; ask_text?: string | null; opener?: boolean; opener_text?: string | null;
-  public_replies?: string[] | null; buttons: { title: string; url: string }[] | string; created_at: string; warnings?: string[];
+  public_replies?: string[] | null; buttons: { title: string; url: string }[] | string; created_at: string; warnings?: string[]; media_ids?: string[] | null; next_post_since?: string | null;
 }
 export interface RuleTest { matches: boolean; note?: string; would_send?: string; follow_gate?: boolean; public_reply_options?: string[] | null; sends_left_this_hour?: number }
-export interface Template { key: string; title: string; about: string; needs: string[] }
+export interface Template { key: string; title: string; about: string; needs: string[]; rule?: Pick<Rule, "trigger"> & Partial<Rule> }
 export interface HealthError { code: number; subcode: number | null; count: number; last_at: string; category: string; reason: string; fix: string; resolved?: boolean }
 export interface HealthCheck { token_active: boolean; has_messages_scope: boolean | null; has_comments_scope: boolean | null; connected_tools_ok: boolean; routing_ok: boolean; warnings: string[] }
 export interface Health {
@@ -177,7 +177,7 @@ export function usePlanMutations() {
     update: useMutation({ mutationFn: ({ id, ...b }: Partial<PlanItem> & { id: number }) => call<PlanItem>(`/api/planner/items/${id}`, { method: "PUT", body: b }), onSuccess: done("Saved"), onError: fail }),
     status: useMutation({ mutationFn: ({ id, status, note }: { id: number; status: PlanStatus; note?: string }) => call<PlanItem>(`/api/planner/items/${id}/status`, { method: "POST", body: { status, note } }), onSuccess: done(), onError: fail }),
     remove: useMutation({ mutationFn: (id: number) => call(`/api/planner/items/${id}`, { method: "DELETE" }), onSuccess: done("Deleted"), onError: fail }),
-    write: useMutation({ mutationFn: (b: { item_id?: number; topic?: string; format?: string; ig?: string; language?: string; apply?: boolean }) => call<{ draft: { hooks: string[]; caption: string; hashtags: string; cta: string; brief: string } }>("/api/planner/ai/write", { method: "POST", body: b }), onSuccess: done("Draft written"), onError: fail }),
+    write: useMutation({ mutationFn: (b: { item_id?: number; topic?: string; format?: string; ig?: string; language?: string; apply?: boolean }) => call<{ draft: { hooks: string[]; caption: string; hashtags: string; cta: string; brief: string; avoid_hits?: string[] } }>("/api/planner/ai/write", { method: "POST", body: b }), onSuccess: done("Draft written"), onError: fail }),
     comment: useMutation({ mutationFn: ({ id, body }: { id: number; body: string }) => call(`/api/planner/items/${id}/comments`, { method: "POST", body: { body } }), onSuccess: done(), onError: fail }),
     armDm: useMutation({ mutationFn: ({ id, rule_id }: { id: number; rule_id: number }) => call<{ rule_name: string; caption: string }>(`/api/planner/items/${id}/arm-dm`, { method: "POST", body: { rule_id } }), onSuccess: done("DM rule linked. It turns on when this post goes live."), onError: fail }),
     reviewLink: useMutation({ mutationFn: (b: { ig?: string; from?: string; to?: string; days?: number; item_ids?: number[] }) => call<{ url: string; expires_at: string }>("/api/planner/review-link", { method: "POST", body: b }), onError: fail }),
@@ -228,8 +228,8 @@ export function useRuleMutations() {
   return {
     toggle: useMutation({ mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => call(`/api/automation/rules/${id}`, { method: "PUT", body: { enabled } }), onSuccess: done(), onError: (e) => toast(e.message) }),
     remove: useMutation({ mutationFn: (id: number) => call(`/api/automation/rules/${id}`, { method: "DELETE" }), onSuccess: done("Rule deleted"), onError: (e) => toast(e.message) }),
-    fromTemplate: useMutation({ mutationFn: ({ key, ...b }: { key: string; ig?: string; vars: Record<string, string>; keywords?: string[] }) => call(`/api/automation/templates/${key}`, { method: "POST", body: b }), onSuccess: done("Rule created and live"), onError: (e) => toast(e.message) }),
-    save: useMutation({ mutationFn: ({ id, ...b }: Partial<Rule> & { id: number }) => call<Rule>(`/api/automation/rules/${id}`, { method: "PUT", body: b }),
+    fromTemplate: useMutation({ mutationFn: ({ key, ...b }: { key: string; ig?: string; vars: Record<string, string>; next_post?: boolean } & Partial<Rule>) => call(`/api/automation/templates/${key}`, { method: "POST", body: b }), onSuccess: done(), onError: (e) => toast(e.message) }),
+    save: useMutation({ mutationFn: ({ id, ...b }: Partial<Rule> & { id: number; next_post?: boolean }) => call<Rule>(`/api/automation/rules/${id}`, { method: "PUT", body: b }),
       onSuccess: (r) => { done()(); toast(r.warnings?.length ? `Saved. ${r.warnings[0]}` : "Rule saved"); }, onError: (e) => toast(e.message) }),
     test: useMutation({ mutationFn: ({ id, text }: { id: number; text: string }) => call<RuleTest>(`/api/automation/rules/${id}/test`, { method: "POST", body: { text } }), onError: (e) => toast(e.message) }),
     rewind: useMutation({ mutationFn: ({ id, dry_run }: { id: number; dry_run: boolean }) => call<RewindPreview>(`/api/automation/rules/${id}/rewind`, { method: "POST", body: { dry_run } }), onError: (e) => toast(e.message) }),

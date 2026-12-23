@@ -2,9 +2,9 @@
 Foundation: auth (login, workspaces, invites), connections (Unified login), webhooks (Meta events + data deletion),
 legal (/privacy, /terms, /data-deletion), jobs (pg_cron -> /api/jobs/run). Modules: metrics, competitors, influencers, planner, automation.
 """
-from . import attention, audits, auth, automation, competitors, connections, inbox, influencers, jobs, legal, mcp_oauth, metrics, moderation, optin, planner, reports, splits, tracking, webhooks
+from . import attention, audits, auth, automation, bio, brand, collab, competitors, connections, inbox, influencers, jobs, legal, mcp_oauth, metrics, moderation, optin, planner, reports, splits, tracking, webhooks
 
-BLUEPRINTS = [auth.bp, connections.bp, webhooks.bp, legal.bp, jobs.bp, metrics.bp, competitors.bp, influencers.bp, planner.bp, automation.bp, inbox.bp, moderation.bp, optin.bp, mcp_oauth.bp, attention.bp, tracking.bp, splits.bp, audits.bp, reports.bp]
+BLUEPRINTS = [auth.bp, connections.bp, webhooks.bp, legal.bp, jobs.bp, metrics.bp, competitors.bp, influencers.bp, planner.bp, automation.bp, inbox.bp, moderation.bp, optin.bp, mcp_oauth.bp, attention.bp, tracking.bp, splits.bp, audits.bp, reports.bp, brand.bp, collab.bp, bio.bp]
 # Paths that work without a login: Meta calls these, or the browser lands on them from Instagram / OAuth.
 PUBLIC = ('/api/public/', '/ai-privacy', '/creator-removal', '/creator-opt-in', '/.well-known/', '/oauth/', '/api/login', '/api/jobs/run', '/api/connect/instagram/callback', '/api/meta/', '/webhooks/')
 MODULES = ['metrics', 'competitors', 'influencers', 'planner', 'automation']

@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
-import { CalendarPlus, ClipboardCheck, FileText, Flag, ListChecks, MessageCircle, MessageCirclePlus, ShieldAlert, Plug, Swords, UserPlus } from "lucide-react";
+import { AudioLines, CalendarPlus, ClipboardCheck, FileText, Flag, Globe, ListChecks, MessageCircle, MessageCirclePlus, ShieldAlert, Plug, Swords, UserPlus } from "lucide-react";
 import { NAV } from "./nav";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Avatar } from "@/components/ui/avatar";
@@ -25,6 +25,8 @@ const ACTIONS = [
   { label: "New DM rule from a template", href: "/automations/#templates", icon: MessageCirclePlus, words: "automation comment reply" },
   { label: "Audit an account", href: "/audits/", icon: ClipboardCheck, words: "score check profile client" },
   { label: "Make a client report", href: "/reports/", icon: FileText, words: "monthly pdf link share logo" },
+  { label: "Edit the link-in-bio page", href: "/bio/", icon: Globe, words: "links whatsapp upi website page" },
+  { label: "Edit the brand voice", href: "/planner/?voice=1", icon: AudioLines, words: "tone language hinglish words avoid ai" },
   { label: "Track a competitor", href: "/competitors/", icon: Swords, words: "add rival" },
   { label: "Add creators by handle", href: "/add/", icon: UserPlus, words: "import sheet csv" },
   { label: "Connect an Instagram account", href: "/settings/", icon: Plug, words: "meta login account" },

@@ -107,7 +107,7 @@ export interface Pipeline { stages: string[]; items: PipelineItem[] }
 export type Kind = "reel" | "carousel" | "photo" | "story";
 export interface RateCard { per_deliverable_inr: Record<Kind, { low: number; high: number }>; basis: string; note: string }
 export interface Quote { fee_inr: number; kind: Kind; range_inr: { low: number; high: number }; verdict: "below" | "within" | "above"; off_pct: number; cost_per_view_inr: number | null; expected_views: number | null }
-export interface Brief { subject: string; email: string; dm: string; brief_points: string[]; dos: string[]; donts: string[] }
+export interface Brief { subject: string; email: string; dm: string; brief_points: string[]; dos: string[]; donts: string[]; avoid_hits?: string[] }
 
 export interface CampaignInput { name: string; client?: string; brand?: string; budget?: number | null; hashtags?: string; starts?: string | null; ends?: string | null; goal?: string; brief?: string }
 export interface CampaignSummary { id: number; name: string; client: string; brand: string; budget: number | null; created_at: string; deliverables: number; posted: number }
@@ -116,6 +116,7 @@ export interface Deliverable {
   id: number; username: string; name: string | null; picture: string | null; kind: Kind; due: string | null; fee: number | null;
   status: "planned" | "posted" | "cancelled"; missed: boolean; url: string | null; shortcode: string | null; posted_at: string | null; matched_by: string; notes: string;
   likes: number | null; comments: number | null; views: number | null; engagements: number | null; er: number | null; emv: number; thumb: string | null;
+  from_creator: ("likes" | "comments" | "views")[]; insights: Record<string, number> | null; stats_at: string | null;
   disclosure: "properly_disclosed" | "denied_sponsorship" | "likely_hidden" | "unclear" | null;
 }
 export interface CampaignReport {

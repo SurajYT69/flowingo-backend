@@ -5,8 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, AtSign, Check, ChevronDown, Link2, MessageCircle, MessageSquare, Plus, Reply, Send, Trash2, UserPlus, X, Mail, Gift } from "lucide-react";
-import { useAccount, usePosts, useRuleMutations, type Rule } from "@/lib/v2";
-import { call, img } from "@/lib/api";
+import { useAccount, useRuleMutations, type Rule } from "@/lib/v2";
+import { call } from "@/lib/api";
+import { PostTarget, targetBody, targetOf, targetProblem } from "@/components/app/post-target";
 import { btn, field } from "@/components/ui/kit";
 import { confirmAsk } from "@/components/app/ask";
 import { Popover } from "@/components/ui/tooltip";
@@ -55,7 +56,7 @@ function draft(rule: Rule) {
   const pub = (rule.public_replies || []).filter(Boolean);
   return {
     name: rule.name, trigger: rule.trigger, keywords: rule.keywords || [], match: rule.match || "word",
-    media_ids: (x.media_ids as string[] | null) || [],
+    target: targetOf(rule),
     dm_text: rule.dm_text || "", buttons: list(rule.buttons), public_replies: pub, publicOn: pub.length > 0,
     opener: rule.opener !== false, opener_text: txt("opener_text"), opener_button_text: txt("opener_button_text"),
     follow_gate: !!rule.follow_gate, follow_gate_text: txt("follow_gate_text"), not_following_text: txt("not_following_text"),
@@ -69,7 +70,6 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
   const m = useRuleMutations();
   const { accounts } = useAccount();
   const handle = accounts.find((a) => a.ig_user_id === rule.ig_user_id)?.username || "youraccount";
-  const posts = usePosts(rule.ig_user_id);
   const start = useMemo(() => draft(rule), [rule]);
   const [f, setF] = useState(start);
   const [active, setActive] = useState<StepKey>("reward");
@@ -82,7 +82,7 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
   const hasKeywords = f.trigger !== "story_mention";
   const len = bytes(f.dm_text);
   const badButton = f.buttons.some((b) => !b.title.trim() || !/^https?:\/\//.test(b.url.trim()));
-  const problem = !f.dm_text.trim() ? "Write the message they get" : len > 1000 ? "The message is too long for Instagram" : badButton ? "Each button needs a name and a link starting with https://" : null;
+  const problem = isComment && targetProblem(f.target) ? targetProblem(f.target) : !f.dm_text.trim() ? "Write the message they get" : len > 1000 ? "The message is too long for Instagram" : badButton ? "Each button needs a name and a link starting with https://" : null;
 
   const close = async () => {
     if (!dirty || await confirmAsk({ title: "Leave without saving?", body: "Your changes to this rule will be lost.", confirm: "Leave" })) onClose();
@@ -103,7 +103,8 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
     public_replies: isComment && f.publicOn ? f.public_replies.map((s) => s.trim()).filter(Boolean) : [],
     opener: isComment ? f.opener : false, opener_text: orNull("opener_text", f.opener_text), enabled: f.enabled,
     follow_gate: f.follow_gate, follow_gate_text: orNull("follow_gate_text", f.follow_gate_text), ask_contact: f.ask_contact, ask_text: orNull("ask_text", f.ask_text),
-    ...({ media_ids: isComment && f.media_ids.length ? f.media_ids : null, opener_button_text: orNull("opener_button_text", f.opener_button_text),
+    ...(isComment ? targetBody(f.target) : { media_ids: null }),
+    ...({ opener_button_text: orNull("opener_button_text", f.opener_button_text),
       not_following_text: orNull("not_following_text", f.not_following_text), follow_button_text: orNull("follow_button_text", f.follow_button_text),
       profile_button_text: f.showProfile ? orNull("profile_button_text", f.profile_button_text) : "" } as Partial<Rule>),
   }, { onSuccess: onClose });
@@ -161,6 +162,7 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
                         </button>
                       ))}
                     </div>
+                    {isComment && <PostTarget ig={rule.ig_user_id} ruleId={rule.id} value={f.target} onChange={(v) => set("target", v)} />}
                     {hasKeywords && (
                       <div>
                         <div className="mb-2 text-ui text-ink-2">{f.trigger === "dm" ? "and the message says" : f.trigger === "story_reply" ? "and the reply says" : "and the comment says"}</div>
@@ -182,7 +184,6 @@ export function RuleEditor({ rule, onClose }: { rule: Rule; onClose: () => void 
                         <p className="mt-1.5 text-caption text-muted-foreground">{f.keywords.length ? "Any one of these words is enough. Capitals don't matter" : `With no words, it replies to every ${f.trigger === "comment" ? "comment" : "message"}`}</p>
                       </div>
                     )}
-                    {isComment && <PostPicker posts={posts.data?.posts || []} loading={posts.isLoading} value={f.media_ids} onChange={(v) => set("media_ids", v)} />}
                     {hasKeywords && (
                       <div>
                         <button type="button" onClick={() => setMore(!more)} className="inline-flex items-center gap-1 text-caption text-muted-foreground hover:text-ink">
@@ -349,7 +350,7 @@ function Step({ n, k, active, on, toggle, onFocus, children }: { n: number; k: S
 }
 
 /** A message written as a chat bubble, with a button to put in their name. */
-function MessageField({ value, onChange, rows = 2, placeholder, max, used }: { value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; max?: number; used?: number }) {
+export function MessageField({ value, onChange, rows = 2, placeholder, max, used }: { value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; max?: number; used?: number }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const insert = () => {
     const el = ref.current; if (!el) return onChange(value + NAME);
@@ -383,52 +384,6 @@ function ButtonField({ value, onChange, placeholder, hint, onRemove }: { value: 
       {value.length >= 16 && <span className="absolute -top-2 right-2 rounded bg-card px-1 text-micro text-muted-foreground tnum">{20 - value.length}</span>}
       {onRemove && <button type="button" aria-label="Remove button" onClick={onRemove} className="ml-1 grid size-6 place-items-center rounded-md text-faint hover:bg-soft hover:text-ink"><X className="size-3.5" /></button>}
     </span>
-  );
-}
-
-function PostPicker({ posts, loading, value, onChange }: { posts: { id: string; thumb: string | null; caption: string; date: string }[]; loading: boolean; value: string[]; onChange: (v: string[]) => void }) {
-  const any = value.length === 0;
-  const [open, setOpen] = useState(!any);
-  return (
-    <div>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-ui text-ink-2">
-        on
-        <span className="inline-flex rounded-lg bg-soft p-0.5">
-          {[["any", "any post"], ["some", "posts I pick"]].map(([k, l]) => {
-            const sel = (k === "any") === (any && !open);
-            return (
-              <button key={k} type="button" onClick={() => { if (k === "any") { onChange([]); setOpen(false); } else setOpen(true); }}
-                className={cn("relative rounded-md px-2.5 py-1 text-ui transition-colors", sel ? "text-ink" : "text-muted-foreground hover:text-ink")}>
-                {sel && <motion.span layoutId="post-scope" className="absolute inset-0 rounded-md bg-card shadow-xs" transition={{ type: "spring", stiffness: 520, damping: 40 }} />}
-                <span className="relative">{l}</span>
-              </button>
-            );
-          })}
-        </span>
-        {!any && <span className="text-caption text-muted-foreground">{value.length} picked</span>}
-      </div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="grid grid-cols-4 gap-2 pt-1 sm:grid-cols-6">
-              {loading && Array.from({ length: 6 }, (_, i) => <span key={i} className="aspect-[4/5] rounded-lg bg-soft" />)}
-              {posts.slice(0, 12).map((p) => {
-                const sel = value.includes(p.id);
-                return (
-                  <button key={p.id} type="button" aria-pressed={sel} title={p.caption?.slice(0, 80)} onClick={() => onChange(sel ? value.filter((x) => x !== p.id) : [...value, p.id])}
-                    className={cn("relative aspect-[4/5] overflow-hidden rounded-lg bg-soft transition-[transform,box-shadow] duration-150 active:scale-95",
-                      sel ? "shadow-[0_0_0_2px_var(--brand)]" : "opacity-80 hover:opacity-100")}>
-                    {p.thumb && <img src={img(p.thumb) || undefined} alt="" className="size-full object-cover" loading="lazy" />}
-                    <AnimatePresence>{sel && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-brand text-white"><Check className="size-3" strokeWidth={3} /></motion.span>}</AnimatePresence>
-                  </button>
-                );
-              })}
-            </div>
-            {!loading && !posts.length && <p className="text-caption text-muted-foreground">No posts yet. Leave it on any post</p>}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
   );
 }
 

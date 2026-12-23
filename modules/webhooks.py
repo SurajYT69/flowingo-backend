@@ -101,7 +101,7 @@ def data_deletion():
     run('delete from ig_accounts where ig_user_id = ?', (uid,))
     run('delete from webhook_events where ig_user_id = ?', (uid,))
     for t in ('links', 'rule_steps', 'media_daily', 'chat_messages', 'contacts', 'lead_state', 'comment_flags', 'shield_settings', 'leads', 'dm_log',
-              'account_daily', 'media_insights', 'audience_snapshots', 'client_reports', 'report_brands'):  # link_clicks go with links
+              'account_daily', 'media_insights', 'audience_snapshots', 'client_reports', 'report_brands', 'brand_voices', 'bio_pages'):  # link_clicks go with links; buttons, pictures and counts with bio_pages
         run(f'delete from {t} where ig_user_id = ?', (uid,))
     run('insert into deletion_requests (code, ig_user_id, source, done_at) values (?, ?, ?, now())', (code, uid, 'meta'))
     return {'url': base_url() + '/data-deletion/?code=' + code, 'confirmation_code': code}

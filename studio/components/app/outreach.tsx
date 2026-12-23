@@ -10,9 +10,9 @@ import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useCampaigns } from "@/lib/queries";
 import type { Brief, Creator } from "@/lib/types";
+import { LANGS } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 
-const LANGS = ["English", "Hinglish", "Hindi"];
 type Part = "email" | "dm" | "brief";
 const list = (h: string, xs: string[]) => (xs.length ? `${h}\n${xs.map((x) => "- " + x).join("\n")}` : "");
 const textOf = (b: Brief, p: Part) => p === "email" ? `Subject: ${b.subject}\n\n${b.email}` : p === "dm" ? b.dm
@@ -20,7 +20,7 @@ const textOf = (b: Brief, p: Part) => p === "email" ? `Subject: ${b.subject}\n\n
 
 export function Outreach({ c }: { c: Creator }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ campaign: "", goal: "", offer: "", sender: "", language: "English" });
+  const [f, setF] = useState({ campaign: "", goal: "", offer: "", sender: "", language: "" });
   const [part, setPart] = useState<Part>("email");
   const camps = useCampaigns().data || [];
   const write = useMutation({
@@ -40,7 +40,7 @@ export function Outreach({ c }: { c: Creator }) {
           {!b ? (
             <form className="mt-5 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); write.mutate(); }}>
               <Label text="Campaign"><select value={f.campaign} onChange={set("campaign")} className={field}><option value="">None</option>{camps.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Label>
-              <Label text="Language"><select value={f.language} onChange={set("language")} className={field}>{LANGS.map((l) => <option key={l}>{l}</option>)}</select></Label>
+              <Label text="Language"><select value={f.language} onChange={set("language")} className={field}><option value="">From the brand voice</option>{LANGS.map((l) => <option key={l}>{l}</option>)}</select></Label>
               <Label text="What you want" wide><input value={f.goal} onChange={set("goal")} maxLength={500} placeholder="One reel for the winter skincare launch" className={field} /></Label>
               <Label text="What you offer"><input value={f.offer} onChange={set("offer")} maxLength={500} placeholder="Paid, product included" className={field} /></Label>
               <Label text="Your name or agency"><input value={f.sender} onChange={set("sender")} maxLength={120} className={field} /></Label>
@@ -51,6 +51,7 @@ export function Outreach({ c }: { c: Creator }) {
             <div className="mt-5">
               <Segmented label="Draft part" value={part} onChange={setPart} options={[{ value: "email", label: "Email" }, { value: "dm", label: "DM" }, { value: "brief", label: "Brief" }]} />
               <div className="mt-3 max-h-[46dvh] overflow-y-auto whitespace-pre-wrap rounded-xl border border-line bg-soft/50 p-4 text-body leading-6 text-ink">{text}</div>
+              {!!b.avoid_hits?.length && <p className="mt-2 text-caption text-warn" role="status">The draft uses words this brand avoids: {b.avoid_hits.join(", ")}</p>}
               <div className="mt-4 flex justify-end gap-2">
                 <button type="button" className={btn.ghost} onClick={() => write.reset()}>Change details</button>
                 <button type="button" className={btn.primary} onClick={() => navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Copy was blocked. Select the text instead"))}><Copy aria-hidden />Copy</button>
