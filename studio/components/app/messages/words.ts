@@ -40,6 +40,12 @@ export function whereWords(r: Pick<Rule, "trigger" | "media_ids" | "next_post_si
   return r.next_post_since ? "On your next post" : r.media_ids?.length ? `On ${r.media_ids.length} ${r.media_ids.length === 1 ? "post" : "posts"}` : "On any post";
 }
 /** What it sends. Most texts start with "Here is …", so the thing itself can be named. Anything else is quoted. */
+/** Letters still free in the last message. With a button Instagram takes 640 letters, without one 1,000 bytes (Hindi letters take three). `before` is what the server puts in front of it. */
+export function lettersLeft(text: string, button: boolean, before?: string | null) {
+  const all = (before ? before + "\n\n" : "") + text;
+  return button ? 640 - [...all].length : 1000 - new TextEncoder().encode(all).length;
+}
+
 export function sendsWords(r: Pick<AutoReply, "dm_text" | "ask_contact" | "thanks_text">) {
   const text = withName([r.ask_contact && r.thanks_text, r.dm_text].filter(Boolean).join(" "), null).trim();
   const thing = /(?:^|[.!?,]\s+)here(?:['’]s| is| are) ([^.!?\n]{2,})/i.exec(text)?.[1].split(/\s*https?:/)[0].trim();
@@ -66,12 +72,16 @@ const PROBLEM: Record<string, [string, string]> = {
   routing: ["Another app answers your chats", "In Meta Business Suite open Inbox settings, then Conversation routing, and put Flowingo first"],
   window: ["The 24 hours to reply were over", "Nothing to do. They have to write again first"],
   auth: ["Instagram signed Flowingo out", "Connect the account again in Settings"],
+  unsure: ["Instagram did not confirm a message", "It may have arrived. Look in the chat before you send it again"],
+  off: ["The auto-reply was turned off before it went out", "Nothing to do"],
+  stopped: ["They asked for no more messages", "Nothing to do"],
 };
 export const kindOf = (e: HealthError) => (e.category === "permissions" ? "permission" : e.category);
 export const problemWords = (e: HealthError): [string, string] => PROBLEM[kindOf(e)] || [plainError(new Error(e.reason)).replace(/\.$/, ""), "If it keeps happening, send the technical detail below to support"];
 
 /** The server names the reason in a sentence (automation.ERROR_MAP, inbox.why_not). This finds which one it is. */
 const REASON: [RegExp, keyof typeof PROBLEM][] = [
+  [/did not confirm/i, "unsure"], [/turned off before/i, "off"], [/wrote stop/i, "stopped"],
   [/disabled access|permissions? (?:setting|error)/i, "permission"], [/token expired|not connected|disconnected/i, "auth"], [/temporarily blocked|paused messaging/i, "block"], [/hourly message limit|rate limit|limiting messages/i, "rate_limit"],
   [/another app/i, "routing"], [/unavailable|has blocked messages|archived|does not exist/i, "recipient"], [/private reply/i, "comment"], [/24.hour/i, "window"],
 ];

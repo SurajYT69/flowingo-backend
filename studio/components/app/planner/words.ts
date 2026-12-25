@@ -75,6 +75,9 @@ export const BAD_INK = "text-[color-mix(in_srgb,var(--bad)_86%,var(--ink))]";
 /** The look of a badge in the planner: the design's corners and the tints above. */
 export const pill = (t: Tone) => "rounded-md " + (t === "warn" ? SOFT.warn : t === "good" ? SOFT.good : t === "bad" ? `${SOFT.bad} ${BAD_INK}` : "");
 
+/** The same tones as a small dot, where there is no room for words. */
+export const DOT: Record<Tone, string> = { neutral: "bg-faint", muted: "bg-line-strong", warn: "bg-warn", bad: "bg-bad", brand: "bg-brand", good: "bg-good", dark: "bg-ink", outline: "bg-line-strong" };
+
 /* ---------- best time ---------- */
 const PLURAL = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
 const hour = (h: number) => (h % 24 ? clock(`${h}:00`) : "midnight");

@@ -8,6 +8,7 @@ import { btn } from "@/components/ui/kit";
 import { Thumb } from "@/components/ui/thumb";
 import type { PlanItem, PlanStatus } from "@/lib/v2";
 import { cn } from "@/lib/utils";
+import { Whose } from "./context";
 import { mayMove, nameOf, pill, standOf, whenOf } from "./words";
 
 const STAGES: { s: PlanStatus; l: string }[] = [{ s: "draft", l: "Draft" }, { s: "changes", l: "Change asked" }, { s: "in_review", l: "Waiting for OK" }, { s: "approved", l: "Approved" }, { s: "posted", l: "Posted" }];
@@ -37,6 +38,7 @@ export function Stages({ items, manager, onOpen, onMove }: { items: PlanItem[]; 
                       <span className="min-w-0 flex-1">
                         <span className={cn("line-clamp-3 text-ui font-medium text-ink [overflow-wrap:anywhere]", to.length > 0 && "mr-7")}>{nameOf(x)}</span>
                         <span className="mt-0.5 block text-caption text-muted-foreground">{whenOf(x)}</span>
+                        <Whose x={x} className="mt-1" />
                         {late.word !== l && <Badge tone={late.tone} className={cn(pill(late.tone), "mt-1.5 px-2 text-micro")}>{late.word}</Badge>}
                       </span>
                     </button>

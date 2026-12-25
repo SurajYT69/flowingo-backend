@@ -9,7 +9,7 @@ import { CopyButton, WhatsAppLink } from "@/components/app/share";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { btn, ErrorNote } from "@/components/ui/kit";
+import { btn, ErrorNote, field } from "@/components/ui/kit";
 import { Thumb } from "@/components/ui/thumb";
 import { plainError } from "@/lib/errors";
 import { clock, dayName } from "@/lib/format";
@@ -20,8 +20,9 @@ import { nameOf, SOFT, standOf, whenOf } from "./words";
 
 const DAYS = [3, 7, 14, 30], MOST = 100; // posts in one link, the server's limit
 
-/** `sample`: the posts of the sample account. They can be looked at and ticked, but nothing is sent. */
-export function SendSheet({ open, id, account, sample, onClose, onNew }: { open: boolean; id?: number; account?: IgAccount; sample?: PlanItem[]; onClose: () => void; onNew: () => void }) {
+/** `sample`: the posts of the sample account. They can be looked at and ticked, but nothing is sent. `accounts`: one link is for one account, so with all accounts on screen it is picked here. */
+export function SendSheet({ open, id, account: first, accounts, sample, onClose, onNew }: { open: boolean; id?: number; account?: IgAccount; accounts?: IgAccount[]; sample?: PlanItem[]; onClose: () => void; onNew: () => void }) {
+  const [pick, setPick] = useState(""), account = accounts?.find((a) => a.ig_user_id === pick) || first;
   const ig = sample ? undefined : account?.ig_user_id, q = useOpenPosts(ig, open && !sample), one = usePlanItem(sample ? undefined : id); // the post it was opened from may lie outside the months we read
   const clients = useHasClients(), head = useRef<HTMLDivElement>(null);
   const mine = one.data && OPEN.includes(one.data.status) ? one.data : undefined, listed = !id || !!q.data?.some((x) => x.id === id);
@@ -32,6 +33,11 @@ export function SendSheet({ open, id, account, sample, onClose, onNew }: { open:
         <div ref={head} tabIndex={-1} className="px-4 pb-2 pt-5 outline-none sm:px-6">
           <DialogTitle>Send for approval</DialogTitle>
           <DialogDescription className="mt-0.5 text-ui">{clients ? "Your client sees" : "They see"} only these posts, with no login</DialogDescription>
+          {accounts && accounts.length > 1 && (
+            <label className="mt-3 block"><span className="sr-only">Account</span>
+              <select className={field} value={account?.ig_user_id} onChange={(e) => setPick(e.target.value)}>{accounts.map((a) => <option key={a.ig_user_id} value={a.ig_user_id}>{a.username}</option>)}</select>
+            </label>
+          )}
         </div>
         {all ? <Choice key={ig} all={all} id={id} ig={ig} sample={!!sample} clients={clients} from={sample ? "Chai & Code" : account?.name || (account ? "@" + account.username : "")} onClose={onClose} onNew={onNew} />
           : q.isError ? <div className="px-4 pb-6 sm:px-6"><ErrorNote bare what="your posts" error={q.error} onRetry={() => q.refetch()} retrying={q.isFetching} /></div>

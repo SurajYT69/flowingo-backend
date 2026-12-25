@@ -6,7 +6,7 @@ import { confirmAsk } from "@/components/app/ask";
 import { AddButton, ButtonField, LinkButton, MessageField } from "@/components/app/messages/fields";
 import { Bubble, messagesOf } from "@/components/app/messages/preview";
 import { fullUrl, isUrl } from "@/components/app/messages/url";
-import { BOT, buttonsOf, quote, warningWords, whenWords, whereWords, withName, type AutoReply } from "@/components/app/messages/words";
+import { BOT, buttonsOf, lettersLeft, quote, warningWords, whenWords, whereWords, withName, type AutoReply } from "@/components/app/messages/words";
 import { PostTarget, targetBody, targetOf, targetProblem } from "@/components/app/post-target";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { btn, field } from "@/components/ui/kit";
@@ -24,7 +24,6 @@ const TRIGGERS = [
 ] as const;
 type Text = keyof typeof BOT;
 type Part = "when" | "public" | "opener" | "gate" | "ask" | "reward" | "name";
-const bytes = (s: string) => new TextEncoder().encode(s).length;
 
 /** Same test as the server (automation.matches): no words = everything; whole word, unless it may stand inside a longer one. */
 function matches(keywords: string[], match: string, text: string) {
@@ -58,7 +57,8 @@ export function RuleEditor({ rule, onClose }: { rule: AutoReply; onClose: () => 
   const dirty = JSON.stringify(f) !== JSON.stringify(start);
   const isComment = f.trigger === "comment", hasWords = f.trigger !== "story_mention";
   const bad = f.buttons.find((b) => !b.title.trim() || !isUrl(b.url));
-  const problem = (isComment && targetProblem(f.target)) || (!f.dm_text.trim() ? "Write what they get" : bytes(f.dm_text) > 1000 ? "The message is too long for Instagram" : bad ? (bad.title.trim() ? "Check the link of the button" : "Give the button a name") : null);
+  const left = lettersLeft(f.dm_text, f.buttons.length > 0, f.ask_contact ? rule.thanks_text || BOT.thanks_text : null);
+  const problem = (isComment && targetProblem(f.target)) || (!f.dm_text.trim() ? "Write what they get" : left < 0 ? "The message is too long for Instagram" : bad ? (bad.title.trim() ? "Check the link of the button" : "Give the button a name") : null);
   // The auto-reply as it would be saved now, for the chat beside the form.
   const now: AutoReply = { ...rule, ...f, buttons: f.buttons, media_ids: f.target.mode === "pick" ? f.target.ids : null, next_post_since: f.target.mode === "next" ? "next" : null, match: f.match as Rule["match"],
     public_replies: isComment && f.publicOn ? f.public_replies : [], keywords: hasWords ? f.keywords : [], profile_button_text: f.showProfile ? f.profile_button_text : "" };
@@ -192,7 +192,7 @@ export function RuleEditor({ rule, onClose }: { rule: AutoReply; onClose: () => 
               ), { on: f.ask_contact, onChange: turn("ask", "ask_contact") })}
               {part("reward", "What they get", f.dm_text.trim() ? `${say(f.dm_text)}${f.buttons.length ? `, ${f.buttons.length} ${f.buttons.length === 1 ? "button" : "buttons"}` : ""}` : "Your link, code or answer", (
                 <>
-                  <MessageField label="Message" value={f.dm_text} rows={3} max={1000} placeholder="Here is the link you asked for" onChange={(v) => set("dm_text", v)} />
+                  <MessageField label="Message" value={f.dm_text} rows={3} left={left} placeholder="Here is the link you asked for" onChange={(v) => set("dm_text", v)} />
                   {f.buttons.map((b, j) => <LinkButton key={j} n={j + 1} title={b.title} url={b.url} onChange={(v) => set("buttons", f.buttons.map((x, i) => (i === j ? v : x)))} onRemove={() => set("buttons", f.buttons.filter((_, i) => i !== j))} />)}
                   <AddButton room={f.buttons.length < 3} onButton={(b) => set("buttons", [...f.buttons, b])} onText={(s) => set("dm_text", `${f.dm_text.trim()}\n${s}`.trim())} />
                 </>

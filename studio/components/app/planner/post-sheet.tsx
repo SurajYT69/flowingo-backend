@@ -2,7 +2,7 @@
 /* One post, new or planned. Three questions first (what, which type, when), the rest under More details.
    Every change is kept in this browser until it is saved, so closing by accident never costs a word. */
 import { useEffect, useRef, useState } from "react";
-import { Ban, CalendarCheck, CheckCheck, MessageSquareWarning, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
+import { Ban, CalendarCheck, CalendarDays, CheckCheck, Copy, MessageSquareWarning, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
 import { confirmAsk, textAsk } from "@/components/app/ask";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,11 +14,13 @@ import { ApiError } from "@/lib/api";
 import { plainError } from "@/lib/errors";
 import { clock, dayName, istDay, moment } from "@/lib/format";
 import { pictureData } from "@/lib/pages";
-import { stripDm, useCanManage, useHasClients, usePlanItem, type Festival, type PlanComment, type PlanItem, type PlanStatus } from "@/lib/v2";
+import { stripDm, useCanManage, useHasClients, usePlanItem, type Festival, type IgAccount, type PlanComment, type PlanItem, type PlanStatus } from "@/lib/v2";
 import { cn } from "@/lib/utils";
 import { bodyOf, changedKeys, keepWords, keptWords, MAX, mayMarkPosted, planApi, titleOf, useRefreshPlan, waitingPictures, wordsOf, type Words } from "./data";
 import { byClient, History, news, stepOf, whoOf } from "./history";
 import { BRIEF, CaptionField, MoreDetails, PictureField, TypePicker, When, type Change } from "./post-fields";
+import { isDue, PostingDay } from "./posting-day";
+import { Whose } from "./context";
 import { sayKept, UnsavedNote } from "./unsaved";
 import type { Preset } from "./use-panel";
 import { BAD_INK, mayMove, missed, nameOf, pill, plusDays, SOFT, standOf, unsure, whenOf } from "./words";
@@ -30,7 +32,8 @@ const DONE: Partial<Record<PlanStatus, string>> = { draft: "Back to draft", in_r
 const APPROVED: (keyof Words)[] = ["title", "format", "caption", "rules", "hook", "hashtags", "cta", "brief"];
 const REOPENED = "Saved. You changed an approved post, so it waits for an OK again";
 
-interface Shared { ig?: string; demo: boolean; onClose: () => void; onSend: (id: number) => void; onSaved: (x: PlanItem) => void }
+/** `accounts`: all of them are on screen, so a new post asks whose it is. */
+interface Shared { ig?: string; accounts?: IgAccount[]; onMove?: (x: PlanItem) => void; onCopy?: (x: PlanItem, w: Words) => void; demo: boolean; onClose: () => void; onSend: (id: number) => void; onSaved: (x: PlanItem) => void }
 
 /** `id` opens a planned post, also one that is not on screen (a link from Home). Without it: a new one. */
 export function PostSheet({ open, id, items, preset, fests, canEdit, ...p }: Shared & { open: boolean; id?: number; items: PlanItem[]; preset?: Preset; fests: Festival[]; canEdit: boolean }) {
@@ -48,10 +51,11 @@ export function PostSheet({ open, id, items, preset, fests, canEdit, ...p }: Sha
   );
 }
 
-function PostForm({ open, item, preset, fest, comments, error, onRetry, ig, demo, onClose, onSend, onSaved }: Shared & { open: boolean; item?: PlanItem; preset?: Preset; fest?: Festival; comments?: PlanComment[]; error?: unknown; onRetry?: () => unknown }) {
+function PostForm({ open, item, preset, fest, comments, error, onRetry, ig, accounts, demo, onMove, onCopy, onClose, onSend, onSaved }: Shared & { open: boolean; item?: PlanItem; preset?: Preset; fest?: Festival; comments?: PlanComment[]; error?: unknown; onRetry?: () => unknown }) {
   const refresh = useRefreshPlan(), manager = useCanManage(), clients = useHasClients();
   const [made, setMade] = useState<PlanItem | null>(null); // a new post, once the server has it
-  const cur = item || made, acct = cur?.ig_user_id || ig;
+  const [whose, setWhose] = useState(ig);
+  const cur = item || made, acct = cur?.ig_user_id || whose;
   const slot = cur ? String(cur.id) : `new-${ig || "none"}${preset?.occasion ? "-" + preset.occasion : ""}`; // where words and a picture wait until they are saved
 
   const given: Words = cur ? wordsOf(cur) : { ...BLANK, date: preset?.date || plusDays(istDay(), 1), time_ist: preset?.time_ist || "", format: preset?.format || "reel", occasion: preset?.occasion || "", title: preset?.occasion || "" };
@@ -83,7 +87,7 @@ function PostForm({ open, item, preset, fest, comments, error, onRetry, ig, demo
     let x = cur!;
     // Only a title is a thought, not a promise. The server keeps it as an idea: it never says "did not go out" about it, and never takes another post for it.
     const rough = ![w.caption, w.hook, w.time_ist, image || cur?.picture].some((v) => v?.trim());
-    if (!x) x = await planApi.create({ ...bodyOf(w, Object.keys(w) as (keyof Words)[]), status: rough ? "idea" : "draft", ig });
+    if (!x) x = await planApi.create({ ...bodyOf(w, Object.keys(w) as (keyof Words)[]), status: rough ? "idea" : "draft", ig: whose });
     else {
       if (changed.length) x = { ...x, ...(await planApi.update(x.id, bodyOf(w, changed))) };
       if (x.status === "idea" && !rough) x = { ...x, ...(await planApi.status(x.id, "draft")) };
@@ -151,11 +155,14 @@ function PostForm({ open, item, preset, fest, comments, error, onRetry, ig, demo
   const sendButton = <button key="send" type="button" className={sendFirst ? cn(btn.primary, "flex-1") : cn(btn.secondary, btn.tall)} disabled={off} onClick={send}>{busy === "send" ? "Saving" : st === "in_review" ? "Send again" : "Send for approval"}</button>;
 
   return (
-    <Sheet open={open} onClose={close} title={item ? "Edit post" : "New post"} sub={stand ? <Badge tone={stand.tone} className={cn(pill(stand.tone), "mt-1")}>{stand.word}</Badge> : undefined}
+    <Sheet open={open} onClose={close} title={item ? "Edit post" : "New post"} sub={stand ? <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"><Badge tone={stand.tone} className={pill(stand.tone)}>{stand.word}</Badge><Whose x={cur!} /></span> : undefined}
       aside={item && !demo && (
         <DropdownMenu>
           <DropdownMenuTrigger aria-label="More for this post" className={btn.icon} disabled={!!busy}><MoreHorizontal /></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64">
+            {onMove && st !== "posted" && <DropdownMenuItem onClick={() => { set({ date: base.words.date }); onMove(cur!); }}><CalendarDays />Move to another day</DropdownMenuItem>}
+            {onCopy && <DropdownMenuItem onClick={() => onCopy(cur!, f)}><Copy />Duplicate</DropdownMenuItem>}
+            {!over && <DropdownMenuSeparator />}
             {may("approved") && !over && <DropdownMenuItem onClick={() => move("approved")}><CheckCheck />Approve it myself</DropdownMenuItem>}
             {st === "in_review" && may("changes") && <DropdownMenuItem onClick={async () => { const why = await textAsk({ title: "Ask for a change", label: "What should change?", placeholder: "Shorter first line, add the price", confirm: "Send" }); if (why) move("changes", why); }}><MessageSquareWarning />Ask for a change</DropdownMenuItem>}
             {may("posted") && !over && <DropdownMenuItem onClick={() => move("posted")}><CalendarCheck />Mark as posted</DropdownMenuItem>}
@@ -171,6 +178,12 @@ function PostForm({ open, item, preset, fest, comments, error, onRetry, ig, demo
       </>}>
       <div className="space-y-5">
         {cur && <StandNote x={cur} comments={comments} busy={off} checked={!!acct} onLater={later} onPosted={may("posted") ? () => move("posted") : undefined} />}
+        {cur && !demo && isDue(cur) && <PostingDay x={f} className="-mt-2" />}
+        {!cur && accounts && (
+          <label className="block"><span className="mb-1.5 block text-ui font-medium text-ink-2">Which account?</span>
+            <select className={field} value={whose} onChange={(e) => { setWhose(e.target.value); set({ rules: [] }); }}>{accounts.map((a) => <option key={a.ig_user_id} value={a.ig_user_id}>{a.username}</option>)}</select>
+          </label>
+        )}
         {said && (
           <div className="rounded-2xl bg-brand-soft p-4">
             <h3 className="text-lead font-medium text-brand-ink">{whoOf(said)} wrote</h3>
@@ -246,8 +259,9 @@ function StandNote({ x, comments = [], busy, checked, onLater, onPosted }: { x: 
 function PostRead({ open, item: x, comments, error, onRetry, onClose }: { open: boolean; item: PlanItem; comments?: PlanComment[]; error?: unknown; onRetry: () => unknown; onClose: () => void }) {
   const s = standOf(x), rows = ([["First line", x.hook], ["Hashtags", x.hashtags], ["What they should do", x.cta], [BRIEF[x.format] || BRIEF.reel, x.brief], ["Notes", x.notes], ["Who makes it", x.assignee], ["Topic", x.pillar], ["Occasion", x.occasion]] as const).filter(([, v]) => v);
   return (
-    <Sheet open={open} onClose={onClose} title={nameOf(x)} sub={<span className="flex flex-wrap items-center gap-2 pt-1"><Badge tone={s.tone} className={pill(s.tone)}>{s.word}</Badge>{whenOf(x)}</span>}>
+    <Sheet open={open} onClose={onClose} title={nameOf(x)} sub={<span className="flex flex-wrap items-center gap-2 pt-1"><Badge tone={s.tone} className={pill(s.tone)}>{s.word}</Badge>{whenOf(x)}<Whose x={x} /></span>}>
       <div className="space-y-5">
+        {isDue(x) && <PostingDay x={x} />}
         {x.picture && <Thumb src={x.picture} kind={x.format} className="w-40 rounded-xl" />}
         <div><h3 className="text-ui font-medium text-ink-2">Caption</h3><p className="mt-1 whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">{stripDm(x.caption || "") || "No caption yet"}</p></div>
         {rows.length > 0 && <dl className="space-y-3">{rows.map(([k, v]) => <div key={k}><dt className="text-ui font-medium text-ink-2">{k}</dt><dd className="mt-0.5 whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">{v}</dd></div>)}</dl>}

@@ -2,6 +2,7 @@
 /* The next posts of the plan with their pictures, and the festival nobody has planned for yet. */
 import Link from "next/link";
 import type { UseQueryResult } from "@tanstack/react-query";
+import { isDue, PostingDay } from "@/components/app/planner/posting-day";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { ErrorNote } from "@/components/ui/kit";
 import { Thumb } from "@/components/ui/thumb";
@@ -28,7 +29,8 @@ export function NextUp({ items, q, said }: { items?: PlanItem[]; q: UseQueryResu
   const canEdit = useCanEdit(), feasts = useFestivals().data;
   const failed = q.isError && !items && <ErrorNote what="your plan" error={q.error} onRetry={() => q.refetch()} retrying={q.isFetching} />;
   if (!items) return failed || <div role="status" aria-label="Loading your plan" className="h-52 rounded-2xl bg-soft" />;
-  const next = upcoming(items), soon = next.filter((i) => i.date.slice(0, 10) <= inDays(14)).slice(0, 3);
+  // An approved post of today stays here after its hour: until it is out, its text is needed.
+  const today = items.filter((i) => isDue(i) && i.date.slice(0, 10) === istDay()), next = [...today, ...upcoming(items).filter((i) => !today.includes(i))], soon = next.filter((i) => i.date.slice(0, 10) <= inDays(14)).slice(0, Math.max(3, today.length));
   const feast = feasts?.find((f) => f.date >= istDay() && f.date <= inDays(6) && !items.some((i) => i.date.slice(0, 10) === f.date && i.status !== "skipped"));
   const gap = feast ? `${weekday(feast.date)} is ${feast.name}. Nothing planned` : !soon.length ? "Nothing planned for the next 2 weeks" : null;
   if (said && !soon.length && !feast) return null;
@@ -49,6 +51,7 @@ export function NextUp({ items, q, said }: { items?: PlanItem[]; q: UseQueryResu
                     <Badge tone={tone} className="rounded-md">{word}</Badge>
                   </span>
                 </Link>
+                {today.includes(i) && <PostingDay x={i} className="pb-3.5 md:pl-13" />}
               </li>
             );
           })}

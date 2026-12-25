@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
 import { planApi, useRefreshPlan } from "./data";
 import { plusDays, whenOf } from "./words";
 
-export function IdeasSheet({ open, ig, onClose, onAdded }: { open: boolean; ig?: string; onClose: () => void; onAdded: (day: string) => void }) {
+/** `name`: whose plan they go into, said when all accounts show. */
+export function IdeasSheet({ open, ig, name, onClose, onAdded }: { open: boolean; ig?: string; name?: string; onClose: () => void; onAdded: (day: string) => void }) {
   const [round, setRound] = useState(0), [on, setOn] = useState<Set<number>>(new Set()), [busy, setBusy] = useState(false);
   const refresh = useRefreshPlan();
   const q = useQuery({ queryKey: ["plan-ideas", ig, round], enabled: open, staleTime: Infinity, gcTime: 600_000, retry: false, queryFn: () => planApi.ideas({ ig, from: plusDays(istDay(), 1), to: plusDays(istDay(), 14), count: 6 }) });
@@ -30,7 +31,7 @@ export function IdeasSheet({ open, ig, onClose, onAdded }: { open: boolean; ig?:
     setBusy(false);
   };
   return (
-    <Sheet open={open} onClose={onClose} title="Ideas for the next 2 weeks" sub="Tick the ones you like. You can change them later"
+    <Sheet open={open} onClose={onClose} title="Ideas for the next 2 weeks" sub={`${name ? `For ${name}. ` : ""}Tick the ones you like. You can change them later`}
       footer={ideas.length > 0 && !q.isFetching && <button type="button" className={cn(btn.primary, "flex-1")} disabled={!n || busy} onClick={add}>{busy ? "Adding" : n ? `Add ${n} to plan` : "Add to plan"}</button>}>
       {q.isFetching ? (
         <div role="status"><p className="text-body text-muted-foreground">Looking at what works on your account. This takes about 10 seconds</p><div className="mt-4 space-y-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-24 rounded-2xl bg-soft" />)}</div></div>

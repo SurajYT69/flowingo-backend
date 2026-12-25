@@ -27,7 +27,7 @@ def ready(url, seed_old=''):
     """Create everything. seed_old: SQL run on the old tables just before the last (sync) migration. Returns the sync file."""
     if '@127.0.0.1:' not in url and '@localhost:' not in url:
         sys.exit('Give a local throwaway Postgres URL. This test creates and changes tables.')
-    os.environ.update(DATABASE_URL=url, PUBLIC_URL='https://flow.test', AUTOMATION_DRY_RUN='0', IG_APP_SECRET='x')
+    os.environ.update(DATABASE_URL=url, PUBLIC_URL='https://flow.test', AUTOMATION_DRY_RUN='0', DM_DEDUPE_HOURS='0', IG_APP_SECRET='x')
     sys.path.insert(0, str(ROOT))
     import psycopg
     files = sorted((ROOT / 'migrations').glob('*.sql'), key=lambda f: (f.name[:10], 'foundation' not in f.name, 'follow_gate' in f.name, 'removal' in f.name, f.name))

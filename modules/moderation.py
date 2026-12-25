@@ -79,7 +79,7 @@ def set_on_instagram(ws, ig, comment_id, hide):
 def review(ws, ig, v):
     """One new comment from the webhook. Stores it only when the shield stops at it."""
     from .automation import own_username
-    who, cid, text = v.get('from') or {}, str(v.get('id') or ''), v.get('text') or ''
+    who, cid, text = v.get('from') or {}, str(v.get('id') or v.get('comment_id') or ''), v.get('text') or ''
     if not cid.isdigit() or who.get('id') == ig or (who.get('username') and who['username'] == own_username(ws, ig)):
         return []
     s = settings(ws, ig)

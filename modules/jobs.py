@@ -7,7 +7,7 @@ Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for
         metrics.stories   every 3 h: archive live Story insights before 24 h expiry
         metrics.audience  weekly: follower demographics
         connections.check daily: mark accounts whose access ended, keep names and photos fresh
-        automation.events every tick: unprocessed webhook events + queued DMs
+        automation.events every tick, before everything else (a second cron line may call only this one every minute): unprocessed webhook events + queued DMs
         automation.sweep  every tick: missed comments on posts with comment rules
         competitors.refresh hourly: tracked handles older than 12 h (max 15 per tick) + spike/collab alerts
         influencers.campaigns every 6 h: find creators' campaign posts + refresh their numbers (max 20 creators)
@@ -26,7 +26,7 @@ from .common import env, row, rows, run
 
 bp = Blueprint('jobs', __name__)
 IST = timezone(timedelta(hours=5, minutes=30))
-BUDGET_S = 240  # stop starting new work after this many seconds
+BUDGET_S = 40  # Vercel stops us at 60: stop starting new work after this many seconds
 
 
 def accounts():
@@ -68,12 +68,13 @@ def t_check():
 
 def t_auto_events():
     from . import automation
-    return [f'{i}:{n}' for i, n in automation.process_pending(limit=50)] + automation.send_queued()
+    automation.reopen_interrupted()
+    return [f'{i}:{n}' for i, n in automation.process_pending(limit=50, seconds=12)] + automation.follow_looks(6) + automation.send_queued(seconds=12)
 
 
 def t_sweep():
     from . import automation
-    return [f'{i}:{n}' for i, n in automation.sweep()]
+    return [f'{i}:{n}' for i, n in automation.sweep(seconds=12)]
 
 
 def t_competitors():
@@ -132,13 +133,14 @@ def after_2am():
 
 # name: (function, minimum hours between runs, extra condition)
 TASKS = {
+    # Answers to people come first: a slow statistics task must never hold them up.
+    'automation.events': (t_auto_events, 0.01, None),   # every tick: leftover webhook events, second look at new follows, queued sends
+    'automation.sweep': (t_sweep, 0.05, None),          # every tick: missed comments (72 h, max 30 per account)
     'metrics.daily': (t_daily, 20, after_2am),
     'metrics.posts': (t_posts, 6, None),
     'metrics.stories': (t_stories, 3, None),
     'metrics.audience': (t_audience, 24 * 7, None),
     'connections.check': (t_check, 24, None),
-    'automation.events': (t_auto_events, 0.05, None),   # every tick: leftover webhook events + queued sends
-    'automation.sweep': (t_sweep, 0.05, None),          # every tick: missed comments (72 h, max 30)
     'competitors.refresh': (t_competitors, 1, None),
     'competitors.weekly': (t_comp_weekly, 20, monday_morning),  # last week's summary as one alert
     'influencers.campaigns': (t_inf_campaigns, 6, None),

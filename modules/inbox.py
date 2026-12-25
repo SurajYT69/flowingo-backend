@@ -192,14 +192,14 @@ def person(ig, uid):
 
 def why_not(ws, ig, c):
     """Why a manual reply cannot go out now, in plain words, or None."""
-    from .automation import cap, paused, sent_last_hour
+    from .automation import paused, room
     if not row("select 1 as x from ig_accounts where workspace_id = ? and ig_user_id = ? and status = 'active'", (ws, ig)):
         return 'This Instagram account is not connected. Reconnect it in Settings.'
     if not shape(c)['window_open']:
         return 'Instagram only allows replies within 24 hours of their last message. You can reply again when they write.'
     if (p := paused(ws, ig)):
         return p['pause_reason'] or 'Instagram paused messaging for this account.'
-    if sent_last_hour(ws, ig) >= cap():
+    if not room(ws, ig, 'manual'):
         return 'The hourly message limit is reached. Try again in a few minutes.'
     return None
 
@@ -277,7 +277,7 @@ def update(ig, uid):
 @bp.post(P + '/<ig>/<uid>/reply')
 def reply(ig, uid):
     """key = one id per press of Send, so a double click or a retry after a lost answer never sends twice."""
-    from .automation import can_edit, claim, deliver, finish
+    from .automation import UNSURE, can_edit, claim, deliver, finish
     if (stop := can_edit()):
         return stop
     c = person(ig, uid)
@@ -300,6 +300,8 @@ def reply(ig, uid):
     l = row('select status, reason from dm_log where id = ?', (log_id,))
     if l['status'] == 'queued':  # a person typed this for now, so it must not go out hours later on its own
         finish(log_id, 'failed', l['reason'] or 'Instagram is limiting messages right now.')
+    if l['reason'] == UNSURE:
+        return jsonify(error='Instagram did not confirm your message. Look in the Instagram app if it arrived before you send it again.'), 502
     return jsonify(error=(l['reason'] or 'Instagram is limiting messages right now.') + ' Your message was not sent.'), 502
 
 

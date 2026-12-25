@@ -192,7 +192,7 @@ def proofs(d, now):
 WHY = {'comment': 'The comment was deleted, too old or already answered', 'routing': 'Another app is set to answer instead of Flowingo',
        'window': 'Instagram only allows replies for 24 hours after someone writes', 'permission': 'Message access was off at that time',
        'recipient': 'Some people do not take messages from you', 'auth': 'The connection to Instagram had ended',
-       'block': 'Instagram was limiting your messages', 'rate_limit': 'Instagram was limiting your messages'}
+       'unsure': 'Instagram did not confirm them, so look in the chat', 'block': 'Instagram was limiting your messages', 'rate_limit': 'Instagram was limiting your messages'}
 
 
 def failed(d, now):

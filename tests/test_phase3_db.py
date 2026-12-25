@@ -75,10 +75,12 @@ assert api('POST', R, role='viewer', body={'text': 'x', 'key': 'k2'})[0] == 403 
 assert api('POST', R, body={'text': 'न' * 400, 'key': 'k3'})[0] == 400 and api('GET', f'{C}/100/555', ws=2)[0] == 404 and api('POST', R, ws=2, body={'text': 'x', 'key': 'k'})[0] == 404 and chats(ws=2) == []
 assert thread()['messages'][-1]['source'] == 'manual' and chats('unanswered') == [] and len(sent) == k
 stats = api('GET', '/api/automation/rules/stats/summary')[1]
-assert stats['total_messages'] == 1 and A.sent_last_hour(1, '100') == 2, stats   # typed replies are not rule results, but they do use the hourly room
+assert stats['total_messages'] == 1 and A.sent_last_hour(1, '100', ('dm', 'manual')) == 2 and A.sent_last_hour(1, '100') == 0, stats   # typed replies are not rule results; only first messages to commenters use the 500 an hour
 # Refused by Instagram: the person is told, and it never goes out later by itself.
 fail['err'] = {'code': 613, 'message': 'limit'}
 assert api('POST', R, body={'text': 'late', 'key': 'k4'})[0] == 502 and row("select status from dm_log where text = 'late'")['status'] == 'failed'
+assert A.paused(1, '100') and api('POST', R, body={'text': 'late', 'key': 'k4b'})[0] == 409; run('delete from account_guard')      # asked to slow down: a short break
+fail['err'] = {'message': 'timed out', 'code': None}; s, r = api('POST', R, body={'text': 'maybe', 'key': 'k4c'}); assert s == 502 and 'did not confirm' in r['error'] and 'not sent' not in r['error']
 fail['err'] = {'code': 368, 'message': 'blocked'}
 assert api('POST', R, body={'text': 'late2', 'key': 'k5'})[0] == 502
 fail.clear(); s, r = api('POST', R, body={'text': 'x', 'key': 'k6'}); assert s == 409 and A.paused(1, '100'); run('delete from account_guard')

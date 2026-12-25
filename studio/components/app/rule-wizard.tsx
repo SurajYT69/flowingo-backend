@@ -8,7 +8,7 @@ import { MessageField } from "@/components/app/messages/fields";
 import { SOFT_WARN } from "@/components/app/messages/hooks";
 import { ReplyPreview } from "@/components/app/messages/preview";
 import { fullUrl, isUrl } from "@/components/app/messages/url";
-import { quote, warningWords, whenWords, whereWords, type AutoReply } from "@/components/app/messages/words";
+import { BOT, lettersLeft, quote, warningWords, whenWords, whereWords, type AutoReply } from "@/components/app/messages/words";
 import { PostTarget, targetBody, targetProblem, type Target } from "@/components/app/post-target";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { btn, ErrorNote, field } from "@/components/ui/kit";
@@ -39,7 +39,6 @@ const NEED: Record<string, [string, string]> = {
   code: ["Discount code", "SAVE10"], freebie: ["What do they get?", "Diet plan PDF"], brand: ["Name of your brand", "Your brand"],
 };
 const isLink = (n: string) => n.includes("link");
-const bytes = (s: string) => new TextEncoder().encode(s).length;
 const slot = (ig?: string) => "guide_" + ig;
 const readDraft = (ig?: string): Draft | null => { try { const d = JSON.parse(readKept(slot(ig)) || "null"); return d?.key ? { ...EMPTY, ...d } : null; } catch { return null; } };
 
@@ -62,10 +61,11 @@ export function RuleWizard({ ig, onClose, onMore }: { ig?: string; onClose: (mad
   const clean = Object.fromEntries(Object.entries(d.vars).map(([k, v]) => [k, isLink(k) && v.trim() ? fullUrl(v) : v.trim()]));
   const put = (s: string) => Object.entries(clean).reduce((a, [k, v]) => (v ? a.replaceAll(`{${k}}`, v) : a), s);
   const text = d.msg ?? put(rule?.dm_text || "");
+  const left = lettersLeft(text, !!rule?.buttons?.length, rule?.ask_contact ? put((rule as Partial<AutoReply>).thanks_text || BOT.thanks_text) : null);
   const missing = t?.needs.find((n) => !clean[n] || (isLink(n) && !isUrl(clean[n])));
   const problem = step === "post" ? targetProblem(d.target)
     : step === "what" ? (hasWords && !d.every && !kws.length ? "Type a word" : missing ? (clean[missing] ? "Check the link" : null) : null)
-    : step === "check" ? (!text.trim() ? "Write the message" : bytes(text) > 1000 ? "The message is too long for Instagram" : null) : null;
+    : step === "check" ? (!text.trim() ? "Write the message" : left < 0 ? "The message is too long for Instagram" : null) : null;
   const ready = !problem && !(step === "what" && missing);
 
   useEffect(() => { if (d.key && !made) keep(slot(ig), JSON.stringify(d)); }, [d, ig, made]);
@@ -177,7 +177,7 @@ export function RuleWizard({ ig, onClose, onMore }: { ig?: string; onClose: (mad
                     {isComment && toggle("Also reply under the comment", d.pub, (pub) => set({ pub }))}
                     <div>
                       <button type="button" aria-expanded={words} onClick={() => setWords(!words)} className={row}><span className="min-w-0 flex-1 text-body text-ink">Change the words</span><ChevronDown aria-hidden className={cn("size-5 shrink-0 text-ink transition-transform", words && "rotate-180")} /></button>
-                      {words && <div ref={(el) => { el?.scrollIntoView({ block: "nearest" }); }} className="px-4 pb-4"><MessageField label="The message they get" value={text} onChange={(msg) => set({ msg })} rows={3} max={1000} /></div>}
+                      {words && <div ref={(el) => { el?.scrollIntoView({ block: "nearest" }); }} className="px-4 pb-4"><MessageField label="The message they get" value={text} onChange={(msg) => set({ msg })} rows={3} left={left} /></div>}
                     </div>
                   </div>
                 </div>

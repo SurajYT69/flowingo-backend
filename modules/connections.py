@@ -105,6 +105,14 @@ def look(workspace_id, ig_id, token):
     return on
 
 
+def after_reconnect(ig_id):
+    from . import automation
+    try:
+        automation.after_reconnect(ig_id)
+    except Exception as e:
+        print('waiting comments not opened again:', type(e).__name__, flush=True)
+
+
 @bp.get('/api/connect/instagram/callback')
 def callback():
     st = unsign(request.args.get('state', ''))
@@ -140,6 +148,7 @@ def callback():
             'scopes = excluded.scopes, connected_by = excluded.connected_by, refreshed_at = now(), status = excluded.status',
             (st['ws'], str(ig_id), p.get('username'), p.get('name'), p.get('profile_picture_url'), 'unified',
              encrypt(token), expires, 'webhooks:' + ('on' if sub_ok else 'off'), st['uid'] if len(st['uid']) == 36 else None, 'active'))
+        after_reconnect(str(ig_id))
         look(st['ws'], ig_id, token)  # often it is on already, from another tool: then nobody is asked to turn it on
         done.append(p.get('username') or ig_id)
     if not done:
@@ -183,6 +192,10 @@ def check_all():
             run('update ig_accounts set username = coalesce(?, username), name = coalesce(?, name), picture = coalesce(?, picture) where workspace_id = ? and ig_user_id = ?',
                 (p.get('username'), p.get('name'), p.get('profile_picture_url'), *key))
             look(*key, decrypt(a['token_enc']))
+            # Meta stops sending events to an app that failed to answer for an hour, and tells nobody. Asking again every day repairs it.
+            ok, _ = subscribe(a['ig_user_id'], decrypt(a['token_enc']))
+            if ok:
+                run("update ig_accounts set scopes = replace(scopes, 'webhooks:off', 'webhooks:on') where workspace_id = ? and ig_user_id = ? and scopes like '%%webhooks:off%%'", key)
         elif isinstance(e := p.get('error'), dict) and not e.get('is_transient') and e.get('code') not in BUSY:
             run("update ig_accounts set status = 'expired' where workspace_id = ? and ig_user_id = ?", key)
             status = f'expired: {err}'

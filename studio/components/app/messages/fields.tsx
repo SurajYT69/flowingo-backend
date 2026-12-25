@@ -12,12 +12,11 @@ import { cn } from "@/lib/utils";
 
 /** The server's {username} reads as @name in the box. Both have the same meaning, only one of them makes sense to a shop owner. */
 const show = (s: string) => s.replaceAll(NAME, "@name"), store = (s: string) => s.replace(/@name\b/g, NAME);
-const bytes = (s: string) => new TextEncoder().encode(s).length;
 const label = "block text-ui font-medium text-ink-2";
 
-/** A message, with a button that puts the person's name in. `max` counts like Instagram does: Hindi letters take three. */
-export function MessageField({ label: l, value, onChange, rows = 2, placeholder, max, onRemove }: { label: string; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; max?: number; onRemove?: () => void }) {
-  const ref = useRef<HTMLTextAreaElement>(null), id = useId(), text = show(value), left = max ? max - bytes(value) : null;
+/** A message, with a button that puts the person's name in. `left` = letters still free (lettersLeft), shown when it gets tight. */
+export function MessageField({ label: l, value, onChange, rows = 2, placeholder, left, onRemove }: { label: string; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; left?: number; onRemove?: () => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null), id = useId(), text = show(value);
   const insert = () => {
     const el = ref.current, a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length, pad = a > 0 && !/\s/.test(text[a - 1]) ? " " : "";
     onChange(store(text.slice(0, a) + pad + "@name" + text.slice(b)));
@@ -31,7 +30,7 @@ export function MessageField({ label: l, value, onChange, rows = 2, placeholder,
         <div className="flex min-h-11 items-center justify-between gap-2 px-1.5">
           <button type="button" onClick={insert} className="inline-flex h-11 items-center gap-1.5 rounded-lg px-2 text-ui font-medium text-brand-ink outline-none transition-colors hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-ring"><Plus aria-hidden className="size-4" />Their name</button>
           <span className="flex items-center gap-1">
-            {left != null && left < max! * 0.2 && <span className={cn("text-caption tnum", left < 0 ? "font-medium text-bad" : "text-muted-foreground")}>{left < 0 ? "Too long" : `${left} left`}</span>}
+            {left != null && left < 150 && <span className={cn("text-caption tnum", left < 0 ? "font-medium text-bad" : "text-muted-foreground")}>{left < 0 ? "Too long" : `${left} left`}</span>}
             {onRemove && <button type="button" className={btn.icon} aria-label={`Remove: ${l}`} onClick={onRemove}><Trash2 /></button>}
           </span>
         </div>

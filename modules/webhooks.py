@@ -32,7 +32,7 @@ def events(payload):
         acct = str(e.get('id') or '')
         for ch in e.get('changes') or []:
             v = ch.get('value') or {}
-            key = f"{ch.get('field')}:{v.get('id') or hashlib.sha1(json.dumps(v, sort_keys=True).encode()).hexdigest()}"
+            key = f"{ch.get('field')}:{v.get('id') or v.get('comment_id') or hashlib.sha1(json.dumps(v, sort_keys=True).encode()).hexdigest()}"
             yield ch.get('field'), acct, key, ch
         for m in e.get('messaging') or []:
             mid = (m.get('message') or {}).get('mid') or (m.get('postback') or {}).get('mid') or (m.get('reaction') or {}).get('mid')
@@ -66,7 +66,7 @@ def receive():
         keys.append(key)
     try:  # act now (a send takes ~1 s); anything left is picked up by the jobs tick
         from .automation import process_pending
-        process_pending(keys)
+        process_pending(keys, seconds=4)  # Meta wants an answer within 5 seconds and stops sending events to those who are often late
     except Exception:
         import traceback
         print('webhook processing failed:', traceback.format_exc()[-1500:], flush=True)  # shows in Vercel logs

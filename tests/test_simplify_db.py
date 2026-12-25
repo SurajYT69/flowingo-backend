@@ -294,8 +294,9 @@ gate = row("insert into automations (workspace_id, ig_user_id, name, trigger, ke
 both = row("insert into automations (workspace_id, ig_user_id, name, trigger, keywords, dm_text, buttons, follow_gate, ask_contact, ask_text) values (1, '100', 'Prize', 'dm', '{prize}', 'Your prize', '[]', true, true, 'Your email please') returning id as x")['x']
 last_ = lambda uid: api('GET', f'{C}/100/{uid}?peek=1')[1]
 button = lambda uid, what, i: hook('100', sender={'id': uid}, recipient={'id': '100'}, timestamp=ms(), postback={'mid': f'b{len(sent)}{uid}', 'title': 'Tap', 'payload': f'{what}:{i}'})
-dm('gift', uid='f1'); dm('done ✅', uid='f1'); assert texts('f1')[-1] == A.NOT_FOLLOWING_TEXT and listed('unanswered') == []                                      # the expected answer, only not true yet
-dm('Do you ship to Pune?', uid='f1'); assert texts('f1')[-1] == A.NOT_FOLLOWING_TEXT and listed('unanswered') == ['f1'] and waits() == 1 and listed('followup') == []
+dm('gift', uid='f1'); dm('done ✅', uid='f1'); assert texts('f1')[-1] == A.CHECKING_TEXT
+run("update jobs set run_at = now() - interval '1 second' where kind = 'follow_look'"); A.follow_looks(); assert texts('f1')[-1] == A.NOT_FOLLOWING_TEXT and listed('unanswered') == []                                      # the expected answer, only not true yet
+dm('Do you ship to Pune?', uid='f1'); assert texts('f1')[-1] == 'Do you ship to Pune?' and listed('unanswered') == ['f1'] and waits() == 1 and listed('followup') == []
 p_ = api('GET', f'{C}?filter=unanswered&ig=100')[1]['chats'][0]; assert (p_['last_text'], p_['last_from'], p_['unread']) == ('Do you ship to Pune?', 'them', True) and last_('f1')['person']['last_text'] == 'Do you ship to Pune?'
 assert next(i for i in api('GET', '/api/attention')[1]['items'] if i['kind'] == 'chat_waiting')['text'] == 'Do you ship to Pune?'
 dm('And to Mumbai?', uid='f1'); hook('100', sender={'id': 'f1'}, recipient={'id': '100'}, timestamp=ms(), postback={'mid': 'starter', 'title': 'Where are you?', 'payload': 'ask:1'}); assert last_('f1')['person']['last_text'] == 'Where are you?'   # the newest one; also a conversation starter that nobody answers
@@ -307,7 +308,7 @@ nudge = lambda: [x['user_id'] for x in api('GET', '/api/automation/follow-ups')[
 api('POST', f'{C}/100/f1/reply', body={'text': 'Yes we do', 'key': 'f'}); assert listed('unanswered') == [] and not last_('f1')['person']['unread']
 run("update contacts set last_at = now() - interval '3 hours', last_inbound_at = now() - interval '4 hours', last_outbound_at = now() - interval '3 hours' where user_id = 'f1'"); assert listed('followup') == nudge() == ['f1']
 dm('Great, bye', uid='f1'); assert last_('f1')['person']['last_text'] == 'Great, bye' and listed('unanswered') == ['f1']; api('PUT', f'{C}/100/f1', body={'done': True})
-assert [b['message'].get('text') or b['message']['attachment']['payload']['text'] for _, b in sent if b['recipient'].get('id') == 'f1'] == [A.fill(A.GATE_TEXT, None), *[A.NOT_FOLLOWING_TEXT] * 4, 'Your gift', 'Yes we do']   # word for word what the rule always said
+assert [b['message'].get('text') or b['message']['attachment']['payload']['text'] for _, b in sent if b['recipient'].get('id') == 'f1'] == [A.fill(A.GATE_TEXT, None), A.CHECKING_TEXT, A.NOT_FOLLOWING_TEXT, 'Your gift', 'Yes we do']   # a question gets no reminder on top, a person answers it
 A.set_lead_state(1, '100', 'o1', gate, 'open'); fans.add('o1'); dm('yes please', uid='o1'); assert texts('o1')[-1] == 'Your gift' and listed('unanswered') == []
 A.set_lead_state(1, '100', 'o2', gate, 'open'); fans.add('o2'); dm('is it vegan', uid='o2'); assert texts('o2')[-1] == 'Your gift' and listed('unanswered') == ['o2'] and waits() == 1
 api('PUT', f'{C}/100/o2', body={'done': True}); assert listed('unanswered') == []

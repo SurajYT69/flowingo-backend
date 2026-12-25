@@ -85,9 +85,9 @@ function Body({ onFix }: { onFix: () => void }) {
       {h && (
         <section>
           <h3 className={h2}>This hour</h3>
-          <p className="mt-1 text-body text-ink-2"><span className="font-medium text-ink tnum">{h.sent_last_hour}</span> of {h.hourly_cap} messages, <span className="tnum">{h.queued}</span> waiting to go out</p>
+          <p className="mt-1 text-body text-ink-2"><span className="font-medium text-ink tnum">{h.sent_last_hour}</span> of {h.hourly_cap} first messages to people who commented, <span className="tnum">{h.queued}</span> waiting to go out</p>
           <span aria-hidden className="mt-2.5 block h-2 overflow-hidden rounded-full bg-soft"><span className={cn("block h-full rounded-full", h.sent_last_hour >= h.hourly_cap * 0.8 ? "bg-warn" : "bg-brand")} style={{ width: `${Math.min(100, (h.sent_last_hour / Math.max(1, h.hourly_cap)) * 100)}%` }} /></span>
-          <p className="mt-2 text-ui text-muted-foreground">Flowingo stops at {h.hourly_cap}, below Instagram&apos;s own limit, so your account stays safe. The rest waits and goes out by itself</p>
+          <p className="mt-2 text-ui text-muted-foreground">Flowingo stops at {h.hourly_cap}, below Instagram&apos;s own limit. The rest waits and goes out by itself. Answers to a tap or a message do not count</p>
         </section>
       )}
 
@@ -114,9 +114,9 @@ function Body({ onFix }: { onFix: () => void }) {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-body font-medium text-ink">{r.recipient_username ? "@" + r.recipient_username : "Someone"}</p>
                     <p className="text-ui text-muted-foreground">{KIND[r.kind] || "Message"}{r.kind !== "manual" && (names.has(r.automation_id || 0) ? ` when ${names.get(r.automation_id || 0)!.replace(/^Someone/, "someone")}` : " from an auto-reply you deleted")}</p>
-                    {(r.text || r.status === "failed") && <p className="mt-0.5 line-clamp-2 text-ui text-ink-2">{r.status === "failed" ? whyWords(r.reason) : r.text}</p>}
+                    {(r.text || r.status !== "sent") && <p className="mt-0.5 line-clamp-2 text-ui text-ink-2">{r.status === "failed" || r.status === "skipped" ? whyWords(r.reason) : r.text}</p>}
                   </div>
-                  <p className="shrink-0 text-right text-ui"><span className={cn("block font-medium", r.status === "failed" ? "text-bad" : r.status === "sent" ? "text-good" : "text-warn")}>{r.status === "sent" ? "Sent" : r.status === "failed" ? "Did not go out" : "Waiting"}</span><span className="block text-caption text-muted-foreground tnum">{moment(r.at)}</span></p>
+                  <p className="shrink-0 text-right text-ui"><span className={cn("block font-medium", r.status === "failed" ? "text-bad" : r.status === "sent" ? "text-good" : r.status === "skipped" ? "text-muted-foreground" : "text-warn")}>{r.status === "sent" ? "Sent" : r.status === "failed" ? "Did not go out" : r.status === "skipped" ? "Called off" : "Waiting"}</span><span className="block text-caption text-muted-foreground tnum">{moment(r.at)}</span></p>
                 </li>
               ))}
             </ul>
