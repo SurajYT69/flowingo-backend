@@ -36,6 +36,7 @@ from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
 from .common import env, refuse, row, rows, run
 from .legal import address
+from . import photos
 
 bp = Blueprint('influencers', __name__)
 P = '/api/influencers'
@@ -160,6 +161,7 @@ def lookup(ws, hs, refresh=False):
             if not ok:
                 out.append({'username': u, 'ok': False, 'error': msg})
                 continue
+            photos.keep_new(u)  # Instagram's picture links die: keep our own copies now
         charge(ws)
         left -= 1
         touch(u, 'lookup', ws)
@@ -865,7 +867,7 @@ def brief(u):
 
 # ---------- creator removal (public) + retention ----------
 
-DATA_TABLES = ('creators', 'history', 'ai_tags', 'niche_overrides', 'youtube', 'failures', 'fetch_cache')
+DATA_TABLES = ('creators', 'history', 'ai_tags', 'niche_overrides', 'youtube', 'failures', 'fetch_cache', 'creator_images')
 PUBLIC_DATA = DATA_TABLES + ('inf_lookups', 'inf_creator_extra', 'competitor_daily', 'competitor_posts', 'audit_runs', 'audits')  # Instagram data copies, shared or per workspace
 MAX_VERIFY_TRIES = 5
 

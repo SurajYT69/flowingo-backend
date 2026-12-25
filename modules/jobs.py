@@ -12,6 +12,7 @@ Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for
         competitors.refresh hourly: tracked handles older than 12 h (max 15 per tick) + spike/collab alerts
         influencers.campaigns every 6 h: find creators' campaign posts + refresh their numbers (max 20 creators)
         influencers.retention daily: drop lookups unused 90 days, delete creator data nothing keeps
+        creators.photos   hourly: own copies of creators' pictures that a lookup could not save (max 12 s per tick)
         inbox.retention   daily: delete stored chats and flagged comments older than 90 days, raw events older than 30
         bio.posts         every 6 h: own small copies of the newest posts' pictures for published link-in-bio pages
         collab.cleanup    daily: old Insights screenshots and flood counters
@@ -97,6 +98,11 @@ def t_inf_retention():
     return influencers.retention()
 
 
+def t_creator_photos():
+    from . import photos
+    return photos.catch_up()
+
+
 def t_inbox_retention():
     from . import inbox
     return inbox.retention()
@@ -145,6 +151,7 @@ TASKS = {
     'competitors.weekly': (t_comp_weekly, 20, monday_morning),  # last week's summary as one alert
     'influencers.campaigns': (t_inf_campaigns, 6, None),
     'influencers.retention': (t_inf_retention, 24, after_2am),
+    'creators.photos': (t_creator_photos, 1, None),     # while Instagram's links still live
     'inbox.retention': (t_inbox_retention, 24, after_2am),
     'bio.posts': (t_bio_posts, 6, None),                # after metrics.posts: image links are fresh then
     'collab.cleanup': (t_collab_cleanup, 24, after_2am),

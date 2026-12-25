@@ -7,7 +7,7 @@ import json, os, re
 from pathlib import Path
 from flask import Flask, abort, g, jsonify, redirect, request, send_file, send_from_directory
 import account, engine, images, modules, niche_ai, youtube
-from modules import auth, common
+from modules import auth, common, photos
 
 ROOT = Path(__file__).parent
 # New app (studio/, Next.js static export) when built; the old web/ app otherwise.
@@ -149,7 +149,10 @@ def r_export():
 
 @app.get('/img')
 def r_img():
-    f = images.get(request.args.get('u', ''))
+    u = request.args.get('u', '')
+    if images.allowed(u) and (own := photos.find(u)):  # our own copy: works after Instagram's link has died
+        return own, 200, {'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff'}
+    f = images.get(u)
     if not f:
         return b'', 404, {'Content-Type': 'image/gif'}
     r = send_file(f, mimetype='image/jpeg', conditional=False)
