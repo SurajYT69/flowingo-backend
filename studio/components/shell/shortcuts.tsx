@@ -36,20 +36,20 @@ const GROUPS = [
   {
     title: "General",
     items: [
-      { keys: ["Ctrl", "K"], desc: "Open command palette" },
+      { keys: ["Ctrl", "K"], desc: "Search" },
       { keys: ["?"], desc: "Show keyboard shortcuts" },
-      { keys: ["["], desc: "Collapse or expand sidebar" },
-      { keys: ["N"], desc: "Create new item on current page" },
+      { keys: ["["], desc: "Fold or open the menu" },
+      { keys: ["N"], desc: "New post, auto-reply or campaign on that page" },
     ],
   },
   {
     title: "Go to",
     items: [
       { keys: ["G", "H"], desc: "Home" },
-      { keys: ["G", "A"], desc: "Analytics" },
+      { keys: ["G", "R"], desc: "Results" },
       { keys: ["G", "P"], desc: "Planner" },
       { keys: ["G", "M"], desc: "Messages" },
-      { keys: ["G", "C"], desc: "Discover creators" },
+      { keys: ["G", "C"], desc: "Creators" },
     ],
   },
 ];
@@ -72,7 +72,8 @@ export function ShortcutsDialog() {
         const k = e.key.toLowerCase();
         const routes: Record<string, string> = {
           h: "/",
-          a: "/analytics/",
+          a: "/analytics/", // the old key keeps working
+          r: "/analytics/",
           p: "/planner/",
           m: "/automations/",
           c: "/discover/",
@@ -106,8 +107,8 @@ export function ShortcutsDialog() {
     <Dialog open={open} onOpenChange={setShortcutsOpen}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="font-display text-title font-semibold text-ink">Keyboard shortcuts</DialogTitle>
-          <DialogDescription>Ignored while typing in any input field.</DialogDescription>
+          <DialogTitle className="text-ink">Keyboard shortcuts</DialogTitle>
+          <DialogDescription>They do nothing while you type in a box</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 pt-1">
           {GROUPS.map((g) => (
@@ -115,7 +116,7 @@ export function ShortcutsDialog() {
               <div className="mb-2 text-caption font-medium text-muted-foreground">{g.title}</div>
               <ul className="divide-y divide-line rounded-xl border border-line bg-card">
                 {g.items.map((it) => (
-                  <li key={it.desc} className="flex items-center justify-between gap-3 px-3 py-2 text-ui text-ink">
+                  <li key={it.desc} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-body text-ink">
                     <span>{it.desc}</span>
                     <span className="flex items-center gap-1">
                       {it.keys.map((k, i) => (

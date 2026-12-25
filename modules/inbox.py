@@ -1,6 +1,7 @@
 """Inbox: conversations people started with a connected account, from launch onwards (older chats are not imported).
 
 GET  /api/inbox/chats                 ?ig=&filter=all|unanswered|followup|leads|collabs|done&q=&limit=&offset=  + counts per filter
+                                      unanswered = they wrote last, or a question of theirs stands hidden behind an auto-reply (then last_text is that question)
 GET  /api/inbox/chats/<ig>/<uid>      thread (newest 200), person, leads, what a collab message is missing; marks it seen
 PUT  /api/inbox/chats/<ig>/<uid>      {tags, notes, done, collab}
 POST /api/inbox/chats/<ig>/<uid>/reply  {text, key}   one manual DM through the official API, only inside Meta's 24-hour window
@@ -11,18 +12,24 @@ If the person unsends a message, our copy goes too. If they write "delete", the 
 import json, re, sys, traceback
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
-from .common import env, row, rows, run
+from .common import LOOK_ONLY, env, row, rows, run
 
 bp = Blueprint('inbox', __name__)
 P = '/api/inbox/chats'
 WINDOW = timedelta(hours=24)
 LABEL = {'image': 'Photo', 'video': 'Video', 'audio': 'Voice message', 'share': 'Shared a post', 'ig_reel': 'Shared a reel', 'reel': 'Shared a reel',
          'ig_post': 'Shared a post', 'file': 'File', 'story_mention': 'Mentioned you in their Story', 'template': 'Card', 'unsupported': 'Message Instagram does not pass on'}
+CONTACT_HINT = 'Please send a valid email or 10-digit mobile number.'  # an auto-reply that waits for a contact and got something else. It answers nobody
+# contacts, and as o.text the question hidden behind an auto-reply: their newest message of the last 7 days that no rule could use (left_open) and that no person has
+# answered since, here or in the Instagram app.
+CHATS = ("contacts c left join lateral (select left(q.text, 200) as text from chat_messages q where c.last_from = 'us' and q.workspace_id = c.workspace_id and q.ig_user_id = c.ig_user_id "
+         "and q.user_id = c.user_id and q.at > now() - interval '7 days' and q.direction = 'in' and q.automation_id is not null and not exists (select 1 from chat_messages a "
+         "where a.workspace_id = c.workspace_id and a.ig_user_id = c.ig_user_id and a.user_id = c.user_id and a.source in ('manual', 'app') and a.at >= q.at) order by q.at desc limit 1) o on true")
 STRONG = re.compile(r'\b(collab\w*|sponsor\w*|partnership|barter|brand deal|rate card|media kit|paid (?:promotion|reel|post|story))\b', re.I)
 FILTERS = {
     'all': 'c.done_at is null',
-    'unanswered': "c.done_at is null and c.last_from = 'them' and c.last_inbound_at > now() - interval '24 hours'",  # the ones that can still be answered
-    'followup': "c.done_at is null and c.last_from = 'us' and c.last_at < now() - interval '2 hours' and c.last_inbound_at > now() - interval '24 hours'",
+    'unanswered': "c.done_at is null and c.last_inbound_at > now() - interval '24 hours' and (c.last_from = 'them' or o.text is not null)",  # the ones that can still be answered
+    'followup': "c.done_at is null and c.last_from = 'us' and c.last_at < now() - interval '2 hours' and c.last_inbound_at > now() - interval '24 hours' and o.text is null",
     'leads': 'exists (select 1 from leads l where l.workspace_id = c.workspace_id and l.ig_user_id = c.ig_user_id and l.user_id = c.user_id)',
     'collabs': 'c.collab',
     'done': 'c.done_at is not null',
@@ -59,6 +66,8 @@ def read_message(m):
 
 def touch(ws, ig, uid, who, text, at):
     """Newest line of the chat on the contact. Their message reopens a chat that was marked done."""
+    if who == 'us' and text == CONTACT_HINT:  # the list goes on showing what they wrote, as unanswered
+        return
     run('insert into contacts (workspace_id, ig_user_id, user_id, last_text, last_from, last_at, last_inbound_at) values (?, ?, ?, ?, ?, ?, ?) '
         'on conflict (workspace_id, ig_user_id, user_id) do update set '
         'last_text = case when excluded.last_at >= coalesce(contacts.last_at, excluded.last_at) then excluded.last_text else contacts.last_text end, '
@@ -102,6 +111,18 @@ def sent(ws, ig, uid, mid, body, source, rule_id=None):
     touch(ws, ig, uid, 'us', text, datetime.now(timezone.utc))
 
 
+def left_open(ws, mid, rule_id=0):
+    """No rule could use this message, so it may be a question. Whatever auto-replies send next, the chat stays unanswered until a person writes or somebody
+    marks it done. The mark is the rule that waited for something else, 0 without one."""
+    run("update chat_messages set automation_id = ? where workspace_id = ? and mid = ? and direction = 'in'", (rule_id, ws, mid))
+
+
+def contact_came(ws, ig, uid):
+    """The email or phone number arrived: what they wrote while the form waited for it is settled. A question from before that is not."""
+    run("update chat_messages m set automation_id = null from lead_state s where s.workspace_id = ? and s.ig_user_id = ? and s.user_id = ? and s.step = 'contact' and m.workspace_id = s.workspace_id "
+        "and m.ig_user_id = s.ig_user_id and m.user_id = s.user_id and m.direction = 'in' and m.automation_id is not null and m.at >= s.expires_at - interval '24 hours'", (ws, ig, uid))
+
+
 def quietly(fn, *a):
     """Storing a chat must never stop an automation from answering."""
     try:
@@ -113,7 +134,7 @@ def quietly(fn, *a):
 def unsend(ws, ig, uid, mid):
     run('delete from chat_messages where workspace_id = ? and mid = ?', (ws, mid))
     run("update webhook_events set payload = '{}' where event_key = ?", (f'messages:message:{mid}',))
-    last = row('select text, direction, at from chat_messages where workspace_id = ? and ig_user_id = ? and user_id = ? order by at desc, id desc limit 1', (ws, ig, uid))
+    last = row('select text, direction, at from chat_messages where workspace_id = ? and ig_user_id = ? and user_id = ? and text is distinct from ? order by at desc, id desc limit 1', (ws, ig, uid, CONTACT_HINT))
     run('update contacts set last_text = ?, last_from = ?, last_at = ? where workspace_id = ? and ig_user_id = ? and user_id = ?',
         (last and (last['text'] or '')[:200], last and ('them' if last['direction'] == 'in' else 'us'), last and last['at'], ws, ig, uid))
 
@@ -153,8 +174,9 @@ def retention():
 
 # ---------- endpoints ----------
 
-COLS = ('c.ig_user_id, c.user_id, c.username, c.name, c.picture, c.followers, c.follows, c.tags, c.notes, c.collab, c.done_at, c.last_text, c.last_from, c.last_at, c.last_inbound_at, '
-        "(c.last_from = 'them' and (c.seen_at is null or c.seen_at < c.last_inbound_at)) as unread, " + FILTERS['leads'] + ' as lead')
+COLS = ('c.ig_user_id, c.user_id, c.username, c.name, c.picture, c.followers, c.follows, c.tags, c.notes, c.collab, c.done_at, coalesce(o.text, c.last_text) as last_text, '
+        "case when o.text is null then c.last_from else 'them' end as last_from, c.last_at, c.last_inbound_at, "
+        "((c.last_from = 'them' or o.text is not null) and (c.seen_at is null or c.seen_at < c.last_inbound_at)) as unread, " + FILTERS['leads'] + ' as lead')
 STARTED = 'c.workspace_id = ? and c.ig_user_id = ? and c.last_at is not null and c.last_inbound_at is not null'  # people who wrote to us; a comment alone is not a chat
 
 
@@ -165,7 +187,7 @@ def shape(c):
 
 
 def person(ig, uid):
-    return row(f'select {COLS} from contacts c where {STARTED} and c.user_id = ?', (g.ws, ig, uid))
+    return row(f'select {COLS} from {CHATS} where {STARTED} and c.user_id = ?', (g.ws, ig, uid))
 
 
 def why_not(ws, ig, c):
@@ -196,12 +218,12 @@ def chats():
     q = request.args.get('q', '').strip().lstrip('@')[:80]
     like, qargs = '', []
     if q:
-        like = ' and (c.username ilike ? or c.name ilike ? or c.last_text ilike ? or ? = any(c.tags))'
+        like = ' and (c.username ilike ? or c.name ilike ? or coalesce(o.text, c.last_text) ilike ? or ? = any(c.tags))'
         esc = '%' + re.sub(r'([\\%_])', r'\\\1', q) + '%'
         qargs = [esc, esc, esc, q.lower()]
     lim = num('limit', 50, 200)
-    cs = rows(f'select {COLS} from contacts c where {base} and {FILTERS[f]}{like} order by c.last_at desc limit ? offset ?', (*args, *qargs, lim + 1, num('offset', 0, 100000)))
-    counts = row('select ' + ', '.join(f'count(*) filter (where {w}) as {k}' for k, w in FILTERS.items()) + f' from contacts c where {base}', tuple(args))
+    cs = rows(f'select {COLS} from {CHATS} where {base} and {FILTERS[f]}{like} order by c.last_at desc limit ? offset ?', (*args, *qargs, lim + 1, num('offset', 0, 100000)))
+    counts = row('select ' + ', '.join(f'count(*) filter (where {w}) as {k}' for k, w in FILTERS.items()) + f' from {CHATS} where {base}', tuple(args))
     return {'account': a, 'chats': [shape(c) for c in cs[:lim]], 'more': len(cs) > lim, 'counts': counts, 'keep_days': chat_days()}
 
 
@@ -211,13 +233,14 @@ def thread(ig, uid):
     if not person(ig, uid):
         return jsonify(error='chat not found'), 404
     quietly(profile, g.ws, ig, uid)
-    ms = rows('select m.id, m.direction, m.source, m.automation_id, r.name as rule, m.kind, m.text, m.buttons, m.at from chat_messages m left join automations r on r.id = m.automation_id '
-              'and r.workspace_id = m.workspace_id where m.workspace_id = ? and m.ig_user_id = ? and m.user_id = ? order by m.at desc, m.id desc limit 200', (g.ws, ig, uid))[::-1]
+    ms = rows("select m.id, m.direction, m.source, case when m.direction = 'out' then m.automation_id end as automation_id, r.name as rule, m.kind, m.text, m.buttons, m.at from chat_messages m "
+              "left join automations r on r.id = m.automation_id and r.workspace_id = m.workspace_id and m.direction = 'out' where m.workspace_id = ? and m.ig_user_id = ? and m.user_id = ? "
+              'order by m.at desc, m.id desc limit 200', (g.ws, ig, uid))[::-1]
     if request.args.get('peek') != '1' and g.role != 'viewer':
         run('update contacts set seen_at = now() where workspace_id = ? and ig_user_id = ? and user_id = ?', (g.ws, ig, uid))
     c = person(ig, uid)
     theirs = ' '.join(m['text'] or '' for m in ms if m['direction'] == 'in')[-3000:]
-    return {'person': shape(c), 'messages': [{**m, 'at': m['at'].isoformat()} for m in ms], 'cannot_reply': why_not(g.ws, ig, c) if g.role != 'viewer' else 'Viewers can only read.',
+    return {'person': shape(c), 'messages': [{**m, 'at': m['at'].isoformat()} for m in ms], 'cannot_reply': why_not(g.ws, ig, c) if g.role != 'viewer' else LOOK_ONLY,
             'leads': rows('select email, phone, captured_at from leads where workspace_id = ? and ig_user_id = ? and user_id = ? order by id desc limit 5', (g.ws, ig, uid)),
             'collab_missing': triage_collab_message(theirs)['follow_up_questions'] if c['collab'] else [], 'keep_days': chat_days()}
 
@@ -246,6 +269,8 @@ def update(ig, uid):
     if not sets:
         return jsonify(error='nothing to change'), 400
     run(f"update contacts set {', '.join(sets)} where workspace_id = ? and ig_user_id = ? and user_id = ?", (*vals, g.ws, ig, uid))
+    if b.get('done'):  # their open question is settled too, also when they write again
+        run("update chat_messages set automation_id = null where workspace_id = ? and ig_user_id = ? and user_id = ? and direction = 'in' and automation_id is not null", (g.ws, ig, uid))
     return {'person': shape(person(ig, uid))}
 
 

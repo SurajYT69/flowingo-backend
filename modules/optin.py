@@ -16,12 +16,13 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, redirect, request
 from .common import base_url, decrypt, encrypt, env, row, rows, run, sign
 from . import connections
+from .legal import card
 
 bp = Blueprint('optin', __name__)
 DEFAULT_CONSENT = (
-    'By connecting your Instagram account, you agree to share a read-only media kit with this workspace '
-    '(profile info, follower demographics, recent post/Reel reach and engagement, and live Story insights). '
-    'Flowingo will never post, send DMs, or read your messages. You can revoke access and delete your shared data anytime using this link.'
+    'By connecting your Instagram account, you agree that the team named above can see these numbers, read-only: your profile, '
+    'who follows you (age, gender, city and country), how many people your recent posts and reels reached and how they reacted, and the numbers of your live stories. '
+    'Flowingo will never post, send messages or read your messages. You can stop sharing and delete the shared numbers at any time with this link.'
 )
 
 
@@ -109,23 +110,6 @@ def _fetch_media_kit(ig_id, token):
     }, None
 
 
-def _public_page(title, body_html, status=200):
-    doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(title)} — Flowingo</title>
-<style>
-body{{font-family:system-ui,-apple-system,sans-serif;background:#FAFAFA;color:#14121F;margin:0;padding:32px 16px;display:flex;justify-content:center}}
-.card{{background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:14px;max-width:520px;width:100%;padding:28px;box-shadow:0 4px 20px rgba(0,0,0,.04)}}
-h1{{font-size:20px;margin:0 0 8px}} p{{line-height:1.5;color:#3A3A44;font-size:14px}}
-.box{{background:#F6F6F8;border:1px solid rgba(0,0,0,.06);border-radius:10px;padding:14px;font-size:13px;color:#3A3A44;margin:16px 0}}
-.btn{{display:inline-block;background:#14121F;color:#fff;text-decoration:none;border:0;border-radius:10px;padding:12px 18px;font-size:14px;font-weight:600;cursor:pointer}}
-.btn.danger{{background:#fff;color:#B42318;border:1px solid #FECDCA}}
-.meta{{font-size:12px;color:#6E6E73;margin-top:16px}}
-.err{{background:#FEF3F2;color:#B42318;border:1px solid #FECDCA;border-radius:10px;padding:10px 12px;font-size:13px;margin:12px 0}}
-.ok{{background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6;border-radius:10px;padding:10px 12px;font-size:13px;margin:12px 0}}
-</style></head><body><div class="card">{body_html}</div></body></html>"""
-    return doc, status, {'Content-Type': 'text/html; charset=utf-8'}
-
-
 def _invite_url(code):
     return f'{base_url()}/creator-opt-in/{code}'
 
@@ -144,7 +128,7 @@ def _clean_optin(r):
 @bp.post('/api/influencers/opt-in/invites')
 def create_invite():
     if g.role not in ('owner', 'admin', 'member'):
-        return jsonify(error='Viewers cannot create creator invites.'), 403
+        return jsonify(error='You can look at this, but not change it. Ask an owner or admin of your team.'), 403
     b = request.get_json(silent=True) or {}
     try:
         days = min(max(int(b.get('days') or 14), 1), 60)
@@ -185,7 +169,7 @@ def get_optin(oid):
 @bp.post('/api/influencers/opt-in/<int:oid>/refresh')
 def refresh_optin(oid):
     if g.role not in ('owner', 'admin', 'member'):
-        return jsonify(error='Viewers cannot refresh creator data.'), 403
+        return jsonify(error='You can look at this, but not change it. Ask an owner or admin of your team.'), 403
     r = row("select * from creator_optins where id = ? and workspace_id = ? and status = 'connected'", (oid, g.ws))
     if not r or not r.get('token_enc'):
         return jsonify(error='Creator is not connected or access was revoked.'), 404
@@ -200,7 +184,7 @@ def refresh_optin(oid):
 @bp.post('/api/influencers/opt-in/<int:oid>/revoke')
 def revoke_optin(oid):
     if g.role not in ('owner', 'admin', 'member'):
-        return jsonify(error='Viewers cannot revoke creator connections.'), 403
+        return jsonify(error='You can look at this, but not change it. Ask an owner or admin of your team.'), 403
     run("update creator_optins set status = 'revoked', token_enc = null, media_kit = null, revoked_at = now() "
         'where id = ? and workspace_id = ?', (oid, g.ws))
     return {'ok': True, 'id': oid, 'status': 'revoked'}
@@ -212,32 +196,33 @@ def revoke_optin(oid):
 def creator_page(code):
     r = row('select c.*, w.name as workspace_name from creator_optins c join workspaces w on w.id = c.workspace_id where c.code = ?', (code,))
     if not r:
-        return _public_page('Invite not found', '<h1>Invite link not found</h1><p>Please ask the brand for a fresh invite link.</p>', 404)
+        return card('Share your numbers', '<h1>This link does not work</h1><p>Ask the brand for a new one.</p>', 404)
     ws_name = html.escape(r.get('workspace_name') or 'A brand')
     err = request.args.get('error')
     err_html = f'<div class="err">{html.escape(err)}</div>' if err else ''
     if r['status'] == 'revoked' or request.args.get('revoked'):
-        return _public_page('Access revoked', f'<h1>Access revoked</h1><p>Your Instagram token and shared media kit for <b>{ws_name}</b> have been deleted.</p>')
+        return card('Sharing has stopped', f'<h1>Sharing has stopped</h1><p>The access to your Instagram account and the numbers you shared with <b>{ws_name}</b> are deleted.</p>')
     if r['status'] == 'connected' or request.args.get('connected'):
         handle = html.escape(r.get('username') or 'your account')
-        return _public_page(
-            'Connected',
-            f'<h1>Media kit shared</h1><div class="ok">@{handle} is connected (read-only) with <b>{ws_name}</b>.</div>'
-            '<p>They can view your verified profile stats, audience demographics, recent post/Reel reach, and active Story reach. '
+        return card(
+            'Your numbers are shared',
+            f'<h1>Your numbers are shared</h1><p class="ok"><b>{ws_name}</b> can look at the numbers of @{handle}. Looking is all they can do.</p>'
+            '<p>They see your profile, who follows you, and how many people your recent posts, reels and live stories reached. '
             'Flowingo does not post or send messages from your account.</p>'
             f'<form method="post" action="/api/public/opt-in/{html.escape(code)}/revoke">'
-            '<button class="btn danger" type="submit">Revoke access and delete shared data</button></form>'
-            '<p class="meta">Save this link if you ever want to revoke access later.</p>',
+            '<button class="alt stop" type="submit">Stop sharing and delete my numbers</button></form>'
+            '<p class="meta">Keep this link. You can stop sharing here at any time.</p>',
         )
     if r['expires_at'] and r['expires_at'] < datetime.now(timezone.utc):
-        return _public_page('Invite expired', '<h1>This invite link has expired</h1><p>Please ask the brand for a new link.</p>', 410)
-    hint = f'<p>Requested account: <b>@{html.escape(r["expected_handle"])}</b></p>' if r.get('expected_handle') else ''
-    return _public_page(
-        'Share verified media kit',
-        f'<h1>Share your Instagram media kit with {ws_name}</h1>{hint}{err_html}'
-        f'<div class="box">{html.escape(r["consent_text"])}</div>'
-        f'<a class="btn" href="/api/public/opt-in/{html.escape(code)}/start">Connect Instagram (read-only)</a>'
-        '<p class="meta">Tip: if Instagram opened this inside its in-app browser, tap the menu button and choose Open in Chrome or Safari. Uses Meta official Unified login; revoke anytime from this page.</p>',
+        return card('This link is too old', f'<h1>This link is too old</h1><p>Ask <b>{ws_name}</b> for a new one.</p>', 410)
+    hint = f' It is about your account <b>@{html.escape(r["expected_handle"])}</b>.' if r.get('expected_handle') else ''
+    return card(
+        'Share your numbers',
+        f'<h1>Share your numbers with {ws_name}</h1><p>They would like to see how your posts really do, straight from Instagram.{hint}</p>{err_html}'
+        f'<p class="box">{html.escape(r["consent_text"])}</p>'
+        f'<a class="btn" href="/api/public/opt-in/{html.escape(code)}/start">Connect Instagram</a>'
+        '<p class="meta">You sign in at Meta, the company behind Instagram, and choose the account yourself.</p>'
+        '<p class="meta">Did this page open inside the Instagram app? Tap the three dots and choose Open in Chrome or Safari, the sign-in works better there.</p>',
     )
 
 

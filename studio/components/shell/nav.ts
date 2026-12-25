@@ -1,76 +1,37 @@
-import { BarChart3, CalendarDays, ClipboardCheck, Compass, FileText, Flag, Globe, House, ListChecks, Columns3, MessageCircle, Settings, Swords } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, ChartColumn, House, Link as LinkIcon, MessageCircle, Settings, Users } from "lucide-react";
 
-export type NavKey = "review" | "alerts" | "messages";
+export type CountKey = "home" | "messages";
 
 export interface NavItem {
+  key: string;
   href: string;
   label: string;
+  /** Shorter word for the narrow tablet menu. */
+  short?: string;
+  /** One line for the phone's More page. */
+  about: string;
   icon: React.ElementType;
-  count?: NavKey;
+  count?: CountKey;
+  /** Only for people who manage accounts for clients (useHasClients). */
+  clients?: boolean;
   match: (p: string) => boolean;
 }
 
-export interface NavGroup {
-  label: string;
-  items: NavItem[];
-}
+const at = (...roots: string[]) => (p: string) => roots.some((r) => p === r || p.startsWith(r + "/"));
 
-// 7-item top-level IA: Home, Analytics, Planner, Competitors, Messages, Creators group, Settings.
-// Suggestions and Add creators live inside Discover as tabs/buttons while staying reachable by URL.
-export const NAV: NavGroup[] = [
-  {
-    label: "",
-    items: [
-      { href: "/", label: "Home", icon: House, match: (p) => p === "/" },
-      { href: "/analytics/", label: "Analytics", icon: BarChart3, match: (p) => p.startsWith("/analytics") || p.startsWith("/account") },
-      { href: "/planner/", label: "Planner", icon: CalendarDays, count: "review", match: (p) => p.startsWith("/planner") },
-      { href: "/competitors/", label: "Competitors", icon: Swords, count: "alerts", match: (p) => p.startsWith("/competitors") },
-      { href: "/automations/", label: "Messages", icon: MessageCircle, count: "messages", match: (p) => p.startsWith("/automations") },
-      { href: "/bio/", label: "Link in bio", icon: Globe, match: (p) => p.startsWith("/bio") },
-    ],
-  },
-  {
-    label: "Clients",
-    items: [
-      { href: "/audits/", label: "Audits", icon: ClipboardCheck, match: (p) => p.startsWith("/audits") },
-      { href: "/reports/", label: "Client reports", icon: FileText, match: (p) => p.startsWith("/reports") },
-    ],
-  },
-  {
-    label: "Creators",
-    items: [
-      { href: "/discover/", label: "Discover", icon: Compass, match: (p) => p.startsWith("/discover") || p.startsWith("/creator") || p.startsWith("/suggestions") || p.startsWith("/add") },
-      { href: "/lists/", label: "Shortlists", icon: ListChecks, match: (p) => p.startsWith("/lists") },
-      { href: "/pipeline/", label: "Pipeline", icon: Columns3, match: (p) => p.startsWith("/pipeline") },
-      { href: "/campaigns/", label: "Campaigns", icon: Flag, match: (p) => p.startsWith("/campaigns") },
-    ],
-  },
-  {
-    label: "",
-    items: [
-      { href: "/settings/", label: "Settings", icon: Settings, match: (p) => p.startsWith("/settings") },
-    ],
-  },
+/* Eight places, grouped by what people want to do (Suraj, 25 Dec 2026). Every old address still opens the right one:
+   /analytics, /competitors and /profile-check are Results; /discover, /lists, /pipeline, /campaigns, /add and /suggestions are Creators; /reports and /audits are Clients. */
+export const MAIN: NavItem[] = [
+  { key: "home", href: "/", label: "Home", about: "What needs you today", icon: House, count: "home", match: (p) => p === "/" },
+  { key: "messages", href: "/automations/", label: "Messages", about: "Inbox, auto-replies, comments", icon: MessageCircle, count: "messages", match: at("/automations") },
+  { key: "planner", href: "/planner/", label: "Planner", about: "Your week, new posts, approval", icon: CalendarDays, match: at("/planner") },
+  { key: "results", href: "/analytics/", label: "Results", about: "Overview, competitors, profile check", icon: ChartColumn, match: at("/analytics", "/competitors", "/profile-check", "/account") },
 ];
+export const OTHER: NavItem[] = [
+  { key: "creators", href: "/discover/", label: "Creators", about: "Find, save and run campaigns", icon: Users, match: at("/discover", "/creator", "/suggestions", "/add", "/lists", "/pipeline", "/campaigns") },
+  { key: "clients", href: "/clients/", label: "Clients", about: "Reports and profile checks", icon: BriefcaseBusiness, clients: true, match: at("/clients", "/reports", "/audits") },
+  { key: "bio", href: "/bio/", label: "Link in bio", short: "Link", about: "Your page behind the link", icon: LinkIcon, match: at("/bio") },
+];
+export const SETTINGS: NavItem = { key: "settings", href: "/settings/", label: "Settings", about: "Accounts, team and limits", icon: Settings, match: at("/settings") };
 
-export const ALL_NAV_ITEMS: NavItem[] = NAV.flatMap((g) => g.items);
-
-export function pageTitleForPath(path: string): string {
-  if (path === "/") return "Home";
-  if (path.startsWith("/analytics") || path.startsWith("/account")) return "Analytics";
-  if (path.startsWith("/planner")) return "Planner";
-  if (path.startsWith("/competitors")) return "Competitors";
-  if (path.startsWith("/automations")) return "Messages";
-  if (path.startsWith("/bio")) return "Link in bio";
-  if (path.startsWith("/audits")) return "Audits";
-  if (path.startsWith("/reports")) return "Client reports";
-  if (path.startsWith("/discover")) return "Discover";
-  if (path.startsWith("/suggestions")) return "Discover";
-  if (path.startsWith("/add")) return "Add creators";
-  if (path.startsWith("/creator")) return "Creator";
-  if (path.startsWith("/lists")) return "Shortlists";
-  if (path.startsWith("/pipeline")) return "Pipeline";
-  if (path.startsWith("/campaigns")) return "Campaigns";
-  if (path.startsWith("/settings")) return "Settings";
-  return "Flowingo";
-}
+export const ALL_NAV_ITEMS: NavItem[] = [...MAIN, ...OTHER, SETTINGS];

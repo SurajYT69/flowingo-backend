@@ -4,6 +4,7 @@ import { area, curveMonotoneX, line } from "d3-shape";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { useScrub } from "./use-scrub";
 
 export interface Pt { x: Date; y: number | null; id?: string }
 
@@ -16,7 +17,6 @@ export function LineChart({ data, height = 240, format, xFormat, tip, label, pin
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(720);
-  const [hi, setHi] = useState<number | null>(null);
   const gid = useId().replace(/:/g, "");
   useEffect(() => {
     const el = ref.current; if (!el) return;
@@ -44,17 +44,12 @@ export function LineChart({ data, height = 240, format, xFormat, tip, label, pin
     pts.forEach((p, i) => { const dd = Math.abs(x(p.x) - px); if (dd < d) { d = dd; best = i; } });
     return best;
   };
+  const { i: hi, set: setHi, pointer, keys } = useScrub(pts.length, (e) => nearest(e.clientX - e.currentTarget.getBoundingClientRect().left));
   const cur = hi != null ? pts[hi] : null;
 
   return (
     <div ref={ref} className="relative w-full select-none">
-      <svg width={w} height={height} role="img" aria-label={label} tabIndex={0} className="block overflow-visible rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onPointerMove={(e) => setHi(nearest(e.clientX - e.currentTarget.getBoundingClientRect().left))}
-        onPointerLeave={() => setHi(null)} onBlur={() => setHi(null)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowRight") { e.preventDefault(); setHi((h) => Math.min(pts.length - 1, (h ?? -1) + 1)); }
-          if (e.key === "ArrowLeft") { e.preventDefault(); setHi((h) => Math.max(0, (h ?? pts.length) - 1)); }
-        }}>
+      <svg width={w} height={height} role="img" aria-label={label} className="block touch-pan-y overflow-visible rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" {...pointer} {...keys}>
         <defs>
           <linearGradient id={gid} x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor="var(--brand)" stopOpacity={0.16} />
@@ -89,7 +84,7 @@ export function LineChart({ data, height = 240, format, xFormat, tip, label, pin
             const src = pin(p);
             const on = hi === i;
             return (
-              <motion.span key={(p.id || i) + ":" + w} onPointerEnter={() => setHi(i)}
+              <motion.span key={(p.id || i) + ":" + w} onPointerEnter={() => setHi(i)} onPointerLeave={() => setHi(null)}
                 initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: on ? -3 : 0 }} transition={{ delay: hi == null ? 0.6 + i * 0.02 : 0, duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                 className={cn("absolute top-0 h-[22px] w-[18px] -translate-x-1/2 overflow-hidden rounded-[4px] bg-soft shadow-[0_0_0_1px_var(--line)] transition-shadow", on && "z-10 shadow-[0_0_0_2px_var(--brand)]")}
                 style={{ left: x(p.x) }}>
@@ -99,6 +94,7 @@ export function LineChart({ data, height = 240, format, xFormat, tip, label, pin
           })}
         </div>
       )}
+      <span className="sr-only" aria-live="polite">{cur && `${xFormat(cur.x)}: ${format(cur.y)}`}</span>
       <AnimatePresence>
         {cur && hi != null && (
           <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }}

@@ -16,7 +16,7 @@ Uses existing instagram_manage_comments permission; no extra App Review scopes n
 """
 import re, sys
 from flask import Blueprint, g, jsonify, request
-from .common import row, rows, run
+from .common import refuse, row, rows, run
 
 
 bp = Blueprint('moderation', __name__)
@@ -119,7 +119,7 @@ def flags():
 @bp.post('/api/moderation/flags/<int:i>')
 def decide(i):
     if g.role not in ('owner', 'admin', 'member'):
-        return jsonify(error='Viewers cannot moderate comments.'), 403
+        return refuse()
     act = (request.get_json(silent=True) or {}).get('action')
     f = row('select * from comment_flags where id = ? and workspace_id = ?', (i, g.ws))
     if not f:
@@ -140,13 +140,13 @@ def decide(i):
 
 @bp.route('/api/moderation/settings', methods=['GET', 'PUT'])
 def shield_settings():
+    if request.method == 'PUT' and g.role not in ('owner', 'admin'):
+        return refuse()
     a = _ig()
     if not a:
         return jsonify(error='Connect an Instagram account first.'), 400
     s = settings(g.ws, a['ig_user_id'])
     if request.method == 'PUT':
-        if g.role not in ('owner', 'admin'):
-            return jsonify(error='Only owners and admins can change the shield.'), 403
         b = request.get_json(silent=True) or {}
         if b.get('strictness', 'usual') not in ('less', 'usual', 'more') or any(not isinstance(b.get(k, True), bool) for k in ('enabled', 'auto_hide')):
             return jsonify(error='enabled and auto_hide are true or false; strictness is less, usual or more'), 400
@@ -159,7 +159,7 @@ def shield_settings():
 
 def _set_hidden(comment_id, hide):
     if g.role not in ('owner', 'admin', 'member'):
-        return jsonify(error='Viewers cannot moderate comments.'), 403
+        return refuse()
     a = _ig()
     if not a:
         return jsonify(error='Connect an Instagram account first.'), 400

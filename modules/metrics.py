@@ -42,10 +42,21 @@ def pick():
         return None, (jsonify(error='No Instagram account connected yet. Connect one in Settings.', code='no_account'), 404)
     a = next((x for x in accts if want in (x['ig_user_id'], x['username'])), None) if want else accts[0]
     if not a:
-        return None, (jsonify(error='That account is not connected to this workspace.'), 404)
+        return None, (jsonify(error='That account is not connected to your team.'), 404)
     if a['status'] != 'active':
         return None, (jsonify(error=f"@{a['username']} needs to be connected again (access {a['status']}).", code='reconnect'), 409)
     return a, None
+
+
+UNIQUE = ('reach', 'accounts_engaged')  # Instagram counts a person once per window
+
+
+def previous_window(saved, live):
+    """Pure: the period before. Our saved days, or Meta's own totals while the history is short. People always come from Meta:
+    adding up 30 days would count a daily visitor 30 times, and the screen would say "Fewer people saw you" next to a true number."""
+    if not saved:
+        return {k: live.get(k) for k in DAY_METRICS} if live else {}
+    return {**saved, **{k: live.get(k) for k in UNIQUE}}
 
 
 def pct(cur, prev):
@@ -75,11 +86,10 @@ def overview():
     if 'error' in (prof.get('profile') or {}):
         return jsonify(error=prof['profile']['error'].get('message', 'Meta error')), 502
     cur = account.profile_insights(min(days, 30), a['ig_user_id'], t)  # Meta allows 30-day windows
-    prev = saved_totals(a['ig_user_id'], days, offset=days)
-    live_prev = account.previous_insights(min(days, 30), a['ig_user_id'], t) if days <= 30 else {}
-    if not prev and live_prev.get('totals'):  # saved history too short: ask Meta for the previous window
-        prev = {k: live_prev['totals'].get(k) for k in DAY_METRICS}
-    change = {k: pct(cur['totals'].get(k), prev.get(k)) for k in DAY_METRICS} if prev else {}
+    live_prev = account.previous_insights(days, a['ig_user_id'], t) if days <= 30 else {}
+    prev = previous_window(saved_totals(a['ig_user_id'], days, offset=days), live_prev.get('totals') or {})
+    # 90 days: Meta's totals cover the last 30 only, so they cannot be compared with the 90 days before.
+    change = {k: pct(cur['totals'].get(k), prev.get(k)) for k in DAY_METRICS} if prev and days <= 30 else {}
     return {'account': a, 'profile': prof['profile'], 'days': days, 'insights': cur, 'previous': prev, 'change': change,
             'previous_reach_daily': live_prev.get('reach_daily') or [],
             'history': series(a['ig_user_id'], days)}
@@ -471,6 +481,10 @@ def snapshot_audience(ws, ig):
 
 if __name__ == '__main__':  # self-check, no network
     assert pct(120, 100) == 0.2 and pct(5, 0) is None and pct(None, 3) is None
+    days_summed = {**dict.fromkeys(DAY_METRICS, 0), 'reach': 300, 'accounts_engaged': 90, 'views': 900}
+    assert previous_window({}, {}) == {} and previous_window({}, {'reach': 40, 'views': 800})['reach'] == 40
+    assert {k: previous_window(days_summed, {'reach': 40, 'accounts_engaged': 9, 'views': 800})[k] for k in ('reach', 'accounts_engaged', 'views')} == {'reach': 40, 'accounts_engaged': 9, 'views': 900}
+    assert previous_window(days_summed, {})['reach'] is None  # no true number of people: no comparison, never a summed one
     now = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
     sample = [
         {'id': '1', 'timestamp': '2026-09-29T10:00:00+0000', 'reach': 186, 'views': 250, 'likes': 7, 'comments': 2, 'interactions': 9, 'engagement_on_reach': round(9 / 186, 4), 'watch_s': None},

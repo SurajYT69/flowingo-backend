@@ -1,8 +1,17 @@
-"""Shared helpers for modules: env, database rows, token encryption, signed state, base URL."""
+"""Shared helpers for modules: env, database rows, role refusals, token encryption, signed state, base URL."""
 import base64, hashlib, hmac, json, re, time
 from datetime import datetime, timedelta, timezone
-from flask import request
+from flask import g, jsonify, request
 import engine
+
+LOOK_ONLY = 'You can look at this, but not change it. Ask an owner or admin of your team.'
+
+
+def refuse(who='an owner or admin', see=False):
+    """403 in plain words, for people who may only look and for steps that need a higher role. see: a list they may not even open, so "you can look at this" would be wrong."""
+    if see:
+        return jsonify(error=f'Only {who} of your team can see this.'), 403
+    return jsonify(error=LOOK_ONLY if g.get('role') == 'viewer' else f'Only {who} of your team can do this.'), 403
 
 
 def env(k, default=''):
@@ -55,14 +64,15 @@ def sign(data, ttl=600):
     return f'{body}.{mac}'
 
 
-def unsign(s):
+def unsign(s, even_expired=False):
+    """The data of a blob we signed, or None. even_expired: only to say where someone came from, never to let them do anything."""
     try:
         body, mac = s.split('.', 1)
         want = _b64(hmac.new(env('TOKEN_KEY').encode(), body.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(mac, want):
             return None
         data = json.loads(_unb64(body))
-        return data if data.get('exp', 0) > time.time() else None
+        return data if even_expired or data.get('exp', 0) > time.time() else None
     except Exception:
         return None
 

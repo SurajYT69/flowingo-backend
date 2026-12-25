@@ -1,10 +1,9 @@
 "use client";
 import { Tooltip as T } from "@base-ui/react/tooltip";
 import { Popover as P } from "@base-ui/react/popover";
-import { Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const pop = "z-50 max-w-[280px] origin-(--transform-origin) rounded-lg bg-ink px-2.5 py-1.5 text-caption text-white shadow-lg transition-[opacity,transform] duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0";
+const pop = "z-50 max-w-[300px] origin-(--transform-origin) rounded-xl bg-ink px-3 py-2 text-caption text-white shadow-lg transition-[opacity,transform] duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0";
 
 /** Hover/focus label for any element. Wrap one focusable child. */
 export function Tip({ content, children, side = "top" }: { content: React.ReactNode; children: React.ReactElement; side?: "top" | "bottom" | "left" | "right" }) {
@@ -21,17 +20,15 @@ export function Tip({ content, children, side = "top" }: { content: React.ReactN
   );
 }
 
-/** Small (i) next to a metric: explains it in plain words. Click works on touch screens too. */
-export function InfoTip({ children, label = "What does this mean?" }: { children: React.ReactNode; label?: string }) {
+/** A word with an explanation behind it: hover with a mouse, tap on a phone. */
+export function Explain({ content, children, className }: { content: React.ReactNode; children: React.ReactNode; className?: string }) {
+  if (!content) return <span className={className}>{children}</span>;
   return (
     <P.Root>
-      <P.Trigger openOnHover delay={200} aria-label={label}
-        className="inline-grid size-4 shrink-0 place-items-center rounded-full text-faint outline-none transition-colors hover:text-ink-2 focus-visible:ring-2 focus-visible:ring-ring">
-        <Info className="size-3.5" />
-      </P.Trigger>
+      <P.Trigger openOnHover delay={200} className={cn("hit cursor-help text-left underline decoration-dotted decoration-1 underline-offset-4 outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring", className)}>{children}</P.Trigger>
       <P.Portal>
         <P.Positioner side="top" sideOffset={6} className="z-50">
-          <P.Popup className={cn(pop, "leading-relaxed")}>{children}</P.Popup>
+          <P.Popup className={cn(pop, "leading-relaxed")}>{content}</P.Popup>
         </P.Positioner>
       </P.Portal>
     </P.Root>
@@ -45,7 +42,7 @@ export function Popover({ trigger, children, align = "start", className }: { tri
       <P.Trigger render={trigger} />
       <P.Portal>
         <P.Positioner align={align} sideOffset={6} className="z-50">
-          <P.Popup className={cn("z-50 min-w-56 origin-(--transform-origin) rounded-xl bg-white p-3 text-ui text-ink shadow-lg outline-none transition-[opacity,transform] duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0", className)}>
+          <P.Popup className={cn("z-50 max-h-(--available-height) min-w-60 max-w-[calc(100vw-24px)] origin-(--transform-origin) overflow-y-auto rounded-2xl bg-white p-3 text-body text-ink shadow-lg outline-none transition-[opacity,transform] duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0", className)}>
             {children}
           </P.Popup>
         </P.Positioner>

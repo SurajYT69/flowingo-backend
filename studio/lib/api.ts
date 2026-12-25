@@ -3,17 +3,28 @@ import type { Account, AccountPosts, Brief, CampaignInput, CampaignReport, Campa
 
 export class ApiError extends Error { constructor(msg: string, public status: number) { super(msg); } }
 
-export async function call<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+/** Stay signed in: when the hour of the Google sign-in is over, ask once for a new one and go on. All waiting calls share one request.
+ *  Only a clear "no" (401) means signed out. A server that does not answer is a failed call, and nobody loses what they typed. */
+let renewing: Promise<number> | null = null;
+const renew = () => (renewing ??= fetch("/api/auth/refresh", { method: "POST" }).then((r) => r.status, () => 503).finally(() => { setTimeout(() => { renewing = null; }, 5000); }));
+const PUBLIC = ["/login", "/review", "/client-report", "/creator-brief"];
+
+export async function call<T>(path: string, opts: { method?: string; body?: unknown } = {}, again = false): Promise<T> {
   const res = await fetch(path, {
     method: opts.method || "GET",
     headers: opts.body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
+  if (res.status === 401 && typeof window !== "undefined" && !PUBLIC.some((p) => location.pathname.startsWith(p))) {
+    const s = again ? 401 : await renew();
+    if (s === 200) return call<T>(path, opts, true);
+    if (s !== 401) throw new ApiError("The sign-in could not be checked.", 503);
+    // Signed out, or no sign-in on this device yet. A full load, so nothing of the last person stays in memory.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    location.href = "/login/";
+  }
   let data: unknown = null;
   try { data = await res.json(); } catch { /* empty body */ }
-  if (res.status === 401 && typeof window !== "undefined" && !location.pathname.startsWith("/login") && !location.pathname.startsWith("/review")) {
-    location.href = "/login/"; // hosted dashboard: no key cookie on this device yet
-  }
   if (!res.ok) {
     const e = data as { error?: string | { message?: string } } | null;
     const msg = typeof e?.error === "string" ? e.error : e?.error?.message || `Request failed (${res.status})`;

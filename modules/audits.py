@@ -12,7 +12,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
 import audit
-from .common import env, row, rows, run
+from .common import env, refuse, row, rows, run
 
 bp = Blueprint('audits', __name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -21,7 +21,7 @@ P = '/api/audits'
 
 
 def deny(*roles):
-    return None if g.role in (roles or EDITORS) else (jsonify(error='Your role can only read this.'), 403)
+    return None if g.role in (roles or EDITORS) else refuse()
 
 
 def daily_cap():

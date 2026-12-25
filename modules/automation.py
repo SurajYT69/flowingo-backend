@@ -5,6 +5,8 @@ Triggers:  comment      someone comments a keyword -> one private reply DM (+ op
            story_reply  someone replies to a story -> reply
 Lead capture: the rule asks for an email/phone first; the next DM from that person is checked, saved to `leads`
 with the consent line shown, then the link is sent.
+A question is never hidden by an auto-reply: what no rule could use, also while a rule waits for a tap, a follow or a contact,
+keeps the chat in "unanswered" until a person answers (`agrees`, inbox.left_open). The rules themselves go on as always.
 
 Safety (before every send): never reply to our own comments or echoes; one private reply per comment (claimed in
 dm_log before sending, so duplicate webhooks can't double-send); max DM_MAX_PER_HOUR sends per account per hour
@@ -17,8 +19,8 @@ AUTOMATION_DRY_RUN=1 = log what would be sent, call nothing. Patterns from openr
 import csv, io, json, random, re, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
-from .common import env, row, rows, run
-from .connections import graph_url, token_for
+from .common import env, refuse, row, rows, run
+from .connections import graph_url, look, token_for
 from . import inbox, tracking
 
 bp = Blueprint('automation', __name__)
@@ -152,11 +154,53 @@ def upi_url(vpa, name='', amount=None, note=''):
     return 'upi://pay?' + urllib.parse.urlencode(params)
 
 
-def account_checks(acct, errs):
-    """Onboarding and permission diagnostics for a connected Instagram account."""
+def message_access(ws):
+    """May Flowingo answer messages? Per connected account: {state, refused, since, busy}. Instagram refuses with #200 while the switch "Allow access to messages" is off.
+    The newest sign counts. Good: a message from a person arrived, one of ours went out, or our last look (connections.look) found the switch on.
+    Bad: Instagram refused a message, or our last look found the switch off. ok | blocked | unknown = no sign yet.
+    refused, since = replies refused after our last message went out, busy = auto-replies are on. Replies under comments need another permission, so they prove nothing here."""
+    out, newest = {}, lambda *at: max((t for t in at if t), default=None)
+    for r in rows('select a.ig_user_id, a.messages_on, a.messages_checked_at as looked, s.at as sent_at, h.at as heard_at, r.n as refused, r.first_at as since, r.last_at as refused_at, '
+                  'exists (select 1 from automations m where m.workspace_id = a.workspace_id and m.ig_user_id = a.ig_user_id and m.enabled) as busy from ig_accounts a '
+                  'left join lateral (select c.last_inbound_at as at from contacts c where c.workspace_id = a.workspace_id and c.ig_user_id = a.ig_user_id '
+                  'and c.last_inbound_at is not null order by c.last_inbound_at desc limit 1) h on true '
+                  "left join lateral (select l.at from dm_log l where l.workspace_id = a.workspace_id and l.ig_user_id = a.ig_user_id and l.status = 'sent' and l.kind <> 'public_reply' "
+                  "and l.reason is distinct from 'dry run' order by l.at desc limit 1) s on true "
+                  "left join lateral (select count(*) as n, min(l.at) as first_at, max(l.at) as last_at from dm_log l where l.workspace_id = a.workspace_id and l.ig_user_id = a.ig_user_id "
+                  "and l.error_code = 200 and l.kind <> 'public_reply' and l.at > coalesce(s.at, '-infinity'::timestamptz)) r on true "
+                  'where a.workspace_id = ?', (ws,)):
+        good = newest(r['sent_at'], r['heard_at'], r['looked'] if r['messages_on'] else None)
+        bad = newest(r['refused_at'], r['looked'] if r['messages_on'] is False else None)
+        state = 'blocked' if bad and (not good or bad >= good) else 'ok' if good else 'unknown'
+        out[r['ig_user_id']] = {'state': state, 'refused': r['refused'], 'since': r['since'], 'busy': r['busy']}
+    return out
+
+
+UNCLEAR = {}  # (workspace, account) -> when Instagram's answer last said nothing about the switch: asking again at once would not help
+
+
+@bp.get('/api/automation/access')
+def access_now():
+    """Looks at the switch in the Instagram app right now; the setup screen asks every few seconds while it is open.
+    -> {state, refused, since, busy, sure}. sure = Instagram gave a clear answer; if not, only a real message can tell."""
+    ig = str(request.args.get('ig') or '')
+    a = row("select status, messages_checked_at > now() - interval '4 seconds' as fresh from ig_accounts where workspace_id = ? and ig_user_id = ?", (g.ws, ig))
+    if not a:
+        return jsonify(error='This account is not connected.'), 404
+    key, sure = (g.ws, ig), bool(a['fresh'])
+    if not sure and a['status'] == 'active' and not dry() and time.time() - UNCLEAR.get(key, 0) > 60:
+        sure = look(g.ws, ig, token_for(g.ws, ig)) is not None
+        if not sure:
+            UNCLEAR[key] = time.time()
+    return {**message_access(g.ws)[ig], 'sure': sure}
+
+
+def account_checks(acct, errs, access='unknown'):
+    """Onboarding and permission diagnostics for a connected Instagram account. access = its state from message_access."""
     scopes = set(acct.get('scopes') or []) if isinstance(acct.get('scopes'), list) else set(str(acct.get('scopes') or '').replace(',', ' ').split())
+    scopes = {s for s in scopes if s.startswith('instagram_')}  # today's connect only saves "webhooks:on": no list means not known, not missing
     err_pairs = {(e.get('code'), e.get('subcode')) for e in (errs or [])}
-    connected_tools_ok = not any(c == 200 for c, _ in err_pairs)
+    connected_tools_ok = access != 'blocked'
     routing_ok = (100, 2534037) not in err_pairs
     warnings = []
     if acct.get('status') != 'active':
@@ -174,6 +218,7 @@ def account_checks(acct, errs):
         'token_active': acct.get('status') == 'active',
         'has_messages_scope': ('instagram_manage_messages' in scopes) if scopes else None,
         'has_comments_scope': ('instagram_manage_comments' in scopes) if scopes else None,
+        'message_access': access,
         'connected_tools_ok': connected_tools_ok,
         'routing_ok': routing_ok,
         'warnings': warnings,
@@ -510,6 +555,31 @@ def first_message(ws, ig, rule, user_id, uname):
 
 # ---------- event processing ----------
 
+# What people type instead of tapping "Send it" or "I am following". Every word must be in one of these lists, in the rule's keywords or on its buttons, and one of them must say yes.
+YES = frozenset('yes yess yeah yep yup ya ok okay okey okk k kk sure done follow followed following send sent link want please pls plz start hi hello hey thanks thank thankyou thanku thx ty '
+                'haan han haa ha ji hanji theek chahiye bhejo bhej bhejdo karo kiya kia diya dia liya lia gaya gya hogaya hogya kardiya karliya krdiya krliya '
+                'हाँ हां हा जी ओके भेजो भेज किया दिया लिया गया फॉलो लिंक चाहिए धन्यवाद नमस्ते'.split())
+FILLER = frozenset('i im am ive have has did now already just it me you u your ur the this that to my account page id profile insta instagram again too also and so very much need '
+                   'bro bhai sir mam maam madam dear kar kr ho hai h hu hun hoon main mai maine aap aapko ko do de dedo dijiye mujhe कर दो है हो हूँ मैं मैंने को मुझे आपको'.split())
+ASKS = frozenset('do does did can could will would shall should may is are was were have has what when where which who whose why how kya kab kaise kahan kaha kitna kitne kitni kaun kyu kyun '
+                 'क्या कब कैसे कहाँ कहां कितना कितने कितनी कौन क्यों'.split())
+
+
+def agrees(msg, text, rule):
+    """Pure. Is this the tap, only typed: "done", "yes please", the rule's keyword, a thumbs up? When in doubt it is not, then a person sees it."""
+    if not text.strip():  # a photo or a voice message can hold a question, a heart cannot
+        return all((a or {}).get('type') == 'like_heart' for a in msg.get('attachments') or [])
+    words = lambda s: [w for w in (''.join(c for c in x if c.isalnum() or 0x900 <= ord(c) <= 0x963) for x in str(s).lower().split()) if w]
+    said = words(text)
+    own = [words(s) for s in [*(rule.get('keywords') or []), rule.get('opener_button_text') or OPENER_BUTTON, rule.get('follow_button_text') or FOLLOW_BUTTON]]
+    if said and said in own:
+        return True
+    if any(c in text for c in '?？❓❔⁉') or said and said[0] in ASKS:
+        return False
+    yes = YES.union(*own) - FILLER
+    return not said or all(w in yes or w in FILLER for w in said) and any(w in yes for w in said)
+
+
 def handle_comment(ws, ig, v):
     c_id, text = v.get('id'), v.get('text') or ''
     who = v.get('from') or {}
@@ -580,12 +650,13 @@ def handle_message(ws, ig, m):
             r = row('select * from automations where id = ?', (ld['automation_id'],))
             return ['lead: deleted on request ' + send(ws, ig, r, 'dm', mid, uid, None, 'Done. Your details have been deleted.')]
     st = row('select automation_id, step from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ? and expires_at > now()', (ws, ig, uid))
-    if st and st['step'] == 'open':
+    if st and st['step'] in ('open', 'follow'):
         r = row('select * from automations where id = ?', (st['automation_id'],))
-        return [continue_rule(ws, ig, uid, mid, r) if r else 'opener: rule gone']
-    if st and st['step'] == 'follow':
-        r = row('select * from automations where id = ?', (st['automation_id'],))
-        return [follow_check(ws, ig, uid, mid, r) if r else 'follow: rule gone']
+        if not r:
+            return ['opener: rule gone' if st['step'] == 'open' else 'follow: rule gone']
+        if not agrees(msg, text, r):
+            inbox.quietly(inbox.left_open, ws, mid, r['id'])
+        return [(continue_rule if st['step'] == 'open' else follow_check)(ws, ig, uid, mid, r)]
     if st:
         return [lead_reply(ws, ig, uid, mid, text, st['automation_id'])]
     atts = msg.get('attachments') or []
@@ -600,6 +671,8 @@ def handle_message(ws, ig, m):
             if step and s in ('sent', 'queued'):
                 set_lead_state(ws, ig, uid, r['id'], step)
             return [f"rule {r['id']} ({trigger}): {s}"]
+    if not agrees(msg, text, {}):  # typed below "Send it" as well: after a comment Instagram gives the chat another id, so the step is not known here
+        inbox.quietly(inbox.left_open, ws, mid)
     return ['no rule matched']
 
 
@@ -649,11 +722,13 @@ def lead_reply(ws, ig, uid, mid, text, rule_id):
         run('delete from leads where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
         return 'lead: deleted on request ' + send(ws, ig, r, 'dm', mid, uid, None, 'Done. Your details have been deleted.')
     email, phone = EMAIL.search(text), PHONE.search(text)
-    if not (email or phone):
-        return 'lead: invalid ' + send(ws, ig, r, 'dm', mid, uid, None, 'Please send a valid email or 10-digit mobile number.')
+    if not (email or phone):  # maybe a real question: the chat stays in Waiting until a person has answered it
+        inbox.quietly(inbox.left_open, ws, mid, rule_id)
+        return 'lead: invalid ' + send(ws, ig, r, 'dm', mid, uid, None, inbox.CONTACT_HINT)
     consent = r.get('consent_text') or CONSENT_TEXT
     run('insert into leads (workspace_id, ig_user_id, user_id, email, phone, automation_id, consent_text) values (?, ?, ?, ?, ?, ?, ?)',
         (ws, ig, uid, email and email.group(0).lower(), phone and re.sub(r'\D', '', phone.group(1)), rule_id, consent))
+    inbox.quietly(inbox.contact_came, ws, ig, uid)
     run('delete from lead_state where workspace_id = ? and ig_user_id = ? and user_id = ?', (ws, ig, uid))
     thanks = r.get('thanks_text') or 'Thank you! Here is your link.'
     return 'lead: saved ' + send(ws, ig, r, 'dm', mid, uid, None, thanks + '\n\n' + fill(r['dm_text'], None), r.get('buttons') or [])
@@ -909,7 +984,7 @@ def account_arg(b=None):
 
 
 def can_edit():
-    return None if g.role in ('owner', 'admin', 'member') else (jsonify(error='Viewers cannot change automations.'), 403)
+    return None if g.role in ('owner', 'admin', 'member') else refuse()
 
 
 @bp.get('/api/automation/posts')
@@ -1149,10 +1224,10 @@ def rules_stats_summary():
 @bp.get('/api/automation/follow-ups')
 def follow_ups():
     """Contacts still inside Meta's 24 h window who received a DM >2 h ago with no reply yet."""
-    rs = rows("select ig_user_id, user_id, username, last_inbound_at, last_outbound_at from contacts "
+    rs = rows(f"select ig_user_id, user_id, username, last_inbound_at, last_outbound_at from {inbox.CHATS} "
               "where workspace_id = ? and last_inbound_at > now() - interval '24 hours' "
               "and last_outbound_at is not null and last_outbound_at < now() - interval '2 hours' "
-              "and last_outbound_at > last_inbound_at order by last_outbound_at asc limit 100", (g.ws,))
+              "and last_outbound_at > last_inbound_at and o.text is null order by last_outbound_at asc limit 100", (g.ws,))
     return jsonify({'count': len(rs), 'contacts': rs})
 
 
@@ -1381,22 +1456,22 @@ def collabs_triage():
 @bp.get('/api/automation/check')
 @bp.get('/api/automation/health')
 def health():
-    out = []
+    out, access = [], message_access(g.ws)
     for a in rows("select ig_user_id, username, status, scopes from ig_accounts where workspace_id = ? order by connected_at", (g.ws,)):
         ig = a['ig_user_id']
+        may = access.get(ig, {}).get('state', 'unknown')
         p = paused(g.ws, ig)
         errs = []
-        for e in rows("select error_code, error_subcode, count(*) as count, max(at) as last_at, max(reason) as sample_reason "
+        # An error counts against the account only if no message went out after it. For missing message access, message_access decides.
+        last_ok = (row("select max(at) as t from dm_log where workspace_id = ? and ig_user_id = ? and status = 'sent'", (g.ws, ig)) or {}).get('t')
+        for e in rows("select error_code, error_subcode, count(*) as count, max(at) as last_at, max(reason) as sample_reason, bool_or(kind <> 'public_reply') as message "
                       "from dm_log where workspace_id = ? and ig_user_id = ? and error_code is not null "
                       "and at > now() - interval '7 days' group by error_code, error_subcode order by count desc, last_at desc",
                       (g.ws, ig)):
             cat, reason, fix = explain_error({'code': e['error_code'], 'error_subcode': e['error_subcode'], 'message': e['sample_reason']})
             errs.append({'code': e['error_code'], 'subcode': e['error_subcode'], 'count': e['count'],
-                         'last_at': e['last_at'], 'category': cat, 'reason': reason, 'fix': fix})
-        # An error counts against the account only if no message went out after it (e.g. Connected tools was turned on since).
-        last_ok = (row("select max(at) as t from dm_log where workspace_id = ? and ig_user_id = ? and status = 'sent'", (g.ws, ig)) or {}).get('t')
-        for e in errs:
-            e['resolved'] = bool(last_ok and e['last_at'] and last_ok > e['last_at'])
+                         'last_at': e['last_at'], 'category': cat, 'reason': reason, 'fix': fix,
+                         'resolved': may != 'blocked' if e['error_code'] == 200 and e['message'] else bool(last_ok and e['last_at'] and last_ok > e['last_at'])})
         live = [e for e in errs if not e['resolved']]
         sent_1h = sent_last_hour(g.ws, ig)
         hc = cap()
@@ -1424,11 +1499,19 @@ def health():
                     'health': hs,
                     'rules': rules_n,
                     'errors': errs,
-                    'checks': account_checks(a, live)})
+                    'checks': account_checks(a, live, may)})
     return jsonify(out)
 
 
 if __name__ == '__main__':
+    ok, g_ = (lambda t, m={}, **r: agrees(m, t, {'keywords': ['link', 'how much'], **r})), {'attachments': [{'type': 'audio'}]}
+    for t in ('Done', 'done ✅', 'I am following', "I'm following!", 'send it', 'Yes please', 'ok done bro', 'link?', 'Link pls', 'how much?', 'link bhej do bhai', 'follow kar liya', 'ho gaya', 'i already follow you',
+              'yes i did', 'thank you so much', '👍', '❤️🔥', 'हो गया।', 'हाँ भेज दो', 'i want it', 'follow kr diya'):
+        assert ok(t), t
+    for t in ('Do you deliver to Pune?', 'do you have it', 'is it vegan', 'price', 'what is the price', 'done but no link', 'link not working', 'kitna hai', 'send it to Pune', 'have you sent it', 'send?', '???', '❓', 'no', 'stop',
+              'nahi mila', 'a@b.in', 'क्या यह मिलेगा', 'you have it'):
+        assert not ok(t), t
+    assert not ok('', g_) and ok('', {'attachments': [{'type': 'like_heart'}]}) and ok('Show my code', follow_button_text='Show my code') and not ok('show my order', follow_button_text='Show my code')
     r = {'keywords': ['link', 'price'], 'match': 'word'}
     assert matches(r, 'Link pls') and matches(r, 'price?') and not matches(r, 'linked') and not matches(r, 'hello')
     assert matches({**r, 'match': 'partial'}, 'linked') and matches({'keywords': []}, 'anything')
@@ -1445,7 +1528,7 @@ if __name__ == '__main__':
     assert explain_error({'code': 10, 'error_subcode': 2534022})[0] == 'window'
     assert explain_error({'code': 100, 'error_subcode': 2534037})[0] == 'routing'
     assert explain_error({'code': 551})[0] == 'recipient' and explain_error({'code': 200})[0] == 'permission'
-    assert not account_checks({'status': 'active'}, [{'code': 200, 'subcode': None}])['connected_tools_ok']
+    assert not account_checks({'status': 'active'}, [], 'blocked')['connected_tools_ok'] and account_checks({'status': 'active'}, [])['connected_tools_ok']
     assert cap() == 500
     t0 = datetime(2026, 1, 2, tzinfo=timezone.utc)
     ps = [{'id': 'c', 'timestamp': '2026-01-04T00:00:00+0000'}, {'id': 'b', 'timestamp': '2026-01-03T00:00:00+0000'}, {'id': 'a', 'timestamp': '2026-01-01T00:00:00+0000'}]
@@ -1464,8 +1547,10 @@ if __name__ == '__main__':
                               [{'id': 1, 'trigger': 'comment', 'keywords': ['link'], 'enabled': True}])
     assert whatsapp_url('9876543210', 'Hi there') == 'https://wa.me/919876543210?text=Hi%20there'
     assert upi_url('shop@okicici', 'Flowingo', 299, 'Plan').startswith('upi://pay?')
-    chk = account_checks({'status': 'active', 'scopes': ['instagram_manage_messages']}, [{'code': 200, 'subcode': 2534041}])
+    chk = account_checks({'status': 'active', 'scopes': ['instagram_manage_messages']}, [{'code': 200, 'subcode': 2534041}], 'blocked')
     assert chk['token_active'] and chk['has_messages_scope'] and not chk['connected_tools_ok'] and chk['routing_ok']
+    chk = account_checks({'status': 'active', 'scopes': 'webhooks:on'}, [])
+    assert chk['has_messages_scope'] is None and not any('permission' in w for w in chk['warnings']) and chk['message_access'] == 'unknown'
     card = link_card_body('Buy guide', 'https://x.in/g', 'Limited offer', 'https://x.in/i.png')
     assert card['attachment']['payload']['template_type'] == 'generic'
     hs_ok = compute_health_score(50, 0, 10, 500, 0, False, True, webhooks_on=True)

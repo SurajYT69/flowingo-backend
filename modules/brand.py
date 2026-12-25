@@ -6,7 +6,7 @@ POST /api/brand/voice/suggest      {ig} Gemini reads the account's own saved cap
 """
 import json, re, sys
 from flask import Blueprint, g, jsonify, request
-from .common import row, rows, run
+from .common import refuse, row, rows, run
 
 bp = Blueprint('brand', __name__)
 EDITORS = ('owner', 'admin', 'member')
@@ -92,7 +92,7 @@ def get_voice():
 @bp.put('/api/brand/voice')
 def save_voice():
     if g.role not in EDITORS:
-        return jsonify(error='Viewers can only read.'), 403
+        return refuse()
     b = request.get_json(silent=True) or {}
     a = account(b.get('ig'))
     if not a:
@@ -115,7 +115,7 @@ SUGGEST = {'type': 'OBJECT', 'properties': {**{k: {'type': 'STRING'} for k in TE
 def suggest():
     from .planner import AIError, gemini, quota_take
     if g.role not in EDITORS:
-        return jsonify(error='Viewers can only read.'), 403
+        return refuse()
     a = account((request.get_json(silent=True) or {}).get('ig'))
     if not a:
         return jsonify(error=NO_ACCOUNT, code='no_account'), 404

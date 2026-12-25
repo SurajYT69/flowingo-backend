@@ -2,11 +2,12 @@
 // Brand voice, creator campaign links and link-in-bio: types, hooks and sample data.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "./api";
+import { plainError } from "./errors";
 import { qk } from "./queries";
 import { toast } from "@/components/ui/toast";
 
 const post = <T,>(path: string, body: unknown = {}, method = "POST") => call<T>(path, { method, body });
-const onError = (x: Error) => toast(x.message);
+const onError = (x: Error) => toast(plainError(x));
 
 /** Shrink a picture in the browser first, so a large file never has to travel. `cover` crops to a square. */
 export async function pictureData(f: File, w: number, h: number, cover = false): Promise<string> {
@@ -32,7 +33,7 @@ export const useBrandVoice = (ig?: string, on = true) => useQuery({ queryKey: ["
 export function useVoiceMutations(ig?: string) {
   const qc = useQueryClient();
   return {
-    save: useMutation({ mutationFn: (v: Partial<Voice>) => post("/api/brand/voice", { ig, ...v }, "PUT"), onSuccess: () => { qc.invalidateQueries({ queryKey: ["brand-voice", ig] }); toast("Brand voice saved"); }, onError }),
+    save: useMutation({ mutationFn: (v: Partial<Voice>) => post("/api/brand/voice", { ig, ...v }, "PUT"), onSuccess: () => { qc.invalidateQueries({ queryKey: ["brand-voice", ig] }); toast("Saved. New texts will sound like this"); }, onError }),
     suggest: useMutation({ mutationFn: () => post<{ voice: Voice; posts_read: number }>("/api/brand/voice/suggest", { ig }), onError }),
   };
 }
@@ -40,17 +41,25 @@ export function useVoiceMutations(ig?: string) {
 /* ---------- creator campaign links ---------- */
 export const METRICS = ["views", "reach", "likes", "comments", "shares", "saves", "follows", "profile_visits"] as const;
 export type Metric = (typeof METRICS)[number];
-export const METRIC_WORD: Record<Metric, string> = { views: "Views", reach: "Reach", likes: "Likes", comments: "Comments", shares: "Shares", saves: "Saves", follows: "Follows", profile_visits: "Profile visits" };
+export const METRIC_WORD: Record<Metric, string> = { views: "Views", reach: "People reached", likes: "Likes", comments: "Comments", shares: "Shares", saves: "Saves", follows: "Follows", profile_visits: "Profile visits" };
 export interface CreatorLink { id: number; username: string; state: "live" | "expired" | "off"; message: string; show_fee: boolean; opens: number; expires_at: string; last_open_at: string | null; url: string | null }
 export interface ProofRead { is_insights: boolean; numbers: Partial<Record<Metric, number>>; rounded: Metric[] }
 export interface Proof { id: number; deliverable_id: number; username: string; status: "new" | "confirmed" | "rejected"; read: ProofRead | null; image: string | null; created_at: string }
 const I = "/api/influencers";
+/** The link of a creator's own page. Making a new link ends the old one, so the one that works is used as long as there is one. */
+export async function creatorPage(id: number, username: string): Promise<string> {
+  const { pages } = await call<{ pages: CreatorLink[] }>(`${I}/campaigns/${id}/pages`);
+  const url = pages.find((p) => p.username === username && p.url)?.url || (await post<CreatorLink>(`${I}/campaigns/${id}/pages`, { username, message: "", show_fee: false, days: 60 })).url;
+  if (!url) throw new Error("The link could not be made. Try again");
+  return url;
+}
 export const useCreatorLinks = (id: number) => useQuery({ queryKey: ["creator-links", id], queryFn: () => call<{ pages: CreatorLink[]; proofs: Proof[] }>(`${I}/campaigns/${id}/pages`), staleTime: 30_000 });
 export function useCreatorLinkMutations(id: number) {
-  const qc = useQueryClient();
+  const qc = useQueryClient(), onError = (x: Error) => toast(plainError(x));
   const links = () => qc.invalidateQueries({ queryKey: ["creator-links", id] });
   const all = () => { links(); qc.invalidateQueries({ queryKey: qk.campaign(id) }); qc.invalidateQueries({ queryKey: qk.campaigns }); qc.invalidateQueries({ queryKey: ["attention"] }); };
   return {
+    fresh: links,
     make: useMutation({ mutationFn: (b: { username: string; message: string; show_fee: boolean; days: number }) => post<CreatorLink>(`${I}/campaigns/${id}/pages`, b), onSuccess: links, onError }),
     revoke: useMutation({ mutationFn: (p: number) => post(`${I}/pages/${p}/revoke`), onSuccess: () => { links(); toast("Link turned off"); }, onError }),
     read: useMutation({ mutationFn: (p: number) => post<{ read: ProofRead }>(`${I}/proofs/${p}/read`), onError }),
@@ -67,6 +76,12 @@ export interface CreatorBrief {
 }
 
 /* ---------- link in bio ---------- */
+/** White or near-black words on a button of this colour: the same rule as the public page (ink_on in modules/bio.py). */
+export function inkOn(hex: string) {
+  const lin = (i: number) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const l = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.056 ? "#FFFFFF" : "#0F1426";
+}
 export type LinkKind = "link" | "whatsapp" | "upi";
 export interface BioLink { id?: number; key?: string; kind: LinkKind; title: string; url?: string; phone?: string; text?: string; vpa?: string; name?: string; amount?: string }
 export interface BioPost { media_id: string; caption: string; url: string | null; permalink: string; thumb: string | null }

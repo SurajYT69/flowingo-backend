@@ -39,7 +39,7 @@ export function RankedList({
             </span>
           </>
         );
-        const cls = "relative flex items-center gap-3 py-2.5 text-ui transition-colors";
+        const cls = "relative flex min-h-11 items-center gap-3 py-2.5 text-body transition-colors";
         return (
           <li key={r.key}>
             {r.href ? <a href={r.href} target="_blank" rel="noreferrer" className={cn(cls, "hover:text-ink [&:hover_.flex-1]:text-ink")}>{inner}</a> : <div className={cls}>{inner}</div>}

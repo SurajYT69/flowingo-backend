@@ -1,7 +1,7 @@
-// PDF for audits and client reports: a stack of blocks drawn with jsPDF (real text, small pictures). Creator lists use pdf.ts.
+// PDF for profile checks and monthly reports: a stack of blocks drawn with jsPDF (real text, small pictures). Creator lists use pdf.ts.
 import { compact, shortDate } from "./format";
 import { crop, loadImg, plain } from "./pdf";
-import { AREA, KIND, KINDS, longDate, monthName, patternText, prevMonth, type AuditDetail, type AuditResult, type Brand, type Report } from "./clients";
+import { AREA, KIND, KINDS, longDate, monthName, monthWord, patternText, prevMonth, reportWords, versus, type AuditDetail, type AuditResult, type Brand, type Report } from "./clients";
 
 type Block =
   | { t: "h"; text: string } | { t: "p"; text: string; grey?: boolean }
@@ -14,6 +14,21 @@ interface Sheet { file: string; logo?: string | null; kicker: string; title: str
 
 type C3 = [number, number, number];
 const INK: C3 = [15, 20, 38], GREY: C3 = [100, 106, 122], LINE: C3 = [226, 229, 238], COBALT: C3 = [27, 54, 209], SOFT: C3 = [243, 245, 251];
+
+/** A paragraph with Hindi or Tamil in it, such as a note, must not lose words: the browser writes it line by line on small pictures, 12 pixels for each mm. */
+function drawn(s: string, width: number, size: number, color: C3) {
+  const k = 12, px = size * 0.353 * k, c = document.createElement("canvas"), g = c.getContext("2d")!, font = `${px}px ${getComputedStyle(document.body).fontFamily}`;
+  const wide = (t: string) => { g.font = font; return g.measureText(t).width; }, lines: string[] = [];
+  for (const word of s.trim().split(/\s+/)) {
+    const last = lines.at(-1);
+    if (last && wide(`${last} ${word}`) <= width * k) lines[lines.length - 1] = `${last} ${word}`; else lines.push(word);
+  }
+  return lines.map((l) => {
+    c.width = Math.ceil(wide(l)) + 2; c.height = Math.ceil(px * 1.7); // a new size also forgets the font
+    g.font = font; g.fillStyle = `rgb(${color})`; g.fillText(l, 0, px * 1.2);
+    return { src: c.toDataURL("image/png"), w: c.width / k, h: c.height / k };
+  });
+}
 
 export async function saveSheet(d: Sheet) {
   const { jsPDF } = await import("jspdf");
@@ -41,10 +56,14 @@ export async function saveSheet(d: Sheet) {
   for (const l of wrap(d.title, W, 22, 2)) { text(l, M, y, 22, INK, true); y += 9; }
   text(d.meta, M, y - 1, 9.5, GREY); y += 8;
 
-  for (const b of d.blocks) {
-    if (b.t === "h") { room(24); y += 4; rule(); y += 8; text(b.text, M, y, 12.5, INK, true); y += 6; }
+  // A heading never stands alone at the end of a page: it needs room for what comes under it.
+  const under: Partial<Record<Block["t"], number>> = { days: 62, pics: 68, figs: 42, table: 44 };
+  for (const [i, b] of d.blocks.entries()) {
+    if (b.t === "h") { room(under[d.blocks[i + 1]?.t] ?? 28); y += 4; rule(); y += 8; text(b.text, M, y, 12.5, INK, true); y += 6; }
     else if (b.t === "p") {
-      for (const l of wrap(b.text, W, 10)) { room(5); text(l, M, y, 10, b.grey ? GREY : INK); y += 5; }
+      const c = b.grey ? GREY : INK;
+      if (writes(b.text)) for (const l of wrap(b.text, W, 10)) { room(5); text(l, M, y, 10, c); y += 5; }
+      else for (const l of drawn(b.text, W, 10, c)) { room(6); pdf.addImage(l.src, "PNG", M, y - 4.2, l.w, l.h); y += 5.6; }
       y += 1.5;
     } else if (b.t === "figs") {
       const cols = Math.min(4, b.items.length), w = (W - 3 * (cols - 1)) / cols;
@@ -101,39 +120,47 @@ export async function saveSheet(d: Sheet) {
   pdf.save(plain(d.file).replace(/[^\w.\- ]+/g, "").trim().replace(/\s+/g, "-") + ".pdf");
 }
 
+/** Can the PDF font write it? It only knows Latin letters. An emoji may get lost, a letter may not. */
+const writes = (s: string) => !!plain(s) && !(s.normalize("NFKC").match(/[\p{L}\p{N}]/gu) || []).some((c) => c > "\xFF");
+/** A name or a caption, or nothing when the PDF font cannot write it. */
+const latin = (s: string | null | undefined) => (s && writes(s) ? s : "");
+
 const num = (n: number | null | undefined) => (n == null ? "Not available" : compact(n));
 const pc = (n: number | null | undefined) => (n == null ? "Not available" : `${n}%`);
 
 export function reportSheet(r: Report, note: string, brand: Brand): Sheet {
-  const b: Block[] = [], m = r.metrics, p = r.posts, was = monthName(prevMonth(r.month)).split(" ")[0];
-  const vs = (k: "views" | "total_interactions" | "profile_views" | "website_clicks") => (m?.previous?.[k] != null ? `${compact(m.previous[k])} in ${was}` : undefined);
-  if (note) b.push({ t: "p", text: note });
-  r.summary.forEach((s) => b.push({ t: "p", text: s, grey: !!note }));
+  // The same words and the same order as the report on screen.
+  const b: Block[] = [], m = r.metrics, p = r.posts, was = monthWord(prevMonth(r.month)), words = Object.values(reportWords(r, writes)).join(". ");
+  const vs = (k: "views" | "total_interactions" | "profile_views") => versus(m?.[k], m?.previous?.[k]) ?? undefined;
+  for (const text of note.split("\n")) if (text.trim()) b.push({ t: "p", text });
+  if (words) b.push({ t: "p", text: words, grey: !!note });
   if (m) {
-    b.push({ t: "h", text: "Numbers" }, { t: "figs", items: [["Views", num(m.views), vs("views")], ["Followers gained", m.followers_gained == null ? "Not available" : (m.followers_gained > 0 ? "+" : "") + compact(m.followers_gained), m.followers != null ? `${compact(m.followers)} in total` : undefined],
-      ["Interactions", num(m.total_interactions), vs("total_interactions")], ["Profile visits", num(m.profile_views), vs("profile_views")]] });
-    if (m.daily.some((d) => d.views)) b.push({ t: "p", text: "Views per day", grey: true }, { t: "days", data: m.daily.map((d) => ({ date: d.date, value: d.views })) });
-    if (m.days_saved < m.days_in_month && !r.running) b.push({ t: "p", grey: true, text: `Recorded on ${m.days_saved} of ${m.days_in_month} days, so these totals are lower than the full month.` });
+    b.push({ t: "h", text: "Numbers" }, { t: "figs", items: [["Views", num(m.views), vs("views")], ["New followers", m.followers_gained == null ? "Not available" : (m.followers_gained > 0 ? "+" : "") + compact(m.followers_gained), m.followers != null ? `${compact(m.followers)} in total` : undefined],
+      ["Likes, comments, saves", num(m.total_interactions), vs("total_interactions")], ["Profile visits", num(m.profile_views), vs("profile_views")]] });
+    if (m.previous) b.push({ t: "p", grey: true, text: `Compared with ${was}. “Likes, comments, saves” also counts shares and replies` });
+    if (m.days_saved < m.days_in_month && !r.running) b.push({ t: "p", grey: true, text: `Recorded on ${m.days_saved} of ${m.days_in_month} days, so these totals are lower than the full month` });
   }
   if (p?.count) {
-    b.push({ t: "h", text: "Best posts" }, { t: "pics", items: p.best.map((x) => ({ src: x.thumb, title: `${KIND[x.kind] || x.kind}, ${shortDate(x.date)}`, sub: x.interactions != null ? `${compact(x.interactions)} interactions` : "" })) },
-      { t: "table", head: ["Format", "Posts", "Engagement on reach", "Usual views"], rows: p.formats.map((f) => [KINDS[f.kind] || f.kind, String(f.posts), pc(f.engagement), num(f.views)]) });
+    b.push({ t: "h", text: "Best posts" }, { t: "pics", items: p.best.map((x) => ({ src: x.thumb, title: `${KIND[x.kind] || x.kind}, ${shortDate(x.date)}`, sub: x.interactions != null ? `${compact(x.interactions)} reactions` : "" })) },
+      { t: "table", head: ["Type", "Posts", "Engagement on reach", "Usual views"], rows: p.formats.map((f) => [KINDS[f.kind] || f.kind, String(f.posts), pc(f.engagement), num(f.views)]) },
+      { t: "p", grey: true, text: "Engagement on reach: out of 100 people who saw a post, how many reacted with a like, comment, save or share" });
   }
+  if (m?.daily.some((d) => d.views)) b.push({ t: "h", text: "Views per day" }, { t: "days", data: m.daily.map((d) => ({ date: d.date, value: d.views })) });
   if (r.plan?.planned) {
-    b.push({ t: "h", text: "Content plan" }, { t: "bars", rows: [{ label: "Planned posts published", part: r.plan.posted / r.plan.planned, text: `${r.plan.posted} of ${r.plan.planned}` }] });
-    if (r.plan.missed_items.length) b.push({ t: "table", head: ["Not published", "Planned for"], first: 130, rows: r.plan.missed_items.map((i) => [i.title || KIND[i.format] || i.format, shortDate(i.date)]) });
+    b.push({ t: "h", text: "The plan" }, { t: "bars", rows: [{ label: "Planned posts that went out", part: r.plan.posted / r.plan.planned, text: `${r.plan.posted} of ${r.plan.planned}` }] });
+    if (r.plan.missed_items.length) b.push({ t: "table", head: ["Did not go out", "Planned for"], first: 130, rows: r.plan.missed_items.map((i) => [latin(i.title) || KIND[i.format] || i.format, shortDate(i.date)]) });
   }
-  if (r.dms) b.push({ t: "h", text: "Direct messages" }, { t: "figs", items: [["Messages sent", compact(r.dms.messages), `to ${compact(r.dms.people)} people`], ["Leads", compact(r.dms.leads), "left an email or phone"], ["Opened a link", compact(r.dms.link_opens), "people"], ["Public replies", compact(r.dms.public_replies), "under comments"]] });
+  if (r.dms) b.push({ t: "h", text: "Messages" }, { t: "figs", items: [["Messages sent", compact(r.dms.messages), `to ${compact(r.dms.people)} ${r.dms.people === 1 ? "person" : "people"}`], ["Contacts", compact(r.dms.leads), "left an email or phone"], ["Opened a link", compact(r.dms.link_opens), r.dms.link_opens === 1 ? "person" : "people"], ["Replies", compact(r.dms.public_replies), "under comments"]] });
   const v = r.competitors?.accounts.filter((a) => a.interactions_share != null) || [];
-  if (v.length > 1) b.push({ t: "h", text: "Share of likes and comments" }, { t: "p", grey: true, text: "Between this account and the competitors tracked, not the whole market." },
+  if (v.length > 1) b.push({ t: "h", text: "Share of likes and comments" }, { t: "p", grey: true, text: "Among the accounts compared here, not the whole market" },
     { t: "bars", rows: v.map((a) => ({ label: "@" + a.username, part: (a.interactions_share || 0) / 100, text: `${a.at_least ? "at least " : ""}${a.interactions_share}%`, own: a.own })) }, ...r.competitors!.notes.map((t) => ({ t: "p" as const, text: t, grey: true })));
-  return { file: `${r.username} ${r.month} report`, logo: brand.logo, kicker: brand.name || r.name || "Monthly report", title: `Instagram report, ${monthName(r.month)}`,
+  return { file: `${r.username} ${r.month} report`, logo: brand.logo, kicker: latin(brand.name) || latin(r.name) || "Monthly report", title: `Instagram report, ${monthName(r.month)}`,
     meta: `@${r.username}${r.running ? `, up to ${longDate(r.through)}` : ""}`, blocks: b, footer: "From Instagram's own insights. Made with Flowingo" };
 }
 
 export function auditSheet(a: AuditResult, d: AuditDetail): Sheet {
-  const b: Block[] = [], e = a.engagement;
-  b.push({ t: "figs", items: [["Audit score", a.overall_score == null ? "–" : `${a.overall_score} of 100`], ["Followers", num(a.growth?.followers_now)], ["Engagement on followers", pc(e.er_median_pct), e.benchmark_er_pct != null ? `usual ${e.benchmark_er_pct}%` : undefined], ["To fix", String(a.findings.filter((f) => f.impact !== "opportunity").length)]] },
+  const b: Block[] = [], e = a.engagement, name = latin(a.name);
+  b.push({ t: "figs", items: [["Score", a.overall_score == null ? "–" : `${a.overall_score} of 100`], ["Followers", num(a.growth?.followers_now)], ["Engagement on followers", pc(e.er_median_pct), e.benchmark_er_pct != null ? `usual ${e.benchmark_er_pct}%` : undefined], ["To fix", String(a.findings.filter((f) => f.impact !== "opportunity").length)]] },
     { t: "h", text: "Score by section" }, { t: "bars", rows: Object.entries(a.section_scores).filter(([, v]) => v != null).map(([k, v]) => ({ label: AREA[k] || k, part: (v as number) / 100, text: String(v) })) });
   for (const [title, imp] of [["Fix first", "high"], ["Then", "medium"], ["Keep doing", "opportunity"]] as const) {
     const fs = a.findings.filter((f) => f.impact === imp);
@@ -142,7 +169,7 @@ export function auditSheet(a: AuditResult, d: AuditDetail): Sheet {
   const rivals = a.competitors.filter((c) => !c.error);
   if (rivals.length) b.push({ t: "h", text: "Next to competitors" }, { t: "table", head: ["Account", "Followers", "Engagement", "Reel views", "Posts a week"],
     rows: [{ username: a.username, followers: a.growth?.followers_now, er_median_pct: e.er_median_pct, reel_views_median: d.runs[0]?.views_median, posts_per_week: d.runs[0]?.posts_per_week }, ...rivals].map((c) => ["@" + c.username, num(c.followers), pc(c.er_median_pct), num(c.reel_views_median), c.posts_per_week == null ? "–" : String(c.posts_per_week)]) });
-  if (a.winning_formula?.recipe?.length) { b.push({ t: "h", text: "What their best posts share" }); a.winning_formula.recipe.forEach((s) => b.push({ t: "p", text: patternText(s) })); }
-  if (d.runs.length > 1) b.push({ t: "h", text: "Audits so far" }, { t: "table", head: ["Date", "Score", "Followers", "Engagement", "Problems"], rows: d.runs.slice(0, 12).map((r) => [longDate(r.at), String(r.score ?? "–"), num(r.followers), pc(r.er_pct), String(r.problems)]) });
-  return { file: `${a.username} audit ${a.audited_at.slice(0, 10)}`, kicker: "Instagram audit", title: a.name || "@" + a.username, meta: `@${a.username}, ${longDate(a.audited_at)}. ${a.level === 2 ? "Public data and private insights" : "Public data only"}`, blocks: b, footer: "Made with Flowingo" };
+  if (a.winning_formula?.recipe?.length) { b.push({ t: "h", text: "What your best posts have in common" }); a.winning_formula.recipe.forEach((s) => b.push({ t: "p", text: patternText(s) })); }
+  if (d.runs.length > 1) b.push({ t: "h", text: "Checks so far" }, { t: "table", head: ["Date", "Score", "Followers", "Engagement", "To fix"], rows: d.runs.slice(0, 12).map((r) => [longDate(r.at), String(r.score ?? "–"), num(r.followers), pc(r.er_pct), String(r.problems)]) });
+  return { file: `${a.username} profile check ${a.audited_at.slice(0, 10)}`, kicker: "Instagram profile check", title: name || "@" + a.username, meta: `${name ? `@${a.username}, ` : ""}${longDate(a.audited_at)}. ${a.level === 2 ? "Public data and private insights" : "Public data only"}`, blocks: b, footer: "Made with Flowingo" };
 }

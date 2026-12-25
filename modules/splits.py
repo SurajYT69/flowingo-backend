@@ -7,7 +7,7 @@ DELETE /api/splits/<post>
 """
 import re, sys
 from flask import Blueprint, g, jsonify, request
-from .common import rows, run
+from .common import refuse, rows, run
 
 bp = Blueprint('splits', __name__)
 NUMS = ('ig_views', 'fb_views', 'ig_likes', 'fb_likes', 'ig_comments', 'fb_comments')
@@ -48,7 +48,7 @@ def listing():
 @bp.put('/api/splits/<post>')
 def save(post):
     if g.role not in ('owner', 'admin', 'member'):
-        return jsonify(error='Viewers can only read.'), 403
+        return refuse()
     b = request.get_json(silent=True) or {}
     code, u = code_of(post), str(b.get('username') or '').strip().lstrip('@').lower()
     if not code or not re.fullmatch(r'[\w.]{1,30}', u):
@@ -67,7 +67,7 @@ def save(post):
 @bp.delete('/api/splits/<post>')
 def remove(post):
     if g.role not in ('owner', 'admin', 'member'):
-        return jsonify(error='Viewers can only read.'), 403
+        return refuse()
     run('delete from post_splits where workspace_id = ? and shortcode = ?', (g.ws, code_of(post) or ''))
     return {'ok': True}
 

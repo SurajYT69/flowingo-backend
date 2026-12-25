@@ -1,64 +1,44 @@
 "use client";
-import { ChevronDown, X } from "lucide-react";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+/* The filter buttons above the results. A dark button means the filter is on; "Any" at the top of its menu turns it off. */
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { cap } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const chip = (on: boolean) => cn(
-  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-ui transition-[background-color,border-color,color] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-  on ? "border-ink/80 bg-ink text-white" : "border-line-strong bg-white text-ink-2 hover:border-ink/30 hover:text-ink");
+/** `short`: for the button itself, where the row has to fit on a phone. */
+export interface Option { value: string; label: string; short?: string }
 
-export function FilterChip({ label, value, options, onChange }: {
-  label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void;
-}) {
+export const chip = (on: boolean) => cn(
+  "inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-body outline-none md:px-4 transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+  on ? "border-ink bg-ink text-white" : "border-line-strong bg-card text-ink-2 hover:bg-soft hover:text-ink");
+
+/** One choice of a few. */
+export function FilterChip({ label, any, value, options, onChange, hint }: { label: string; any: string; value: string; options: Option[]; onChange: (v: string) => void; hint?: string }) {
   const cur = options.find((o) => o.value === value);
   return (
-    <span className="relative inline-flex">
-      <DropdownMenu>
-        <DropdownMenuTrigger className={cn(chip(!!value), value && "pr-8")}>
-          {cur ? cur.label : label}
-          {!value && <ChevronDown className="size-3.5 opacity-60" aria-hidden />}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-56 rounded-xl p-1.5 shadow-lg">
-          <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange(String(v))}>
-            {options.map((o) => <DropdownMenuRadioItem key={o.value} value={o.value} className="h-8 rounded-md text-ui">{o.label}</DropdownMenuRadioItem>)}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {value && (
-        <button type="button" onClick={() => onChange("")} aria-label={`Clear ${label}`}
-          className="absolute right-1 top-1 grid size-6 place-items-center rounded-full text-white/70 hover:bg-white/15 hover:text-white">
-          <X className="size-3.5" aria-hidden />
-        </button>
-      )}
-    </span>
+    <DropdownMenu>
+      <DropdownMenuTrigger className={chip(!!cur)} aria-label={cur ? `${label}: ${cur.label}` : label}>{cur?.short || cur?.label || label}</DropdownMenuTrigger>
+      <DropdownMenuContent className="w-72">
+        <DropdownMenuRadioGroup value={value} onValueChange={(v) => onChange(String(v))}>
+          {[{ value: "", label: any }, ...options].map((o) => <DropdownMenuRadioItem key={o.value} value={o.value} closeOnClick>{o.label}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+        {hint && <p className="border-t border-line px-3 pb-2 pt-2.5 text-caption text-muted-foreground">{hint}</p>}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-export function MultiChip({ label, values, options, onChange }: {
-  label: string; values: string[]; options: string[]; onChange: (v: string[]) => void;
-}) {
+/** Several choices at once. The menu stays open while you tick. */
+export function MultiChip({ label, any, values, options, onChange }: { label: string; any: string; values: string[]; options: string[]; onChange: (v: string[]) => void }) {
   const on = values.length > 0;
   return (
-    <span className="relative inline-flex">
-      <DropdownMenu>
-        <DropdownMenuTrigger className={cn(chip(on), on && "pr-8")}>
-          {on ? (values.length === 1 ? cap(values[0]) : `${label} · ${values.length}`) : label}
-          {!on && <ChevronDown className="size-3.5 opacity-60" aria-hidden />}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="max-h-80 w-56 rounded-xl p-1.5 shadow-lg">
-          {options.map((o) => (
-            <DropdownMenuCheckboxItem key={o} checked={values.includes(o)} closeOnClick={false} className="h-8 rounded-md text-ui"
-              onCheckedChange={(c) => onChange(c ? [...values, o] : values.filter((v) => v !== o))}>{cap(o)}</DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {on && (
-        <button type="button" onClick={() => onChange([])} aria-label={`Clear ${label}`}
-          className="absolute right-1 top-1 grid size-6 place-items-center rounded-full text-white/70 hover:bg-white/15 hover:text-white">
-          <X className="size-3.5" aria-hidden />
-        </button>
-      )}
-    </span>
+    <DropdownMenu>
+      <DropdownMenuTrigger className={chip(on)} aria-label={on ? `${label}: ${values.map(cap).join(", ")}` : label}>{!on ? label : values.length === 1 ? cap(values[0]) : `${cap(values[0])} and ${values.length - 1} more`}</DropdownMenuTrigger>
+      <DropdownMenuContent className="max-h-96 w-64">
+        {on && <><DropdownMenuItem onClick={() => onChange([])}>{any}</DropdownMenuItem><DropdownMenuSeparator /></>}
+        {options.map((o) => (
+          <DropdownMenuCheckboxItem key={o} checked={values.includes(o)} closeOnClick={false} onCheckedChange={(c) => onChange(c ? [...values, o] : values.filter((v) => v !== o))}>{cap(o)}</DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

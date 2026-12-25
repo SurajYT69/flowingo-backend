@@ -3,8 +3,8 @@ matches each planned item to the live post (saved by metrics jobs in media_insig
 
 Statuses: idea -> draft -> in_review -> approved -> posted   (changes = reviewer asked for edits; skipped = dropped)
 Roles:    owner/admin approve, ask for changes and may set any status; members create, edit and move items along
-          (idea/draft/in_review/posted/skipped); viewers read and comment. If a member edits the content of an
-          approved item it goes back to in_review.
+          (idea/draft/in_review/posted/skipped); viewers read and comment. If a member edits the content or the picture
+          of an approved item it goes back to in_review.
 
 GET    /api/planner/items?ig=&from=&to=&status=   calendar (default: this month, IST)
 POST   /api/planner/items                          one item, or {items: [...]} for many
@@ -13,6 +13,12 @@ PUT    /api/planner/items/<id>                     edit fields
 DELETE /api/planner/items/<id>
 POST   /api/planner/items/<id>/status              {status, note}
 POST   /api/planner/items/<id>/comments            {body}
+GET/PUT/DELETE /api/planner/items/<id>/picture     one picture per post, {image: data URL}; items carry its address as "picture"
+POST   /api/planner/review-link                    {item_ids, days, ig, send} private link for the client's OK; send moves the posts to in_review
+GET    /api/public/review/<token>                  what the client sees (no login): whose posts, who sent them, the posts of this link only
+POST   /api/public/review/<token>/items/<id>/decision   {decision: approved | changes, note, name}
+POST   /api/public/review/<token>/items/<id>/comments   {body, name}
+GET    /api/public/review/<token>/items/<id>/picture    /api/public/review/<token>/account.jpg
 GET    /api/planner/summary?ig=&month=YYYY-MM      planned vs posted, adherence, weekly chart, ER planned vs unplanned
 POST   /api/planner/match?ig=                      match items to live posts now (the jobs tick does this every hour)
 POST   /api/planner/ai/ideas                       {ig, from, to, count, about, language, save}  Gemini post ideas
@@ -24,7 +30,7 @@ import base64, csv, hashlib, hmac, io, json, re, statistics as st, sys, time, ur
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
 from . import brand
-from .common import env, row, rows, run
+from .common import base_url, env, refuse, row, rows, run
 
 bp = Blueprint('planner', __name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -41,6 +47,9 @@ LIMITS = {'title': 200, 'pillar': 80, 'occasion': 120, 'hook': 300, 'caption': 2
           'brief': 3000, 'notes': 3000}
 MATCH_STATUSES = ('draft', 'in_review', 'changes', 'approved')
 LANGS = ('English', 'Hinglish', 'Hindi')
+PICTURE = (720, 1800)              # at most this wide and high, drawn again as JPEG
+PICTURE_BODY = 4 * 1024 * 1024     # the request with the data URL; the picture itself is then at most 3 MB
+PICTURE_DAYS = 60                  # kept this long after the post's date
 
 
 def today():
@@ -57,6 +66,12 @@ def plain(r):
     return {k: v.isoformat() if isinstance(v, (date, datetime)) else v for k, v in r.items()} if r else r
 
 
+def shown(r, base='/api/planner/items'):
+    """An item for the browser: picture_at (when its picture was saved) becomes the picture's address, or null."""
+    at = r.get('picture_at')
+    return {**plain({k: v for k, v in r.items() if k != 'picture_at'}), 'picture': f"{base}/{r['id']}/picture?v={int(at.timestamp() * 1000)}" if at else None}
+
+
 def account_of(ig):
     """Connected account in this workspace by id or username, or None."""
     want = str(ig or '').lstrip('@')
@@ -65,8 +80,8 @@ def account_of(ig):
     return row('select ig_user_id, username from ig_accounts where workspace_id = ? and (ig_user_id = ? or username = ?)', (g.ws, want, want))
 
 
-def deny(roles, what):
-    return None if g.role in roles else (jsonify(error=f'Your role ({g.role}) cannot {what}.'), 403)
+def deny():
+    return None if g.role in EDITORS else refuse()
 
 
 def tags(v):
@@ -106,7 +121,7 @@ def clean(b, partial=False):
             if a:
                 data['ig_user_id'] = a['ig_user_id']
             else:
-                errs.append('ig: that account is not connected to this workspace')
+                errs.append('ig: that account is not connected to your team')
     for k, n in LIMITS.items():
         if k in b:
             v = tags(b[k]) if k == 'hashtags' else str(b[k] or '').strip()
@@ -118,7 +133,7 @@ def clean(b, partial=False):
     if 'assignee' in b:
         a = str(b.get('assignee') or '').strip().lower()
         if a and not row('select 1 as x from members where workspace_id = ? and lower(email) = ?', (g.ws, a)):
-            errs.append('assignee must be a member email of this workspace')
+            errs.append('assignee must be the email of somebody in your team')
         data['assignee'] = a
     return data, errs, warn
 
@@ -135,7 +150,14 @@ def who():
 
 
 def get_item(iid):
-    return row('select * from plan_items where id = ? and workspace_id = ?', (iid, g.ws))
+    return row('select i.*, p.updated_at as picture_at from plan_items i left join post_pictures p on p.item_id = i.id where i.id = ? and i.workspace_id = ?', (iid, g.ws))
+
+
+def last_moves(ws, *statuses):
+    """Posts in these statuses with the last entry of their history: since when they are there, who moved them and the note. Longest there first."""
+    return rows('select i.id, i.ig_user_id, i.status, i.title, i.hook, i.format, i.date, i.updated_at, m.author, m.author_name, m.body, coalesce(m.created_at, i.updated_at) as since '
+                "from plan_items i left join lateral (select author, author_name, body, created_at from plan_comments where item_id = i.id and kind = 'status' order by id desc limit 1) m on true "
+                'where i.workspace_id = ? and i.status = any(?) order by since, i.id', (ws, list(statuses)))
 
 
 # ---------- items ----------
@@ -150,19 +172,19 @@ def list_items():
         return jsonify(error='from/to must be YYYY-MM-DD'), 400
     if (hi - lo).days > 366:
         return jsonify(error='at most one year at a time'), 400
-    sql, p = 'select i.*, a.username from plan_items i left join ig_accounts a on a.workspace_id = i.workspace_id and a.ig_user_id = i.ig_user_id ' \
-             'where i.workspace_id = ? and i.date between ? and ?', [g.ws, lo, hi]
+    sql, p = 'select i.*, a.username, pic.updated_at as picture_at from plan_items i left join ig_accounts a on a.workspace_id = i.workspace_id and a.ig_user_id = i.ig_user_id ' \
+             'left join post_pictures pic on pic.item_id = i.id where i.workspace_id = ? and i.date between ? and ?', [g.ws, lo, hi]
     if request.args.get('ig'):
         a = account_of(request.args['ig'])
         if not a:
-            return jsonify(error='That account is not connected to this workspace.'), 404
+            return jsonify(error='That account is not connected to your team.'), 404
         sql += ' and i.ig_user_id = ?'
         p.append(a['ig_user_id'])
     if request.args.get('status'):
         want = [s for s in request.args['status'].split(',') if s in STATUSES]
         sql += f" and i.status in ({', '.join('?' * len(want))})" if want else ''
         p += want
-    items = [dict(plain(r), late=late(r, t)) for r in rows(sql + ' order by i.date, i.time_ist, i.id', tuple(p))]
+    items = [dict(shown(r), late=late(r, t)) for r in rows(sql + ' order by i.date, i.time_ist, i.id', tuple(p))]
     counts = {s: sum(i['status'] == s for i in items) for s in STATUSES}
     return {'from': lo.isoformat(), 'to': hi.isoformat(), 'items': items, 'counts': counts, 'late': sum(i['late'] for i in items)}
 
@@ -174,7 +196,7 @@ def late(it, t):
 
 @bp.post('/api/planner/items')
 def create_items():
-    if (stop := deny(EDITORS, 'add plan items')):
+    if (stop := deny()):
         return stop
     b = request.get_json(silent=True) or {}
     many = b.get('items') if isinstance(b.get('items'), list) else [b]
@@ -201,7 +223,7 @@ def create_items():
         cols = ['workspace_id', 'created_by', *data]
         r = rows(f"insert into plan_items ({', '.join(cols)}) values ({', '.join('?' * len(cols))}) returning *",
                  (g.ws, who(), *data.values()))[0]
-        out.append(plain(r))
+        out.append(shown(r))
     return ({'items': out, 'warnings': warnings} if isinstance(b.get('items'), list) else {**out[0], 'warnings': warnings}), 201
 
 
@@ -211,12 +233,12 @@ def one_item(iid):
     if not it:
         return jsonify(error='not found'), 404
     cs = rows('select id, author, author_name, kind, body, created_at from plan_comments where item_id = ? and workspace_id = ? order by id', (iid, g.ws))
-    return {**plain(it), 'late': late(it, today()), 'comments': [plain(c) for c in cs]}
+    return {**shown(it), 'late': late(it, today()), 'comments': [plain(c) for c in cs]}
 
 
 @bp.put('/api/planner/items/<int:iid>')
 def edit_item(iid):
-    if (stop := deny(EDITORS, 'edit plan items')):
+    if (stop := deny()):
         return stop
     it = get_item(iid)
     if not it:
@@ -226,7 +248,7 @@ def edit_item(iid):
         return jsonify(error='; '.join(errs)), 400
     data = {k: v for k, v in data.items() if it.get(k) != v}
     if not data:
-        return {**plain(it), 'warnings': warn, 'changed': []}
+        return {**shown(it), 'warnings': warn, 'changed': []}
     reopened = it['status'] == 'approved' and g.role not in APPROVERS and any(k in CONTENT for k in data)
     if reopened:
         data.update(status='in_review', approved_by=None, approved_at=None)
@@ -234,12 +256,12 @@ def edit_item(iid):
              (*data.values(), iid, g.ws))[0]
     if reopened:
         log(iid, 'Content changed after approval: back to in_review.')
-    return {**plain(r), 'warnings': warn, 'changed': sorted(data)}
+    return {**shown({**r, 'picture_at': it['picture_at']}), 'warnings': warn, 'changed': sorted(data)}
 
 
 @bp.delete('/api/planner/items/<int:iid>')
 def delete_item(iid):
-    if (stop := deny(EDITORS, 'delete plan items')):
+    if (stop := deny()):
         return stop
     it = get_item(iid)
     if it and it['status'] == 'approved' and g.role not in APPROVERS:
@@ -248,9 +270,76 @@ def delete_item(iid):
     return {'ok': True}
 
 
+# ---------- pictures ----------
+
+def jpeg(r, cache):
+    if not r:
+        return b'', 404
+    return bytes(r['jpeg']), 200, {'Content-Type': 'image/jpeg', 'Cache-Control': f'private, max-age={cache}', 'X-Content-Type-Options': 'nosniff'}
+
+
+def picture_changed(it):
+    """The picture is part of the content that was approved: when a member changes it, the post needs a new OK."""
+    again = it['status'] == 'approved' and g.role not in APPROVERS
+    run('update plan_items set updated_at = now()' + (", status = 'in_review', approved_by = null, approved_at = null" if again else '') + ' where id = ? and workspace_id = ?', (it['id'], g.ws))
+    if again:
+        log(it['id'], 'Content changed after approval: back to in_review.')
+
+
+@bp.get('/api/planner/items/<int:iid>/picture')
+def picture(iid):
+    return jpeg(row('select jpeg from post_pictures where item_id = ? and workspace_id = ?', (iid, g.ws)), 604800)  # a new picture has a new address
+
+
+@bp.put('/api/planner/items/<int:iid>/picture')
+def save_picture(iid):
+    from PIL import Image
+    from .reports import shrink
+    if (stop := deny()):
+        return stop
+    it = get_item(iid)
+    if not it:
+        return jsonify(error='not found'), 404
+    if (request.content_length or 0) > PICTURE_BODY:
+        return jsonify(error='This picture is too big. Use one under 3 MB.'), 413
+    request.max_content_length = PICTURE_BODY
+    b = request.get_json(silent=True)
+    m = re.fullmatch(r'data:image/(?:png|jpe?g|webp);base64,([A-Za-z0-9+/]+={0,2})', str(b.get('image') or '')) if isinstance(b, dict) else None
+    try:
+        jpg = shrink(base64.b64decode(m[1]), PICTURE, 'JPEG') if m else None
+    except ValueError:
+        jpg = None
+    if not jpg:
+        return jsonify(error='We could not read this picture. Use a JPG, PNG or WebP.'), 400
+    w, h = Image.open(io.BytesIO(jpg)).size
+    at = row('insert into post_pictures (item_id, workspace_id, jpeg, width, height) values (?, ?, ?, ?, ?) on conflict (item_id) do update set '
+             'jpeg = excluded.jpeg, width = excluded.width, height = excluded.height, updated_at = now() returning updated_at', (iid, g.ws, jpg, w, h))['updated_at']
+    picture_changed(it)
+    return {'picture': shown({'id': iid, 'picture_at': at})['picture']}
+
+
+@bp.delete('/api/planner/items/<int:iid>/picture')
+def remove_picture(iid):
+    if (stop := deny()):
+        return stop
+    it = get_item(iid)
+    if not it:
+        return jsonify(error='not found'), 404
+    if it['picture_at']:
+        run('delete from post_pictures where item_id = ? and workspace_id = ?', (iid, g.ws))
+        picture_changed(it)
+    return {'ok': True}
+
+
+def drop_pictures():
+    """Jobs, daily: a picture goes PICTURE_DAYS after its post's date."""
+    n = len(rows('delete from post_pictures p using plan_items i where i.id = p.item_id and i.date <= ? returning p.item_id', (today() - timedelta(days=PICTURE_DAYS),)))
+    return [f"{n} {'picture' if n == 1 else 'pictures'} deleted"]
+
+
 @bp.post('/api/planner/items/<int:iid>/status')
 def set_status(iid):
-    if (stop := deny(EDITORS, 'change status')):
+    if (stop := deny()):
         return stop
     it = get_item(iid)
     if not it:
@@ -260,7 +349,7 @@ def set_status(iid):
     if new not in STATUSES:
         return jsonify(error=f'status must be one of {", ".join(STATUSES)}'), 400
     if new == it['status']:
-        return plain(it)
+        return shown(it)
     if g.role not in APPROVERS and new not in MEMBER_MOVES[it['status']]:
         return jsonify(error=f"Members can move {it['status']} to {', '.join(sorted(MEMBER_MOVES[it['status']])) or 'nothing'}; "
                              'approving or asking for changes needs an owner or admin.'), 403
@@ -281,7 +370,7 @@ def set_status(iid):
     r = rows(f"update plan_items set {', '.join(k + ' = ?' for k in sets)}, updated_at = now() where id = ? and workspace_id = ? returning *",
              (*sets.values(), iid, g.ws))[0]
     log(iid, f"{it['status']} -> {new}" + (f': {note}' if note else ''))
-    return plain(r)
+    return shown({**r, 'picture_at': it['picture_at']})
 
 
 @bp.post('/api/planner/items/<int:iid>/comments')
@@ -339,9 +428,12 @@ def arm_dm_rule(ws, ig, rule_id, media_id):
     return r.get('name') or f'rule {rule_id}'
 
 
+LINK_KEYS = {'ws', 'ig', 'by', 'exp', 'item_ids', 'from', 'to'}  # all that a review link ever carries
+
+
 def _review_secret():
-    s = env('TOKEN_KEY') or env('DASHBOARD_KEY') or env('CRON_SECRET') or 'flowingo-dev-review-key'
-    return s.encode()
+    """The key that signs review links. Without one on the server no link is made and none is accepted: a fixed key in public code would open every plan."""
+    return (env('TOKEN_KEY') or env('DASHBOARD_KEY') or env('CRON_SECRET')).encode()
 
 
 def sign_review(payload):
@@ -352,21 +444,21 @@ def sign_review(payload):
     return f'{body}.{sig}'
 
 
-def verify_review(token):
-    """Return payload dict if valid and unexpired, else None."""
-    try:
-        body, sig = str(token or '').split('.', 1)
-    except ValueError:
-        return None
+def verify_review(token, even_expired=False):
+    """Return payload dict if valid and unexpired, else None. even_expired: only to say who made the link, never to show anything."""
+    body, _, sig = str(token or '').partition('.')
     expected = base64.urlsafe_b64encode(hmac.new(_review_secret(), body.encode(), hashlib.sha256).digest()).rstrip(b'=').decode()
-    if not hmac.compare_digest(sig, expected):
+    if not _review_secret() or not hmac.compare_digest(sig.encode(), expected.encode()):
         return None
     try:
         pad = '=' * (-len(body) % 4)
         payload = json.loads(base64.urlsafe_b64decode(body + pad).decode())
     except Exception:
         return None
-    if not payload.get('exp') or time.time() > float(payload['exp']):
+    # The Instagram login and the Claude connection sign their data with the same key, and outsiders see it in the address: only data made for a review link counts.
+    if not isinstance(payload, dict) or not set(payload) <= LINK_KEYS:
+        return None
+    if not payload.get('exp') or time.time() > float(payload['exp']) and not even_expired:
         return None
     return payload
 
@@ -419,8 +511,8 @@ def match_now():
 @bp.post('/api/planner/items/<int:iid>/arm-dm')
 def attach_dm_code(iid):
     """Attach a [DM:<rule_id>] marker to a planned item so matching arms that rule when the post goes live."""
-    if g.role not in EDITORS:
-        return jsonify(error='Viewers cannot edit planned items.'), 403
+    if (stop := deny()):
+        return stop
     it = row('select id, ig_user_id, caption from plan_items where id = ? and workspace_id = ?', (iid, g.ws))
     if not it:
         return jsonify(error='not found'), 404
@@ -472,83 +564,175 @@ def festivals():
     return {'month': m or 'all', 'festivals': items}
 
 
+# ---------- the client's OK: a private link, no login ----------
+
+SENT = 'sent for approval'                      # in the history of posts that went out with a link
+DECIDE = ('in_review', 'changes', 'approved')   # a client can answer these, and change the answer
+TO_REVIEW = ('idea', 'draft', 'changes')        # sending moves these to in_review
+
+
+def first_name():
+    """Who made the link, for "Asha sent these". None when we only know a label."""
+    n = str((g.get('user') or {}).get('name') or '').split()
+    return n[0][:40] if n and n != ['Owner'] else None
+
+
+def send_for_approval(ids):
+    """Ideas, drafts and posts with a change asked for go to in_review, with a line in their history, all or none. Posts that already wait were sent again:
+    they get a line too, but not twice within an hour (WhatsApp and Copy link are two taps on the same list).
+    -> {id: status} of every chosen post, also of those that stay where they are (approved, posted)."""
+    u = g.get('user') or {}
+    return {r['id']: r['status'] for r in rows(
+        'with picked as (select id, status from plan_items where workspace_id = ? and id = any(?) order by id for update), '  # one order for all: two people sending the same posts wait for each other instead of locking up
+        "moved as (update plan_items i set status = 'in_review', approved_by = null, approved_at = null, updated_at = now() from picked p "
+        "where i.id = p.id and (p.status = any(?) or p.status = 'in_review') returning i.id, p.status as before), "
+        'noted as (insert into plan_comments (item_id, workspace_id, author, author_name, kind, body) '
+        "select m.id, ?, ?, ?, 'status', m.before || ? from moved m where m.before <> 'in_review' "
+        "or not exists (select 1 from plan_comments c where c.item_id = m.id and c.kind = 'status' and c.created_at > now() - interval '1 hour')) "
+        "select p.id, case when m.id is null then p.status else 'in_review' end as status from picked p left join moved m on m.id = p.id",
+        (g.ws, ids, list(TO_REVIEW), g.ws, u.get('email') or '', u.get('name') or '', f' -> in_review: {SENT}'))}
+
+
 @bp.post('/api/planner/review-link')
 def create_review_link():
-    """Create a signed, expiring external client review link (no login seat required)."""
-    if g.role not in EDITORS:
-        return jsonify(error='Viewers cannot create review links.'), 403
+    """{item_ids, days, ig, send} -> a link that shows exactly these posts. send: they go out now, so they move to in_review in the same step.
+    Without item_ids: the posts of a period ({from, to}) that are in review or further, as links did before."""
+    if (stop := deny()):
+        return stop
+    if not _review_secret():
+        return jsonify(error='TOKEN_KEY is not set on the server, so links cannot be signed.'), 500
     b = request.get_json(silent=True) or {}
     try:
         days = min(max(int(b.get('days') or 7), 1), 30)
-        item_ids = [int(x) for x in (b.get('item_ids') or [])] or None
+        want = [int(x) for x in b.get('item_ids') or []] if isinstance(b.get('item_ids') or [], list) else None
+        lo, hi = (date.fromisoformat(str(b[k])).isoformat() if b.get(k) else None for k in ('from', 'to'))
     except (TypeError, ValueError):
-        return jsonify(error='days and item_ids must be valid integers'), 400
+        want = None
+    if want is None or len(want) > 100:
+        return jsonify(error='days must be a number, from and to dates (YYYY-MM-DD), item_ids a list of at most 100 posts'), 400
+    a = account_of(b.get('ig'))
+    if b.get('ig') and not a:
+        return jsonify(error='That account is not connected to your team.'), 404
+    now = {}
+    if want:
+        now = {r['id']: r['status'] for r in rows('select id, status from plan_items where workspace_id = ? and id = any(?)', (g.ws, want))}
+        if not now:
+            return jsonify(error='These posts are not in your plan any more.'), 404
+        if b.get('send'):
+            now = send_for_approval(list(now))
+    elif b.get('send'):
+        return jsonify(error='Pick at least one post to send.'), 400
     exp = int(time.time()) + days * 86400
-    payload = {'ws': g.ws, 'ig': b.get('ig') or None, 'from': b.get('from') or None, 'to': b.get('to') or None,
-               'item_ids': item_ids, 'exp': exp}
-    tok = sign_review(payload)
-    base = (request.host_url or '').rstrip('/')
-    return {'token': tok, 'url': f'{base}/review/?t={tok}',
-            'expires_at': datetime.fromtimestamp(exp, tz=timezone.utc).isoformat()}
+    p = {'ws': g.ws, 'ig': a and a['ig_user_id'], 'by': first_name(), 'exp': exp, **({'item_ids': [i for i in dict.fromkeys(want) if i in now]} if want else {'from': lo, 'to': hi})}
+    tok = sign_review({k: v for k, v in p.items() if v is not None})
+    return {'token': tok, 'url': f'{base_url()}/review/?t={tok}', 'expires_at': datetime.fromtimestamp(exp, tz=timezone.utc).isoformat(),
+            'items': [{'id': i, 'status': now[i]} for i in p['item_ids']] if want else [{'id': i['id'], 'status': i['status']} for i in _review_items(p)]}
 
 
-def _review_items(p):
-    where, args = ['workspace_id = ?'], [p['ws']]
-    if p.get('ig'):
-        where.append('ig_user_id = ?')
-        args.append(p['ig'])
+def _review_items(p, iid=None):
+    """The posts a link shows. Chosen posts: exactly those, unless the team dropped one. A period (links from before the choice): never ideas or drafts."""
+    where, args = ["i.workspace_id = ? and i.status <> 'skipped'"], [p['ws']]
     if p.get('item_ids'):
-        where.append('id = any(?)')
+        where.append('i.id = any(?)')
         args.append(p['item_ids'])
-    if p.get('from'):
-        where.append('date >= ?')
-        args.append(p['from'])
-    if p.get('to'):
-        where.append('date <= ?')
-        args.append(p['to'])
-    return rows(f"select id, ig_user_id, date, time_ist, format, title, pillar, hook, caption, hashtags, cta, status, permalink "
-                f"from plan_items where {' and '.join(where)} order by date, time_ist nulls last, id", tuple(args))
+    else:
+        where.append("i.status not in ('idea', 'draft')")
+        for k, test in (('ig', 'i.ig_user_id = ?'), ('from', 'i.date >= ?'), ('to', 'i.date <= ?')):
+            if p.get(k):
+                where.append(test)
+                args.append(p[k])
+    if iid is not None:
+        where.append('i.id = ?')
+        args.append(iid)
+    return rows('select i.id, i.ig_user_id, i.date, i.time_ist, i.format, i.title, i.pillar, i.hook, i.caption, i.hashtags, i.cta, i.status, i.permalink, pic.updated_at as picture_at '
+                f"from plan_items i left join post_pictures pic on pic.item_id = i.id where {' and '.join(where)} order by i.date, i.time_ist nulls last, i.id", tuple(args))
+
+
+def _review_account(p, items):
+    """Whose posts these are: the account of the posts, else the one the link was made for, else the only one there is. None when that is not clear."""
+    accts = {a['ig_user_id']: a for a in rows('select ig_user_id, username, name, picture from ig_accounts where workspace_id = ?', (p['ws'],))}
+    own = {i['ig_user_id'] for i in items if i['ig_user_id']}
+    if own:
+        return accts.get(own.pop()) if len(own) == 1 else None
+    return accts.get(p.get('ig')) or (next(iter(accts.values())) if len(accts) == 1 else None)
+
+
+def _gone(token):
+    """The link has run out, or part of it is missing. from_name = whom to ask for a new one, when the link is really ours."""
+    return jsonify(error='This link has run out or is not complete. Ask for a new one.', from_name=(verify_review(token, even_expired=True) or {}).get('by')), 404
+
+
+def _closed(status):
+    """The link works, but this post cannot be answered."""
+    why = {'posted': 'This post is already on Instagram.', 'skipped': 'The team has taken this post out of the plan.'}
+    return jsonify(error=why.get(status, 'The team is changing this post right now, so it cannot be answered yet.'), code='not_open'), 409
+
+
+def _review(token, iid):
+    """One post of a link -> (the link's data, the post), or (None, the refusal)."""
+    p = verify_review(token)
+    if not p:
+        return None, _gone(token)
+    if (it := next(iter(_review_items(p, iid)), None)):
+        return p, it
+    return None, _closed('skipped') if iid in (p.get('item_ids') or ()) else (jsonify(error='This post is not part of this link.'), 404)
 
 
 @bp.get('/api/public/review/<token>')
 def public_review(token):
     p = verify_review(token)
     if not p:
-        return jsonify(error='Invalid or expired review link.'), 404
+        return _gone(token)
     items = _review_items(p)
-    ids = [i['id'] for i in items]
     comments = {}
-    if ids:
+    if items:
         for c in rows("select item_id, author_name, kind, body, created_at as at from plan_comments where workspace_id = ? and item_id = any(?) and left(author, 7) = 'client:' order by id",
-                      (p['ws'], ids)):
-            comments.setdefault(c['item_id'], []).append(c)
-    return {'expires_at': datetime.fromtimestamp(p['exp'], tz=timezone.utc).isoformat(),
-            'items': [{**plain(i), 'comments': comments.get(i['id'], [])} for i in items]}
+                      (p['ws'], [i['id'] for i in items])):
+            comments.setdefault(c['item_id'], []).append(plain(c))
+    a, base = _review_account(p, items), f'/api/public/review/{token}'
+    return {'account': a and {'username': a['username'], 'name': a['name'], 'picture': f'{base}/account.jpg' if a['picture'] else None}, 'from_name': p.get('by'),
+            'expires_at': datetime.fromtimestamp(p['exp'], tz=timezone.utc).isoformat(),
+            'items': [{**shown(i, f'{base}/items'), 'comments': comments.get(i['id'], [])} for i in items]}, 200, {'Cache-Control': 'private, no-store'}
+
+
+@bp.get('/api/public/review/<token>/account.jpg')
+def public_review_account(token):
+    """The account's photo as our own small copy: Instagram's address needs a login here and stops working after a while."""
+    import images
+    from .reports import shrink
+    p = verify_review(token)
+    a = p and _review_account(p, _review_items(p))
+    f = images.get(a['picture']) if a and a['picture'] else None
+    jpg = f and shrink(f.read_bytes(), (160, 160), 'JPEG')
+    return jpeg({'jpeg': jpg} if jpg else a and row('select photo as jpeg from bio_pages where workspace_id = ? and ig_user_id = ? and photo is not null', (p['ws'], a['ig_user_id'])), 3600)
+
+
+@bp.get('/api/public/review/<token>/items/<int:iid>/picture')
+def public_review_picture(token, iid):
+    p, _ = _review(token, iid)
+    return jpeg(p and row('select jpeg from post_pictures where item_id = ? and workspace_id = ?', (iid, p['ws'])), 3600)
 
 
 @bp.post('/api/public/review/<token>/items/<int:iid>/decision')
 def public_review_decision(token, iid):
-    p = verify_review(token)
+    p, it = _review(token, iid)
     if not p:
-        return jsonify(error='Invalid or expired review link.'), 404
-    allowed = {i['id']: i for i in _review_items(p)}
-    if iid not in allowed:
-        return jsonify(error='Item not found in this review link.'), 404
+        return it
     b = request.get_json(silent=True) or {}
     decision = b.get('decision')
     if decision not in ('approved', 'changes'):
         return jsonify(error='decision must be approved or changes'), 400
     note = str(b.get('note') or '').strip()[:1000]
     if decision == 'changes' and not note:
-        return jsonify(error='A note is required when requesting changes.'), 400
+        return jsonify(error='Say in a few words what should change.'), 400
     name = str(b.get('name') or 'Client').strip()[:80]
-    old = allowed[iid]['status']
-    if decision == 'approved':
-        run("update plan_items set status = 'approved', approved_by = ?, approved_at = now(), updated_at = now() where id = ? and workspace_id = ?",
-            (f'client:{name}', iid, p['ws']))
-    else:
-        run("update plan_items set status = 'changes', updated_at = now() where id = ? and workspace_id = ?", (iid, p['ws']))
-    body = f'{old} -> {decision}' + (f': {note}' if note else ' (via client review link)')
+    ok = decision == 'approved'
+    if ok and row("select 1 as x from plan_items where id = ? and status = 'approved' and left(approved_by, 7) = 'client:'", (iid,)):  # a second tap
+        return {'ok': True, 'item_id': iid, 'status': decision}
+    if not rows('update plan_items set status = ?, approved_by = ?, approved_at = ' + ('now()' if ok else 'null') + ', updated_at = now() where id = ? and workspace_id = ? and status = any(?) returning id as x',
+                (decision, f'client:{name}' if ok else None, iid, p['ws'], list(DECIDE))):
+        return _closed(it['status'])
+    body = f"{it['status']} -> {decision}" + (f': {note}' if note else ' (via client review link)')
     run('insert into plan_comments (item_id, workspace_id, author, author_name, kind, body) values (?, ?, ?, ?, ?, ?)',
         (iid, p['ws'], f'client:{name}', name, 'status', body))
     return {'ok': True, 'item_id': iid, 'status': decision}
@@ -556,15 +740,13 @@ def public_review_decision(token, iid):
 
 @bp.post('/api/public/review/<token>/items/<int:iid>/comments')
 def public_review_comment(token, iid):
-    p = verify_review(token)
+    p, it = _review(token, iid)
     if not p:
-        return jsonify(error='Invalid or expired review link.'), 404
-    if iid not in {i['id'] for i in _review_items(p)}:
-        return jsonify(error='Item not found in this review link.'), 404
+        return it
     b = request.get_json(silent=True) or {}
     body = str(b.get('body') or '').strip()[:1000]
     if not body:
-        return jsonify(error='comment body is required'), 400
+        return jsonify(error='Write a few words first.'), 400
     name = str(b.get('name') or 'Client').strip()[:80]
     run('insert into plan_comments (item_id, workspace_id, author, author_name, kind, body) values (?, ?, ?, ?, ?, ?)',
         (iid, p['ws'], f'client:{name}', name, 'comment', body))
@@ -582,7 +764,7 @@ def summary():
     end = (start + timedelta(days=32)).replace(day=1)
     a = account_of(request.args.get('ig')) if request.args.get('ig') else None
     if request.args.get('ig') and not a:
-        return jsonify(error='That account is not connected to this workspace.'), 404
+        return jsonify(error='That account is not connected to your team.'), 404
     q, p = 'select * from plan_items where workspace_id = ? and date >= ? and date < ?', [g.ws, start, end]
     if a:
         q += ' and ig_user_id = ?'
@@ -734,7 +916,7 @@ def rules(lang, emoji, v=None):
 
 @bp.post('/api/planner/ai/ideas')
 def ai_ideas():
-    if (stop := deny(EDITORS, 'use the AI planner')):
+    if (stop := deny()):
         return stop
     b = request.get_json(silent=True) or {}
     t = today()
@@ -748,7 +930,7 @@ def ai_ideas():
     count = max(1, min(int(b.get('count') or 8), 30))
     a = account_of(b.get('ig')) if b.get('ig') else None
     if b.get('ig') and not a:
-        return jsonify(error='That account is not connected to this workspace.'), 404
+        return jsonify(error='That account is not connected to your team.'), 404
     about = str(b.get('about') or '').strip()[:1500]
     v = brand.voice(g.ws, a['ig_user_id']) if a else None
     ws = row('select name, persona from workspaces where id = ?', (g.ws,)) or {}
@@ -784,7 +966,7 @@ def ai_ideas():
         saved = []
         for i in good:
             cols = ['workspace_id', 'created_by', 'ig_user_id', 'status', *i]
-            saved.append(plain(rows(f"insert into plan_items ({', '.join(cols)}) values ({', '.join('?' * len(cols))}) returning *",
+            saved.append(shown(rows(f"insert into plan_items ({', '.join(cols)}) values ({', '.join('?' * len(cols))}) returning *",
                                     (g.ws, who(), a and a['ig_user_id'], 'idea', *i.values()))[0]))
         out['saved'] = saved
     return out
@@ -792,7 +974,7 @@ def ai_ideas():
 
 @bp.post('/api/planner/ai/write')
 def ai_write():
-    if (stop := deny(EDITORS, 'use the AI writer')):
+    if (stop := deny()):
         return stop
     b = request.get_json(silent=True) or {}
     it = get_item(int(b['item_id'])) if str(b.get('item_id') or '').isdigit() else None
@@ -835,8 +1017,9 @@ def ai_write():
                 sets['status'] = 'draft'
             if it['status'] == 'approved' and g.role not in APPROVERS and any(k in CONTENT for k in sets):
                 sets.update(status='in_review', approved_by=None, approved_at=None)
-        out['item'] = plain(rows(f"update plan_items set {', '.join(k + ' = ?' for k in sets)}, updated_at = now() where id = ? and workspace_id = ? returning *",
-                                 (*sets.values(), it['id'], g.ws))[0])
+        r = rows(f"update plan_items set {', '.join(k + ' = ?' for k in sets)}, updated_at = now() where id = ? and workspace_id = ? returning *",
+                 (*sets.values(), it['id'], g.ws))[0]
+        out['item'] = shown({**r, 'picture_at': it['picture_at']})
     return out
 
 
@@ -856,11 +1039,19 @@ def _test():
     assert 'approved' not in set().union(*MEMBER_MOVES.values()) and 'changes' not in set().union(*MEMBER_MOVES.values())
     assert extract_dm_codes('Comment LINK [DM:7] for details [DM:12]') == [7, 12]
     assert extract_dm_codes('No codes here') == []
+    global _review_secret
+    _review_secret = lambda: b'test'
     tok = sign_review({'ws': 1, 'ig': '123', 'item_ids': [4, 5], 'exp': int(time.time()) + 3600})
     vp = verify_review(tok)
     assert vp and vp['ws'] == 1 and vp['item_ids'] == [4, 5]
     assert verify_review(tok + 'x') is None
     assert verify_review(sign_review({'ws': 1, 'exp': int(time.time()) - 10})) is None
+    assert all(verify_review(x) is None for x in ('', 'x', None, '.', tok.split('.')[0], tok.split('.')[0] + '.', tok[:-1] + '₹'))
+    assert all(verify_review(sign_review({'ws': 1, 'exp': int(time.time()) + 60, **x})) is None for x in ({'mode': 'optin', 'n': 'x'}, {'uid': 'u', 'r': 'x', 'from': 'home'}, {'t': 'mcp_code'}))  # signed by us, but not a review link
+    _review_secret = lambda: b''
+    assert verify_review(sign_review({'ws': 1, 'exp': int(time.time()) + 3600})) is None  # no key on the server: nothing is accepted
+    pic = shown({'id': 7, 'date': d, 'picture_at': datetime(2026, 12, 10, tzinfo=timezone.utc)})
+    assert pic == {'id': 7, 'date': '2026-12-10', 'picture': '/api/planner/items/7/picture?v=1796860800000'} and shown({'id': 7})['picture'] is None, pic
     print('planner module self-check OK')
 
 

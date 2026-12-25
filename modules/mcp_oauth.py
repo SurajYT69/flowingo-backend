@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, redirect, request
 from .common import base_url, env, row, rows, run, sign, unsign
 from . import auth
+from .legal import card
 
 bp = Blueprint('mcp_oauth', __name__)
 SCOPES = ('read', 'write')
@@ -85,24 +86,6 @@ def _issue_pair(client_id, ws, uid, role, scope):
         (_hash(refresh), 'refresh', client_id, ws, uid, role, scope, now + timedelta(seconds=REFRESH_TTL_S)))
     return {'access_token': access, 'token_type': 'Bearer', 'expires_in': ACCESS_TTL_S,
             'refresh_token': refresh, 'scope': scope}
-
-
-def _page(title, body_html, status=200):
-    doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(title)} — Flowingo MCP</title>
-<style>
-body{{font-family:system-ui,-apple-system,sans-serif;background:#FAFAFA;color:#14121F;margin:0;padding:32px 16px;display:flex;justify-content:center}}
-.card{{background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:14px;max-width:460px;width:100%;padding:28px;box-shadow:0 4px 20px rgba(0,0,0,.04)}}
-h1{{font-size:19px;margin:0 0 8px}} p,li{{font-size:14px;color:#3A3A44;line-height:1.5}}
-label{{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}}
-input[type=password],select{{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid rgba(0,0,0,.15);border-radius:9px;font-size:14px}}
-.row{{margin:14px 0;display:flex;gap:10px}}
-.btn{{background:#14121F;color:#fff;border:0;border-radius:10px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer}}
-.btn.alt{{background:#fff;color:#14121F;border:1px solid rgba(0,0,0,.15);text-decoration:none;display:inline-block}}
-.err{{background:#FEF3F2;color:#B42318;border:1px solid #FECDCA;border-radius:10px;padding:10px 12px;font-size:13px;margin:12px 0}}
-.meta{{font-size:12px;color:#6E6E73;margin-top:14px}}
-</style></head><body><div class="card">{body_html}</div></body></html>"""
-    return doc, status, {'Content-Type': 'text/html; charset=utf-8'}
 
 
 # ---------- Discovery metadata ----------
@@ -183,38 +166,45 @@ def _check_authorize_params(args):
     return cl, None
 
 
+ROLE_WORDS = {'owner': 'you own it', 'admin': 'you manage it', 'member': 'you can write', 'viewer': 'you can look'}
+
+
+def _broken(why):
+    return card('This link is not complete', f'<h1>This link is not complete</h1><p>Go back to the app you came from and start again.</p><p class="meta">For its makers: {html.escape(why)}</p>', 400)
+
+
 @bp.get('/oauth/authorize')
 def authorize_get():
     cl, err = _check_authorize_params(request.args)
     if err:
-        return _page('Invalid request', f'<h1>Invalid OAuth request</h1><div class="err">{html.escape(err)}</div>', 400)
+        return _broken(err)
     user, ms = _current_user_and_workspaces()
     hidden = ''.join(f'<input type="hidden" name="{k}" value="{html.escape(request.args.get(k, ""))}">'
                      for k in ('client_id', 'redirect_uri', 'response_type', 'scope', 'state', 'code_challenge', 'code_challenge_method'))
     cname = html.escape(cl.get('client_name') or cl['client_id'])
-    req_scope = html.escape(request.args.get('scope') or 'read write')
+    may_write = 'write' in (request.args.get('scope') or 'read write')
     if not user or not ms:
-        return _page(
-            'Authorize ' + cname,
-            f'<h1>Connect {cname} to Flowingo</h1>'
-            '<p>Sign in with your workspace dashboard key (or sign into Flowingo first in this browser) to approve access.</p>'
+        return card(
+            f'Allow {cname}',
+            f'<h1>Let {cname} use Flowingo?</h1>'
+            f'<p>{cname} asks to {"look at your data in Flowingo and to change things there" if may_write else "look at your data in Flowingo"}.</p>'
+            '<p><a href="/login/" target="_blank" rel="noopener">Sign in to Flowingo</a> in this browser first and then open this page again. Or type the access key of your team.</p>'
             f'<form method="post" action="/oauth/authorize">{hidden}'
-            '<label>Dashboard key</label><input type="password" name="dashboard_key" required placeholder="Enter DASHBOARD_KEY">'
-            '<div class="row"><button class="btn" type="submit">Approve access</button></div>'
-            f'<p class="meta">Requested permissions: <b>{req_scope}</b></p></form>',
+            '<label>Access key<input type="password" name="dashboard_key" required autocomplete="current-password"></label>'
+            f'<button type="submit">Allow {cname}</button></form>',
         )
-    opts = ''.join(f'<option value="{m["workspace_id"]}">{html.escape(m["name"])} ({html.escape(m["role"])})</option>' for m in ms)
-    return _page(
-        'Authorize ' + cname,
-        f'<h1>Connect {cname} to Flowingo</h1>'
-        f'<p>Signed in as <b>{html.escape(user.get("email") or user.get("name") or "Owner")}</b>.</p>'
+    opts = ''.join(f'<option value="{m["workspace_id"]}">{html.escape(m["name"])}, {ROLE_WORDS.get(m["role"], html.escape(m["role"]))}</option>' for m in ms)
+    return card(
+        f'Allow {cname}',
+        f'<h1>Let {cname} use your Flowingo team?</h1>'
+        f'<p>It can look at your numbers, posts, messages, contacts and creators. You are signed in as <b>{html.escape(user.get("email") or user.get("name") or "Owner")}</b>.</p>'
         f'<form method="post" action="/oauth/authorize">{hidden}'
-        f'<label>Workspace</label><select name="workspace_id">{opts}</select>'
-        f'<label><input type="checkbox" name="allow_write" value="1" {"checked" if "write" in (request.args.get("scope") or "read write") else ""}> Allow write actions (create paused rules, update planner/campaigns)</label>'
+        f'<label>Team<select name="workspace_id">{opts}</select></label>'
+        f'<label class="check"><input type="checkbox" name="allow_write" value="1" {"checked" if may_write else ""}><span>It may also change things: plan posts, update campaigns, answer messages, make auto-replies and switch them on or off</span></label>'
         '<input type="hidden" name="consent_form" value="1">'
-        '<div class="row"><button class="btn" type="submit">Approve</button>'
-        '<button class="btn alt" type="submit" name="deny" value="1">Cancel</button></div>'
-        '<p class="meta">Access tokens expire in 1 hour and can be revoked anytime from Flowingo.</p></form>',
+        f'<div class="row"><button type="submit">Allow {cname}</button>'
+        '<button class="alt" type="submit" name="deny" value="1">Do not allow</button></div>'
+        '<p class="meta">An owner or admin of your team can take this access away at any time in Flowingo, under Settings.</p></form>',
     )
 
 
@@ -222,7 +212,7 @@ def authorize_get():
 def authorize_post():
     cl, err = _check_authorize_params(request.form)
     if err:
-        return _page('Invalid request', f'<h1>Invalid OAuth request</h1><div class="err">{html.escape(err)}</div>', 400)
+        return _broken(err)
     ru = request.form.get('redirect_uri', '')
     state = request.form.get('state', '')
     if request.form.get('deny'):
@@ -233,7 +223,7 @@ def authorize_post():
         dk = (request.form.get('dashboard_key') or '').strip()
         want = env('DASHBOARD_KEY')
         if not (want and hmac.compare_digest(dk.encode(), want.encode())):
-            return _page('Unauthorized', '<h1>Sign in required</h1><div class="err">Invalid dashboard key or expired session.</div>', 401)
+            return card('Not allowed yet', '<h1>That did not work</h1><p class="err">The access key is not right, or your sign-in has run out.</p><p>Go back and try again, or sign in to Flowingo in this browser first.</p>', 401)
         user, ms = {'id': 'legacy-owner', 'email': '', 'name': 'Owner'}, [{'workspace_id': 1, 'role': 'owner', 'name': 'Flowingo'}]
     want_ws = request.form.get('workspace_id')
     cur = next((m for m in ms if str(m['workspace_id']) == str(want_ws)), ms[0])
@@ -242,7 +232,7 @@ def authorize_post():
         scope_in = 'read'
     scope = _clean_scopes(scope_in, role=cur['role'])
     if not env('TOKEN_KEY'):
-        return _page('Server error', '<div class="err">TOKEN_KEY is not configured.</div>', 503)
+        return card('Not possible right now', '<h1>Not possible right now</h1><p>Flowingo cannot give out access at the moment. Nothing was changed.</p><p class="meta">For the owner of this server: TOKEN_KEY is not configured.</p>', 503)
     code = sign({'t': 'mcp_code', 'cid': cl['client_id'], 'ru': ru, 'cc': request.form.get('code_challenge'),
                  'ws': int(cur['workspace_id']), 'uid': str(user['id']), 'role': cur['role'], 'scope': scope}, ttl=300)
     q = {'code': code, **({'state': state} if state else {})}
@@ -288,7 +278,7 @@ def token_endpoint():
 @bp.get('/api/mcp/tokens')
 def list_tokens():
     if g.role not in ('owner', 'admin'):
-        return jsonify(error='Only owner or admin can view MCP OAuth tokens.'), 403
+        return jsonify(error='Only an owner or admin of your team can see this.'), 403
     rs = rows(
         'select t.client_id, c.client_name, t.user_id, t.role, t.scope, t.kind, t.created_at, t.expires_at '
         'from mcp_oauth_tokens t left join mcp_oauth_clients c on c.client_id = t.client_id '
@@ -301,7 +291,7 @@ def list_tokens():
 @bp.delete('/api/mcp/tokens/<client_id>')
 def revoke_client_tokens(client_id):
     if g.role not in ('owner', 'admin'):
-        return jsonify(error='Only owner or admin can revoke MCP OAuth tokens.'), 403
+        return jsonify(error='You can look at this, but not change it. Ask an owner or admin of your team.' if g.role == 'viewer' else 'Only an owner or admin of your team can do this.'), 403
     run('update mcp_oauth_tokens set revoked_at = now() where workspace_id = ? and client_id = ? and revoked_at is null',
         (g.ws, client_id))
     return {'ok': True, 'client_id': client_id}

@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "./api";
 import { toast } from "@/components/ui/toast";
+import { plainError } from "./errors";
+import { clock, compact, dayName, istDay } from "./format";
 
 /* ---------- types ---------- */
 export type Impact = "high" | "medium" | "opportunity";
@@ -11,10 +13,13 @@ export interface AuditAccount { username: string; picture: string | null; client
 export interface AuditList { accounts: AuditAccount[]; left_today: number; daily_limit: number; connected: string[] }
 export interface AuditPost { id: string; date: string; kind: string; url: string; thumb: string | null; likes: number | null; comments: number | null; views: number | null; er_pct: number | null }
 export interface AuditRival { username: string; error?: string; followers?: number | null; er_median_pct?: number | null; reel_views_median?: number | null; posts_per_week?: number | null; reel_share?: number | null }
+/** One line of the check, passed or not: the passed ones are "what is already good". */
+export interface AuditCheck { check: string; ok: boolean; detail: string; area: string; weight: number }
 export interface AuditResult {
   username: string; audited_at: string; level: number; account_type_guess: "brand" | "creator"; name: string | null; picture: string | null;
   overall_score: number | null; section_scores: Record<string, number | null>;
-  profile: { name: string; name_chars: number; biography: string; bio_chars: number; website: string | null };
+  profile: { name: string; name_chars: number; biography: string; bio_chars: number; website: string | null; username?: string; keywords_from_captions?: string[]; top_hashtags?: string[] };
+  profile_checks?: AuditCheck[]; content_checks?: AuditCheck[];
   engagement: { er_median_pct: number | null; benchmark_er_pct: number | null; benchmark_basis: string };
   findings: { key: string; area: string; issue: string; impact: Impact; basis: string | null }[];
   posts: AuditPost[]; competitors: AuditRival[];
@@ -44,6 +49,14 @@ export interface Report {
 export interface Brand { name: string; logo: string | null }
 export interface SavedReport { id: number; month: string; created_at: string; expires_at: string; state: "live" | "expired" | "off"; opens: number; last_open_at: string | null; url: string | null }
 export interface PublicReport { report: Report; note: string; brand: Brand; expires_at: string; made_at: string }
+export interface ReportDetail extends SavedReport { note: string; brand: Brand; report: Report }
+/** One connected account on the Clients page: last month's report, posts that wait for an OK, the profile score. */
+export interface Client {
+  ig: string; username: string; name?: string | null; picture: string | null;
+  report: { state: "sent" | "none"; id?: number; sent_at?: string; opens?: number; last_open_at?: string | null; url?: string | null };
+  waiting_posts: { count: number; since: string | null }; score: { score: number; previous: number | null; at: string } | null;
+}
+export interface ClientList { month: string; clients: Client[] }
 
 export type VoiceKey = "interactions" | "posts" | "views";
 export interface VoiceRow { username: string; own: boolean; picture?: string | null; at_least: boolean; posts: number; interactions: number; views: number;
@@ -54,20 +67,71 @@ export interface Weekly { from: string; to: string; lines: string[]; competitors
 /* ---------- words ---------- */
 export const KIND: Record<string, string> = { reel: "Reel", carousel: "Carousel", photo: "Photo", video: "Video", story: "Story" };
 export const KINDS: Record<string, string> = { reel: "Reels", carousel: "Carousels", photo: "Photos", video: "Videos", story: "Stories" };
-export const AREA: Record<string, string> = { profile: "Profile", content: "Content", engagement: "Engagement", growth: "Growth", authenticity: "Follower quality", reach: "Reach" };
+export const AREA: Record<string, string> = { profile: "Profile", content: "Content", engagement: "Engagement", growth: "Growth", authenticity: "Real followers", reach: "People reached" };
 const SHARE: Record<string, string> = { hook_question: "Opens with a question", hook_number: "Opens with a number", hook_you: "Speaks to the reader", "hook_short (<=8 words)": "Opens in eight words or fewer",
   cta_in_caption: "Asks people to do something", collab_or_mention: "Mentions another account", sponsored: "Paid partnership" };
-/** The engine's pattern keys in plain words: "time_ist: 18-21 (62% of top posts vs 20% of weakest)" -> "Posted 18 to 21 (62% ...)". */
+/** A three-hour block, Indian time: "18-21" is "6 to 9 pm", "09-12" is "9 am to 12 noon". */
+export function hours(block: string) {
+  const [a, b] = block.split("-").map((h) => (Number(h) % 24 ? clock(`${Number(h)}:00`) : "midnight"));
+  return `${/[ap]m$/.test(a) && a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a} to ${b}`;
+}
+/** The Instagram names in what someone typed or pasted: "@rivalchai, instagram.com/kadakcafe" is two names. */
+export const igNames = (text: string) =>
+  [...new Set(text.toLowerCase().split(/[\s,]+/).map((w) => w.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//, "").replace(/^@/, "").replace(/[/?].*$/, "").replace(/\.+$/, "")).filter(Boolean))];
+/** The engine's pattern keys in plain words: "time_ist: 18-21 (62% of top posts vs 20% of weakest)" -> "Posted 6 to 9 pm (62% ...)". */
 export function patternText(s: string) {
   const m = s.match(/^(.*) (\(\d+(?:\.\d+)?% of .*\))$/), key = m ? m[1] : s, rest = m ? " " + m[2].replace(" vs ", ", ") : "";
   const [k, v] = key.split(/: (.*)/);
-  const words = k === "time_ist" ? `Posted ${v.replace("-", " to ")}` : k === "day" ? `Posted on a ${v === "weekend" ? "weekend" : "weekday"}` : k === "format" ? `${KINDS[v] || v}`
+  const words = k === "time_ist" ? `Posted ${hours(v)}` : k === "day" ? `Posted on a ${v === "weekend" ? "weekend" : "weekday"}` : k === "format" ? `${KINDS[v] || v}`
     : k === "caption" ? `${v.split(" (")[0].replace(/^./, (c) => c.toUpperCase())} caption` : SHARE[key] || SHARE[k] || key.replace(/_/g, " ");
   return words + rest;
 }
 export const monthName = (m: string, short = false) => new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: short ? "short" : "long", year: "numeric" });
 export const prevMonth = (m: string) => { const d = new Date(m + "-01T00:00:00"); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 export const longDate = (d: string) => new Date(d.length === 10 ? d + "T00:00:00" : d).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+
+/** "November": the month without its year. */
+export const monthWord = (m: string) => monthName(m).split(" ")[0];
+/** A number and its word stay on one line. */
+const count = (n: number, one: string, more = one + "s") => `${compact(n)}\u00a0${n === 1 ? one : more}`;
+/** "opened 4 times", "opened once", "not opened yet". */
+export const openedWord = (n?: number) => (!n ? "not opened yet" : n === 1 ? "opened once" : `opened ${n} times`);
+/** "today", "yesterday", "Tuesday", "12 Dec": how people say when something happened. */
+export function dayWord(at: string) {
+  const d = istDay(at), off = Math.round((+new Date(istDay() + "T00:00:00Z") - +new Date(d + "T00:00:00Z")) / 864e5);
+  if (off <= 0) return "today";
+  if (off === 1) return "yesterday";
+  return off < 7 ? new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" }) : dayName(d).split(" ").slice(1).join(" ");
+}
+/** The day a report went out: "today", "yesterday", "21 Dec". It is looked up later, so a date says more than a weekday. */
+export const sentDay = (at: string) => { const w = dayWord(at); return w === "today" || w === "yesterday" ? w : dayName(istDay(at)).split(" ").slice(1).join(" "); };
+/** A month next to the one before: "12% up". Small numbers get the plain difference, because a percentage shouts. Null: nothing to compare with. */
+export function versus(cur: number | null | undefined, prev: number | null | undefined) {
+  if (cur == null || prev == null) return null;
+  const diff = cur - prev, pc = prev >= 100 ? Math.round((100 * Math.abs(diff)) / prev) : null;
+  if (!diff || pc === 0) return "about the same";
+  return pc == null ? `${compact(Math.abs(diff))} ${diff > 0 ? "more" : "fewer"}` : `${pc.toLocaleString("en-IN")}% ${diff > 0 ? "up" : "down"}`;
+}
+/** The month in plain sentences, written from the report's own numbers, so links sent long ago read the same as new ones.
+    `fits`: can a caption be shown here? The PDF has no Hindi letters, it then names the post without its caption. */
+export function reportWords(r: Report, fits: (caption: string) => boolean = () => true): { views?: string; followers?: string; posts?: string; dms?: string } {
+  const m = r.metrics, p = r.posts, d = r.dms, was = monthWord(prevMonth(r.month)), out: ReturnType<typeof reportWords> = {};
+  if (m?.views != null) {
+    const v = versus(m.views, (m.previous?.views ?? 0) >= 100 ? m.previous?.views : null);
+    out.views = `${count(m.views, "view")} in ${monthWord(r.month)}${r.running ? " so far" : ""}` + (!v ? "" : v === "about the same" ? `, about the same as in ${was}` : `, ${v.replace("up", "more").replace("down", "fewer")} than in ${was}`);
+  }
+  if (m?.followers_gained != null && m.followers != null) {
+    const g = m.followers_gained;
+    out.followers = g ? `${compact(Math.abs(g))} ${g > 0 ? "new" : "fewer"} ${Math.abs(g) === 1 ? "follower" : "followers"}, ${compact(m.followers)} in total` : `Followers stayed at ${compact(m.followers)}`;
+  }
+  if (p) {
+    const top = p.best[0], cap = (top?.caption || "").trim();
+    const name = !fits(cap) ? "" : cap.length > 60 ? cap.slice(0, 60).replace(/\s+\S*$/, "") + "…" : cap;
+    out.posts = !p.count ? "No posts went out" : `${count(p.count, "post")} went out` + (p.count > 1 && top?.interactions ? `. The strongest was the ${(KIND[top.kind] || "post").toLowerCase()}${name ? ` “${name}”` : ""} on ${longDate(top.date).replace(/ \d{4}$/, "").replace(" ", "\u00a0")}` : "");
+  }
+  if (d?.messages) out.dms = `${count(d.messages, "message")} went to ${count(d.people, "person", "people")}` + (d.leads ? `, ${compact(d.leads)} left a contact` : "");
+  return out;
+}
 
 /* ---------- hooks ---------- */
 const e = encodeURIComponent;
@@ -78,11 +142,12 @@ export const useAuditRun = (u: string, id: number | null, on = true) =>
 export function useAuditMutations() {
   const qc = useQueryClient();
   const done = () => { qc.invalidateQueries({ queryKey: ["audits"] }); qc.invalidateQueries({ queryKey: ["audit"] }); };
-  const fail = (x: Error) => toast(x.message);
+  const fail = (x: Error) => toast(plainError(x));
   return {
-    run: useMutation({ mutationFn: (b: { handle: string }) => call<{ username: string; id: number; score: number | null }>("/api/audits", { method: "POST", body: b }), onSuccess: done, onError: fail }),
+    // A failed check is explained on the page, beside the button that started it.
+    run: useMutation({ mutationFn: (b: { handle: string }) => call<{ username: string; id: number; score: number | null }>("/api/audits", { method: "POST", body: b }), onSuccess: done }),
     client: useMutation({ mutationFn: (b: { u: string; competitors: string; notes?: string }) => call(`/api/audits/${e(b.u)}/client`, { method: "PUT", body: { competitors: b.competitors, notes: b.notes } }),
-      onSuccess: () => { done(); toast("Saved. The next audit compares with these accounts"); }, onError: fail }),
+      onSuccess: (_, b) => { done(); toast(b.competitors ? "Saved. The next check compares with these accounts" : "Saved"); }, onError: fail }),
     remove: useMutation({ mutationFn: (u: string) => call(`/api/audits/${e(u)}`, { method: "DELETE" }), onSuccess: () => { done(); toast("Removed"); }, onError: fail }),
   };
 }
@@ -91,15 +156,20 @@ const RQ = (ig: string | undefined, month: string, s: Section[]) => `/api/report
 export const useReports = (ig?: string, on = true) => useQuery({ queryKey: ["reports", ig], queryFn: () => call<{ reports: SavedReport[]; brand: Brand }>(`/api/reports?ig=${ig}`), enabled: on && !!ig, staleTime: 30_000 });
 export const useReportPreview = (ig: string | undefined, month: string, s: Section[], on = true) =>
   useQuery({ queryKey: ["report-preview", ig, month, s.join()], queryFn: () => call<Report>(RQ(ig, month, s)), enabled: on && !!ig && s.length > 0, staleTime: 60_000, placeholderData: (p, q) => (q?.queryKey[1] === ig ? p : undefined) });
+/** One saved report with its frozen numbers and its note: exactly what the link shows. */
+export const useReport = (id?: number) => useQuery({ queryKey: ["reports", "one", id], queryFn: () => call<ReportDetail>(`/api/reports/${id}`), enabled: id != null, staleTime: Infinity });
+export const useClients = (on = true) => useQuery({ queryKey: ["clients"], queryFn: () => call<ClientList>("/api/clients"), enabled: on, staleTime: 30_000 });
 export function useReportMutations(ig?: string) {
   const qc = useQueryClient();
-  const done = () => qc.invalidateQueries({ queryKey: ["reports", ig] });
-  const onError = (x: Error) => toast(x.message);
+  // Clients and Home count the reports too.
+  const done = () => { for (const k of [["reports", ig], ["clients"], ["attention"]]) qc.invalidateQueries({ queryKey: k }); };
+  const onError = (x: Error) => toast(plainError(x));
   const post = (path: string, body?: unknown) => call<SavedReport>(path, { method: "POST", body: body ?? {} });
   return {
-    create: useMutation({ mutationFn: (b: { month: string; sections: Section[]; note: string; days: number }) => post("/api/reports", { ig, ...b }), onSuccess: done, onError }),
+    /** No toast on failure: the button that makes the link says it. */
+    create: useMutation({ mutationFn: (b: { month: string; sections: Section[]; note: string; days: number }) => post("/api/reports", { ig, ...b }), onSuccess: done }),
     renew: useMutation({ mutationFn: (b: { id: number; days: number }) => post(`/api/reports/${b.id}/link`, { days: b.days }), onSuccess: () => { done(); toast("New link made. The old one no longer works"); }, onError }),
-    revoke: useMutation({ mutationFn: (id: number) => post(`/api/reports/${id}/revoke`), onSuccess: () => { done(); toast("Link turned off"); }, onError }),
+    revoke: useMutation({ mutationFn: (id: number) => post(`/api/reports/${id}/revoke`), onSuccess: () => { done(); toast("The link is off. Nobody can open the report any more"); }, onError }),
     remove: useMutation({ mutationFn: (id: number) => call(`/api/reports/${id}`, { method: "DELETE" }), onSuccess: () => { done(); toast("Report deleted"); }, onError }),
     brand: useMutation({ mutationFn: (b: { name?: string; logo?: string | null }) => call<Brand>("/api/reports/brand", { method: "PUT", body: { ig, ...b } }), onSuccess: done, onError }),
   };
@@ -153,7 +223,8 @@ const finding = (key: string, area: string, issue: string, impact: Impact, basis
 function demoResult(at: string): AuditResult {
   return {
     username: "chaiandcode", audited_at: at, level: 1, account_type_guess: "brand", name: "Chai & Code", picture: null, overall_score: 71, section_scores: { profile: 58, content: 82, engagement: 91, growth: 64, authenticity: 100, reach: null },
-    profile: { name: "Chai & Code", name_chars: 11, biography: "Small batch chai, brewed slowly", bio_chars: 31, website: null },
+    profile: { name: "Chai & Code", name_chars: 11, biography: "Small batch chai, brewed slowly", bio_chars: 31, website: null, username: "chaiandcode", keywords_from_captions: ["chai", "masala", "kulhad", "winter", "blend"], top_hashtags: ["masalachai", "winterblend", "chai"] },
+    content_checks: ["active", "consistency", "hashtag_cap", "format_variety"].map((check) => ({ check, ok: true, detail: "", area: "content", weight: 1 })),
     engagement: { er_median_pct: 4.8, benchmark_er_pct: 0.48, benchmark_basis: "brand accounts" },
     findings: [
       finding("name_keyword", "profile", "Name field has no niche/search keyword", "high", "Instagram search matches username, name field, bio, captions, hashtags, locations (Sprout Social, Later)"),
@@ -180,6 +251,14 @@ export function demoAudits(): AuditList {
     { username: "chaiandcode", picture: null, client: true, competitors: ["rivalchai", "bluebrew.in"], audits: 3, last: d.runs[0], previous: d.runs[1] },
     { username: "bluebrew.in", picture: null, client: false, competitors: [], audits: 1, last: { ...demoRun(4, 6, 58, {}, 38_900, 8), er_pct: 1.9 }, previous: null }] };
 }
+/** Three invented clients: one report sent, two to send. */
+export const demoClients = (): ClientList => ({
+  month: prevMonth(istDay().slice(0, 7)),
+  clients: [
+    { ig: "demo-1", username: "chaiandcode", name: "Chai & Code", picture: null, report: { state: "sent", id: 2, sent_at: back(3).toISOString(), opens: 4, last_open_at: back(1).toISOString(), url: "https://example.com/client-report/sample" }, waiting_posts: { count: 2, since: back(2).toISOString() }, score: { score: 71, previous: 64, at: back(1).toISOString() } },
+    { ig: "demo-2", username: "mitti.demo", name: "Mitti Pottery", picture: null, report: { state: "none" }, waiting_posts: { count: 0, since: null }, score: { score: 64, previous: null, at: back(6).toISOString() } },
+    { ig: "demo-3", username: "looms.demo", name: "Looms of Kutch", picture: null, report: { state: "none" }, waiting_posts: { count: 1, since: back(0).toISOString() }, score: { score: 80, previous: 78, at: back(9).toISOString() } }],
+});
 export const demoSaved = (): SavedReport[] => [
   { id: 2, month: prevMonth(iso(new Date()).slice(0, 7)), created_at: back(3).toISOString(), expires_at: back(-27).toISOString(), state: "live", opens: 4, last_open_at: back(1).toISOString(), url: "https://example.com/client-report/sample" },
   { id: 1, month: prevMonth(prevMonth(iso(new Date()).slice(0, 7))), created_at: back(34).toISOString(), expires_at: back(4).toISOString(), state: "expired", opens: 2, last_open_at: back(30).toISOString(), url: null }];

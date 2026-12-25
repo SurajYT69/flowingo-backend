@@ -1,7 +1,8 @@
 "use client";
-import { useId, useMemo, useState } from "react";
+import { useId } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
+import { useScrub } from "./use-scrub";
 
 const BRAND = "#1B36D1";
 
@@ -31,20 +32,14 @@ function monotone(pts: [number, number][]) {
   return d;
 }
 
-export function Sparkline({ values, className, color = BRAND }: { values: number[]; className?: string; color?: string }) {
-  const d = useMemo(() => {
-    if (values.length < 2) return "";
-    const mx = Math.max(...values), mn = Math.min(...values);
-    return smooth(values.map((v, i) => [(i / (values.length - 1)) * 100, 22 - ((v - mn) / (mx - mn || 1)) * 20] as [number, number]));
-  }, [values]);
-  return <svg viewBox="0 0 100 24" preserveAspectRatio="none" className={cn("h-7 w-full overflow-visible", className)} aria-hidden><path d={d} fill="none" stroke={color} strokeWidth={1.6} vectorEffect="non-scaling-stroke" /></svg>;
-}
-
 /** The main chart: area for this period, dashed line for the previous one, crosshair tooltip. */
 export function AreaChart({ data, compare, height = 220, format = (v: number) => v.toLocaleString("en-IN"), label = "Reach" }:
   { data: { date: string; value: number }[]; compare?: number[]; height?: number; format?: (v: number) => string; label?: string }) {
   const id = useId();
-  const [hover, setHover] = useState<number | null>(null);
+  const { i: h, pointer, keys } = useScrub(data.length, (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(data.length - 1, Math.round(((e.clientX - r.left) / r.width) * (data.length - 1))));
+  });
   const W = 800, H = height, pad = 6;
   const all = [...data.map((d) => d.value), ...(compare || [])].filter((v) => Number.isFinite(v));
   const top = Math.max(1, ...all);
@@ -55,12 +50,13 @@ export function AreaChart({ data, compare, height = 220, format = (v: number) =>
   const line = smooth(pts);
   const prev = compare?.length ? smooth(compare.map((v, i) => [(i / Math.max(1, compare.length - 1)) * W, y(v)] as [number, number])) : "";
   if (!data.length) return <div className="grid place-items-center text-ui text-muted-foreground" style={{ height }}>No data for this period yet</div>;
-  const h = hover;
   const hv = h == null ? null : data[h].value;
+  const name = (i: number) => new Date(data[i].date).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const known = data.filter((d) => d.value != null), last = known[known.length - 1];
   return (
-    <div className="relative" onMouseLeave={() => setHover(null)}>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full" style={{ height }}
-        onMouseMove={(e) => { const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect(); setHover(Math.max(0, Math.min(data.length - 1, Math.round(((e.clientX - r.left) / r.width) * (data.length - 1))))); }}>
+    <div className="relative">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full touch-pan-y rounded-[3px] outline-none focus-visible:ring-2 focus-visible:ring-ring" style={{ height }}
+        role="img" aria-label={`${label}, ${name(0)} to ${name(data.length - 1)}${known.length ? `: from ${format(known[0].value)} to ${format(last.value)}` : ""}. Arrow keys read one day at a time`} {...pointer} {...keys}>
         <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={BRAND} stopOpacity=".16" /><stop offset="1" stopColor={BRAND} stopOpacity="0" /></linearGradient></defs>
         {[0.25, 0.5, 0.75].map((f) => <line key={f} x1="0" x2={W} y1={H * f} y2={H * f} stroke="rgb(15 20 38 / .06)" vectorEffect="non-scaling-stroke" />)}
         {line.split(" M").map((seg, k) => { const sg = (k ? "M" : "") + seg; const xs = [...sg.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((q) => +q[1]); return <path key={k} d={`${sg} L${Math.max(...xs)},${H} L${Math.min(...xs)},${H} Z`} fill={`url(#${id})`} />; })}
@@ -72,30 +68,32 @@ export function AreaChart({ data, compare, height = 220, format = (v: number) =>
       {h != null && hv != null && <span className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-brand bg-white" style={{ left: `${(x(h) / W) * 100}%`, top: (y(hv) / H) * height }} />}
       {h != null && (
         <div className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-micro leading-4 text-white shadow-lg" style={{ left: `min(max(${(x(h) / W) * 100}%, 60px), calc(100% - 60px))`, top: Math.max(0, ((hv == null ? H / 2 : y(hv)) / H) * height - 52) }}>
-          <div className="text-white/60">{new Date(data[h].date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · {label}</div>
+          <div className="text-white/70">{name(h)} · {label}</div>
           <div className="font-medium tnum">{hv == null ? "No data" : format(hv)}</div>
         </div>
       )}
+      <span className="sr-only" aria-live="polite">{h != null && `${name(h)}: ${hv == null ? "no number" : format(hv)}`}</span>
       <div className="mt-2 flex justify-between font-mono text-micro text-faint">
-        {[0, 0.25, 0.5, 0.75, 1].map((f) => { const i = Math.round(f * (data.length - 1)); return <span key={f}>{new Date(data[i].date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>; })}
+        {[0, 0.5, 1].map((f) => <span key={f}>{name(Math.round(f * (data.length - 1)))}</span>)}
       </div>
     </div>
   );
 }
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const BLOCKS = ["12a", "3a", "6a", "9a", "12p", "3p", "6p", "9p"];
-/** Weekday x 3-hour block (IST). Strength = rank of the slot among the best ones. */
-export function Heatmap({ slots }: { slots: { weekday: number; block: number; median_engagement: number }[] }) {
+const BLOCKS = [12, 3, 6, 9, 12, 3, 6, 9]; // the hour each block starts, four before noon and four after
+/** Weekday x 3-hour block (IST). Strength = rank of the slot among the best ones. `label` says the same in words. */
+export function Heatmap({ slots, label = "Best times to post, as a grid of days and hours" }: { slots: { weekday: number; block: number; median_engagement: number }[]; label?: string }) {
   const mx = Math.max(1, ...slots.map((s) => s.median_engagement));
   const get = (d: number, b: number) => slots.find((s) => s.weekday === d && s.block === b)?.median_engagement || 0;
   return (
-    <div className="grid grid-cols-[30px_repeat(8,1fr)] gap-1 text-micro text-faint">
-      <span />{BLOCKS.map((b) => <span key={b} className="text-center font-mono">{b}</span>)}
+    <div role="img" aria-label={label} className="grid grid-cols-[36px_repeat(8,1fr)] gap-1 text-micro text-muted-foreground">
+      <span /><span className="col-span-4">am</span><span className="col-span-4">pm</span>
+      <span />{BLOCKS.map((b, i) => <span key={i} className="tnum">{b}</span>)}
       {DAYS.map((d, di) => (
         <div key={d} className="contents">
-          <span className="self-center font-mono">{d}</span>
-          {BLOCKS.map((_, bi) => { const v = get(di, bi) / mx; return <span key={bi} title={v ? `${d} ${BLOCKS[bi]} IST` : undefined} className="h-5 rounded-sm" style={{ background: v ? `rgb(27 54 209 / ${0.14 + v * 0.86})` : "rgb(15 20 38 / .05)" }} />; })}
+          <span className="self-center">{d}</span>
+          {BLOCKS.map((_, bi) => { const v = get(di, bi) / mx; return <span key={bi} className="h-7 rounded-md" style={{ background: v ? `rgb(27 54 209 / ${0.14 + v * 0.86})` : "rgb(15 20 38 / .05)" }} />; })}
         </div>
       ))}
     </div>

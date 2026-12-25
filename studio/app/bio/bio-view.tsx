@@ -1,190 +1,145 @@
 "use client";
-import Link from "next/link";
+/* Link in bio. Phones: your page, tap the part you want to change. Laptops: the parts on the left, the live page on the right. */
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Copy, ExternalLink, Globe, ImageUp, IndianRupee, LinkIcon, MessageCircle, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, Eye, FileDown, Globe, MapPin, MoreHorizontal, Palette, Power, Smartphone, SquarePen, Undo2 } from "lucide-react";
+import { Desk } from "@/components/app/bio/desk";
+import { goodAddress, missing, untouched, useDraft } from "@/components/app/bio/draft";
+import { AddressField, ButtonFields, ColorFields, FormFields, LookFields, PickKind, PostsFields } from "@/components/app/bio/fields";
+import { PhonePage, type Part } from "@/components/app/bio/phone-page";
+import { Preview } from "@/components/app/bio/preview";
+import { PutInBio } from "@/components/app/bio/put-in-bio";
+import { Visits } from "@/components/app/bio/visits";
 import { confirmAsk } from "@/components/app/ask";
-import { Switch } from "@/components/app/comment-shield";
+import { RowWords, rowCls, useWide } from "@/components/app/clients/pieces";
+import { NotConnected } from "@/components/app/connect";
+import { CopyButton } from "@/components/app/share";
+import { MobileBack } from "@/components/shell/mobile-bar";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { btn, ErrorNote } from "@/components/ui/kit";
 import { PageHeader } from "@/components/ui/page-header";
-import { Segment } from "@/components/ui/tabs";
-import { Skeleton } from "@/components/ui/skeleton";
-import { StatGrid } from "@/components/ui/stat";
-import { Card, Empty, ErrorNote, btn, field } from "@/components/ui/kit";
+import { Sheet } from "@/components/ui/sheet";
 import { toast } from "@/components/ui/toast";
-import { call } from "@/lib/api";
-import { ago, compact } from "@/lib/format";
-import { copyLink, demoBio, demoLeads, pictureData, useBio, useBioLeads, useBioMutations, type BioData, type BioLink, type LinkKind } from "@/lib/pages";
-import { useAccount, useDemo } from "@/lib/v2";
+import { img } from "@/lib/api";
+import { compact } from "@/lib/format";
+import { demoBio, pictureData, useBio, useBioMutations, type BioData } from "@/lib/pages";
 import { cn } from "@/lib/utils";
-
-const COLORS = [["#1B36D1", "Cobalt"], ["#0F1426", "Ink"], ["#0E7A5F", "Green"], ["#B4232F", "Red"], ["#E8A317", "Amber"], ["#8A3FFC", "Violet"]];
-const KIND: Record<LinkKind, { word: string; icon: typeof LinkIcon }> = { link: { word: "Web link", icon: LinkIcon }, whatsapp: { word: "WhatsApp", icon: MessageCircle }, upi: { word: "UPI payment", icon: IndianRupee } };
+import { useAccount, useCanEdit, useDemo } from "@/lib/v2";
 
 export function BioView() {
-  const demo = useDemo();
-  const { account, loading } = useAccount();
-  const ig = demo ? undefined : account?.ig_user_id;
-  const [days, setDays] = useState<"7" | "30" | "90">("30");
-  const q = useBio(ig, Number(days));
-  const d = demo ? demoBio : q.data;
-  if (!demo && !loading && !account) return (
-    <><PageHeader title="Link in bio" /><Empty icon={Globe} title="Connect an Instagram account first" action={<Link href="/settings/" className={btn.primary}>Open Settings</Link>}>Then make one page with your links, latest posts and a contact form</Empty></>
+  const demo = useDemo(), { account } = useAccount(), ig = demo ? undefined : account?.ig_user_id;
+  const q = useBio(ig, 30), d = demo ? demoBio : q.data;
+  if (d && (demo || account)) return <Page key={demo ? "demo" : ig} d={d} ig={ig} demo={demo} username={demo ? "chaiandcode" : account!.username} picture={demo ? null : account!.picture || null} />;
+  return (
+    <>
+      <MobileBack href="/more/" label="More" />
+      <PageHeader title="Link in bio" />
+      {!account ? <NotConnected icon={Globe} title="Connect Instagram to make your page">One page for the link in your profile: your shop, WhatsApp, UPI, your latest posts and a small contact form</NotConnected>
+        : q.isError ? <><ErrorNote what="your page" error={q.error} onRetry={() => q.refetch()} retrying={q.isFetching} /><p className="mt-2.5 text-ui text-muted-foreground">If your page is online, it keeps working</p></>
+        : <div role="status" aria-label="Loading your page" className="rounded-3xl bg-card p-5 ring-1 ring-line md:max-w-[560px]"><div className="flex gap-3"><div className="size-14 rounded-full bg-soft" /><div className="flex-1 space-y-2 py-1"><div className="h-5 w-1/2 rounded bg-soft" /><div className="h-4 w-4/5 rounded bg-soft" /></div></div><div className="mt-4 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-13 rounded-xl bg-soft" />)}</div><div className="mt-4 grid grid-cols-3 gap-1">{[0, 1, 2].map((i) => <div key={i} className="aspect-[8/7] rounded-md bg-soft" />)}</div></div>}
+    </>
   );
-  if (!demo && q.isError && !d) return <><PageHeader title="Link in bio" /><ErrorNote error={q.error} /></>;
-  if (!d) return <><PageHeader title="Link in bio" /><Skeleton className="h-[560px] rounded-xl" /></>;
-  return <Editor key={demo ? "demo" : ig} d={d} ig={ig} demo={demo} username={demo ? "chaiandcode" : account!.username} days={days} setDays={setDays} />;
 }
 
-type Draft = Omit<BioData, "exists" | "url" | "stats">;
-let n = 0;
-const draftOf = (d: BioData): Draft => ({ page: d.page, posts: d.posts, links: d.links.map((l) => ({ ...l, key: String(l.id) })) });
-const L = ({ text, hint, children }: { text: string; hint?: string; children: React.ReactNode }) => <label className="block min-w-0"><span className="mb-1.5 flex justify-between gap-2 text-caption text-muted-foreground"><span>{text}</span>{hint && <span className="tnum">{hint}</span>}</span>{children}</label>;
+const TITLE: Record<string, string> = { look: "Name, photo and text", colour: "Colour", address: "Address", posts: "Latest posts", form: "Contact form", add: "What should the button do?" };
 
-function Editor({ d, ig, demo, username, days, setDays }: { d: BioData; ig?: string; demo: boolean; username: string; days: "7" | "30" | "90"; setDays: (v: "7" | "30" | "90") => void }) {
-  const [f, setF] = useState(() => draftOf(d));
-  const [base, setBase] = useState(f);
-  const [tile, setTile] = useState<string | null>(null);
-  const pick = useRef<HTMLInputElement>(null);
-  const m = useBioMutations(ig);
-  const page = (k: Partial<Draft["page"]>) => setF((c) => ({ ...c, page: { ...c.page, ...k } }));
-  const link = (i: number, k: Partial<BioLink>) => setF((c) => ({ ...c, links: c.links.map((l, j) => (j === i ? { ...l, ...k } : l)) }));
-  const move = (i: number, by: number) => setF((c) => { const x = [...c.links]; [x[i], x[i + by]] = [x[i + by], x[i]]; return { ...c, links: x }; });
-  const p = f.page, live = base.page.published, dirty = JSON.stringify(f) !== JSON.stringify(base);
-  const photoChanged = p.photo !== base.page.photo;
-  const body = () => { const { photo, ...rest } = p; return { ...rest, ...(photoChanged ? { photo } : {}), links: f.links, posts: f.posts.map((x) => ({ media_id: x.media_id, url: x.url })) }; };
-  const save = (published: boolean, done: string) => m.save.mutate({ ...body(), published }, { onSuccess: (r) => { const next = draftOf(r); setF(next); setBase(next); toast(done); } });
-  const s = d.stats, taps = (id?: number) => (s && id ? s.links[id] || 0 : 0);
-  const open = f.posts.find((x) => x.media_id === tile);
+function Page({ d, ig, demo, username, picture }: { d: BioData; ig?: string; demo: boolean; username: string; picture: string | null }) {
+  const canEdit = useCanEdit(), wide = useWide(), roomy = useWide(1280), ed = useDraft(d, ig), m = useBioMutations(ig);
+  const [part, setPart] = useState<Part>(""), [row, setRow] = useState(""), [panel, setPanel] = useState<"" | "visits" | "put" | "look">(""), [fresh, setFresh] = useState(false);
+  const { f, base, dirty } = ed, live = base.page.published, busy = m.save.isPending;
+  // A page that does not exist yet starts with the Instagram picture. The server takes the same one when the page is saved for the first time.
+  const start = d.exists || f.page.photo !== base.page.photo ? null : picture, [startPhoto, setStartPhoto] = useState<string | null>(null);
+  useEffect(() => {
+    if (d.exists || !picture) return;
+    let on = true;
+    fetch(img(picture)!).then((r) => r.blob()).then((b) => pictureData(new File([b], "picture"), 400, 400, true)).then((x) => { if (on) setStartPhoto(x); }, () => {});
+    return () => { on = false; };
+  }, [d.exists, picture]);
+  const url = d.url || "", host = (url ? url.replace(/\/b\/.*$/, "") : typeof location === "undefined" ? "" : location.origin).replace(/^https?:\/\//, "");
+  const no = () => toast("This is the sample page, so nothing is saved");
+
+  const save = (published: boolean) => {
+    if (demo) return no();
+    const bad = f.links.find((l) => missing(l));
+    if (bad) { toast(`${bad.title ? `“${bad.title}”` : "One button"}: ${missing(bad)!.replace(/^N/, "n")}`); if (wide) setRow(bad.key); else setPart(`b:${bad.key}`); return; }
+    if (!goodAddress(f.page.slug)) { toast("The address needs 3 to 30 letters, numbers, dots or dashes"); if (!wide) setPart("address"); return; }
+    const { photo, ...page } = f.page, posts = Object.fromEntries(d.posts.map((p) => [p.media_id, f.urls[p.media_id] || null]));
+    m.save.mutate({ ...page, published, ...(photo !== base.page.photo ? { photo } : {}), links: f.links, posts: Object.entries(posts).map(([media_id, u]) => ({ media_id, url: u })) }, {
+      onSuccess: (r) => { ed.saved(r); setRow(""); if (published && !live) { setFresh(true); setPanel("put"); } else toast(published ? "Saved. Your page shows the changes" : live ? "The page is off" : "Saved. The page is still off"); },
+    });
+  };
+  const off = async () => { if (demo) return no(); if (await confirmAsk({ title: "Turn the page off?", body: "Visitors read that it is not available. Your buttons and counts stay, and you can turn it on again.", confirm: "Turn off" })) save(false); };
+
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={wide ? cn(btn.secondary, "w-11 px-0") : cn(btn.icon, "text-ink")} aria-label="More for your page"><MoreHorizontal /></DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-66">
+        {!wide && canEdit && <><DropdownMenuItem onClick={() => setPart("colour")}><Palette />Colour and dark page</DropdownMenuItem><DropdownMenuItem onClick={() => setPart("address")}><MapPin />Address</DropdownMenuItem><DropdownMenuItem onClick={() => setPart("form")}><SquarePen />Contact form</DropdownMenuItem><DropdownMenuSeparator /></>}
+        {!wide && (dirty || !live) && <DropdownMenuItem onClick={() => setPanel("look")}><Eye />See how it looks</DropdownMenuItem>}
+        {live && <DropdownMenuItem onClick={() => (demo ? no() : window.open(url, "_blank", "noreferrer"))}><ExternalLink />See the live page</DropdownMenuItem>}
+        {live && (dirty || !canEdit) && <DropdownMenuItem onClick={() => setPanel("put")}><Smartphone />Put it in my Instagram bio</DropdownMenuItem>}
+        {demo ? <DropdownMenuItem onClick={no}><FileDown />Download all contacts</DropdownMenuItem> : <DropdownMenuItem render={<a href="/api/automation/leads.csv" />}><FileDown />Download all contacts</DropdownMenuItem>}
+        {!live && dirty && canEdit && <><DropdownMenuItem onClick={() => save(false)}><SquarePen />Save, but keep it off</DropdownMenuItem><DropdownMenuItem onClick={ed.discard}><Undo2 />Discard my changes</DropdownMenuItem></>}
+        {live && canEdit && <DropdownMenuItem onClick={off}><Power />Turn the page off</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  const main = (cls?: string) => !canEdit ? (live && !demo ? <CopyButton text={url} className={cn(btn.tall, cls)} /> : null)
+    : !live ? <button type="button" className={cn(btn.primary, cls)} disabled={busy} onClick={() => save(true)}>{busy ? "Putting it online" : d.exists ? "Turn my page on" : "Put my page online"}</button>
+    : dirty ? <><button type="button" className={cn(btn.secondary, btn.tall)} disabled={busy} onClick={ed.discard}>Discard</button><button type="button" className={cn(btn.primary, cls)} disabled={busy} onClick={() => save(true)}>{busy ? "Saving" : wide ? "Save changes" : "Save"}</button></>
+    : <button type="button" className={cn(btn.primary, cls)} onClick={() => { setFresh(false); setPanel("put"); }}>Put it in my Instagram bio</button>;
+
+  const bar = main("flex-1"), s = d.stats, key = part.startsWith("b:") ? part.slice(2) : "", sheet = useRef<HTMLDivElement>(null);
+  const shut = () => { // a new button that nobody touched does not stay behind; anything typed does
+    const l = f.links.find((x) => x.key === key);
+    if (l && untouched(l)) ed.drop(l.key, true);
+    setPart("");
+  };
+  const openRow = (k: string) => { const l = f.links.find((x) => x.key === row); if (l && k !== row && untouched(l)) ed.drop(l.key, true); setRow(k); };
+  const hint = ed.behind ? "Someone saved this page after you. Saving puts your version online" : dirty && live ? "Not online yet. Save to show your changes" : dirty ? "Your changes are kept here until you save them" : null;
+  const state = live ? url.replace(/^https?:\/\//, "") : d.exists ? "The page is off. Nobody can open it" : canEdit ? `A page for the link on @${username}, ready to go online` : `There is no page for @${username} yet`;
+
   return (
-    <div className="space-y-6">
-      <PageHeader title="Link in bio" sub={demo ? "Sample page of @chaiandcode" : live ? <>Live at <a className="text-ink underline-offset-2 hover:underline" href={d.url || undefined} target="_blank" rel="noreferrer">{d.url?.replace(/^https?:\/\//, "")}</a></> : `One page for the link on @${username}'s profile`}
-        more={live && !demo ? [{ label: "Take offline", onClick: async () => { if (await confirmAsk({ title: "Take the page offline?", body: "Visitors see that it is not available. Your buttons and counts stay, and you can publish it again.", confirm: "Take offline" })) save(false, "The page is offline"); } }] : []}>
-        {live && d.url && <><a className={cn(btn.icon, "size-9", demo && "pointer-events-none opacity-40")} href={d.url} target="_blank" rel="noreferrer" aria-label="Open the page"><ExternalLink /></a><button type="button" className={btn.secondary} disabled={demo} onClick={() => copyLink(d.url!)}><Copy />Copy link</button></>}
-        {!live && <button type="button" className={btn.secondary} disabled={demo || !dirty || m.save.isPending} onClick={() => save(false, "Draft saved")}>Save draft</button>}
-        <button type="button" className={btn.primary} disabled={demo || m.save.isPending || (live && !dirty)} onClick={() => save(true, live ? "Changes are live" : "Your page is live. Add the link to your Instagram profile")}>{m.save.isPending ? "Saving" : live ? "Save changes" : "Publish"}</button>
+    <div>
+      <MobileBack href="/more/" label="Link in bio">{menu}</MobileBack>
+      <PageHeader title="Link in bio" className={cn("md:mb-6!", !wide && "sr-only")} sub={hint ? <span role="status" className="text-warn">{hint}</span> : state}>
+        {wide && <>{menu}{live && (demo ? <button type="button" className={cn(btn.secondary, btn.tall)} onClick={no}>Copy link</button> : canEdit && <CopyButton text={url} className={btn.tall} />)}{main()}</>}
       </PageHeader>
 
-      {s && live && (
-        <section className="space-y-3">
-          <StatGrid cols={3} items={[
-            { label: "Visits", hero: true, value: compact(s.views), note: s.views ? `Last ${s.days} days` : "Counted from the first visit", info: "Times the page was opened. The same person can count more than once. Previews by apps and search bots are left out." },
-            { label: "Taps", value: compact(s.clicks), note: s.views >= 20 ? `${Math.round((100 * s.clicks) / s.views)} per 100 visits` : "On buttons and posts" },
-            { label: "Contacts", value: compact(s.contacts), note: p.form_on ? "From the form on the page" : "The form is off" },
-          ]} />
-          <Segment value={days} onChange={setDays} items={[{ value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]} />
-        </section>
-      )}
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_375px]">
-        <div className="min-w-0 space-y-5">
-          <Card title="Profile">
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full border border-line bg-soft text-title font-semibold text-muted-foreground">{p.photo ? <img src={p.photo} alt="Page photo" className="size-full object-cover" /> : (p.title || username).charAt(0).toUpperCase()}</span>
-                <input ref={pick} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Page photo file" onChange={async (e) => { const x = e.target.files?.[0]; e.target.value = ""; if (!x) return; try { page({ photo: await pictureData(x, 400, 400, true) }); } catch { toast("That file is not a PNG, JPG or WebP picture"); } }} />
-                <button type="button" className={cn(btn.secondary, btn.sm)} onClick={() => pick.current?.click()}><ImageUp />{p.photo ? "Replace" : "Add photo or logo"}</button>
-                {p.photo && <button type="button" className={cn(btn.ghost, btn.sm)} onClick={() => page({ photo: null })}>Remove</button>}
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <L text="Name"><input className={field} maxLength={60} value={p.title} onChange={(e) => page({ title: e.target.value })} placeholder={"@" + username} /></L>
-                <L text="Address"><span className="flex items-center gap-2"><span className="text-body text-muted-foreground">/b/</span><input className={field} maxLength={30} value={p.slug} onChange={(e) => page({ slug: e.target.value.toLowerCase().trim() })} autoCapitalize="none" spellCheck={false} /></span></L>
-              </div>
-              {live && p.slug !== base.page.slug && <p className="text-caption text-warn">The old address stops working when you save. Change it in your Instagram profile too</p>}
-              <L text="Short bio" hint={`${p.bio.length}/200`}><textarea rows={3} maxLength={200} className={cn(field, "h-auto py-2")} value={p.bio} onChange={(e) => page({ bio: e.target.value })} placeholder="What you make and who it is for" /></L>
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-                <fieldset className="flex flex-wrap items-center gap-2"><legend className="float-left mr-1 text-caption text-muted-foreground">Colour</legend>
-                  {COLORS.map(([c, w]) => <button key={c} type="button" aria-label={w} aria-pressed={p.color === c} onClick={() => page({ color: c })} className={cn("size-7 rounded-full border border-line outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2", p.color === c && "ring-2 ring-ink ring-offset-2 ring-offset-card")} style={{ background: c }} />)}
-                  <input type="color" aria-label="Own colour" className="h-7 w-9 cursor-pointer rounded border border-line bg-card" value={p.color} onChange={(e) => page({ color: e.target.value.toUpperCase() })} />
-                </fieldset>
-                <Segment value={p.dark ? "dark" : "light"} onChange={(v) => page({ dark: v === "dark" })} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
-              </div>
-            </div>
-          </Card>
-
-          <Card title="Buttons" aside={`${f.links.length} of 15`}>
-            <ul className="divide-y divide-line">
-              {f.links.map((l, i) => {
-                const K = KIND[l.kind];
-                return (
-                  <li key={l.key} className="space-y-3 py-4 first:pt-1">
-                    <div className="flex items-center gap-1">
-                      <K.icon className="mr-1.5 size-4 text-muted-foreground" aria-hidden /><span className="flex-1 text-ui font-medium text-ink">{K.word}{live && l.id && <span className="ml-2 font-normal text-muted-foreground tnum">{compact(taps(l.id))} tap{taps(l.id) === 1 ? "" : "s"}</span>}</span>
-                      <button type="button" className={btn.icon} disabled={!i} aria-label={`Move ${l.title || "button"} up`} onClick={() => move(i, -1)}><ArrowUp /></button>
-                      <button type="button" className={btn.icon} disabled={i === f.links.length - 1} aria-label={`Move ${l.title || "button"} down`} onClick={() => move(i, 1)}><ArrowDown /></button>
-                      <button type="button" className={btn.icon} aria-label={`Remove ${l.title || "button"}`} onClick={() => setF((c) => ({ ...c, links: c.links.filter((_, j) => j !== i) }))}><Trash2 /></button>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <L text="Button text"><input className={field} maxLength={60} value={l.title} onChange={(e) => link(i, { title: e.target.value })} placeholder={l.kind === "link" ? "Shop the new blend" : l.kind === "whatsapp" ? "Chat on WhatsApp" : "Pay by UPI"} /></L>
-                      {l.kind === "link" && <L text="Opens"><input className={field} inputMode="url" value={l.url || ""} onChange={(e) => link(i, { url: e.target.value })} placeholder="yourshop.in/new" autoCapitalize="none" /></L>}
-                      {l.kind === "whatsapp" && <><L text="WhatsApp number"><input className={field} inputMode="tel" value={l.phone || ""} onChange={(e) => link(i, { phone: e.target.value })} placeholder="98765 43210" /></L><div className="sm:col-span-2"><L text="First message, optional"><input className={field} maxLength={300} value={l.text || ""} onChange={(e) => link(i, { text: e.target.value })} placeholder="Hi, I want to order" /></L></div></>}
-                      {l.kind === "upi" && <><L text="UPI ID"><input className={field} value={l.vpa || ""} onChange={(e) => link(i, { vpa: e.target.value })} placeholder="shop@okaxis" autoCapitalize="none" /></L><L text="Paid to"><input className={field} maxLength={60} value={l.name || ""} onChange={(e) => link(i, { name: e.target.value })} placeholder="Your shop name" /></L><L text="Amount ₹, optional"><input className={field} inputMode="decimal" value={l.amount || ""} onChange={(e) => link(i, { amount: e.target.value })} placeholder="Buyer decides" /></L></>}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            {!f.links.length && <p className="mb-3 text-ui text-muted-foreground">Add the first place people should go. The top button gets your colour</p>}
-            <div className="flex flex-wrap gap-2 pt-1">{(Object.keys(KIND) as LinkKind[]).map((k) => <button key={k} type="button" className={cn(btn.secondary, btn.sm)} disabled={f.links.length >= 15} onClick={() => setF((c) => ({ ...c, links: [...c.links, { key: `n${++n}`, kind: k, title: "" }] }))}><Plus />{KIND[k].word}</button>)}</div>
-          </Card>
-
-          <Card>
-            <Switch label="Latest posts" sub="Your 9 newest posts, updated every few hours. Each can open its own link" on={p.show_posts} onChange={(show_posts) => page({ show_posts })} />
-            {p.show_posts && (f.posts.length ? (
-              <div className="mt-4 space-y-3">
-                <div className="grid grid-cols-5 gap-2 sm:grid-cols-9">
-                  {f.posts.map((x) => <button key={x.media_id} type="button" aria-pressed={tile === x.media_id} aria-label={`Set the link of: ${x.caption.slice(0, 60) || "post"}`} onClick={() => setTile(tile === x.media_id ? null : x.media_id)}
-                    className={cn("relative aspect-[4/5] overflow-hidden rounded-[4px] bg-soft outline-none focus-visible:ring-2 focus-visible:ring-ring", tile === x.media_id && "ring-2 ring-brand ring-offset-2 ring-offset-card")}>{x.thumb && <img src={x.thumb} alt="" className="size-full object-cover" />}{x.url && <span className="absolute bottom-1 right-1 grid size-4 place-items-center rounded-full bg-brand text-white"><LinkIcon className="size-2.5" aria-hidden /></span>}</button>)}
-                </div>
-                {open ? <L text={open.caption.slice(0, 90) || "This post opens"}><input className={field} inputMode="url" autoCapitalize="none" value={open.url || ""} placeholder="The post on Instagram" onChange={(e) => setF((c) => ({ ...c, posts: c.posts.map((x) => (x.media_id === tile ? { ...x, url: e.target.value || null } : x)) }))} /></L>
-                  : <p className="text-caption text-muted-foreground">Tap a post to give it its own link</p>}
-              </div>
-            ) : <p className="mt-3 text-caption text-muted-foreground">{demo ? "The sample account has no pictures" : d.exists ? "No saved posts yet. They appear after the next check of this account" : "They appear when you save the page"}</p>)}
-          </Card>
-
-          <Card>
-            <Switch label="Contact form" sub="Asks for an email or phone number, with consent" on={p.form_on} onChange={(form_on) => page({ form_on })} />
-            {p.form_on && <div className="mt-4"><L text="Heading"><input className={field} maxLength={80} value={p.form_title} onChange={(e) => page({ form_title: e.target.value })} placeholder="Get in touch" /></L></div>}
-          </Card>
-          <Contacts ig={ig} demo={demo} m={m} />
+      {wide ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_268px] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-8">
+          <div className="min-w-0 space-y-4">
+            {s && <div className="grid grid-cols-3 gap-3 xl:gap-4">{([["Visits", s.views], ["Taps", s.clicks], [roomy ? "Contacts left" : "Contacts", s.contacts]] as const).map(([k, v]) => <button key={k} type="button" onClick={() => setPanel("visits")} className="card-surface hover-card rounded-2xl px-4 py-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="block text-ui text-muted-foreground">{k}<span className="max-[1399px]:hidden">, 30 days</span></span><span className="mt-0.5 block text-h3 font-semibold tracking-[-0.02em] text-ink tnum">{compact(v)}</span><span className="block text-caption text-muted-foreground min-[1400px]:hidden">30 days</span></button>)}</div>}
+            <Desk ed={ed} d={d} username={username} picture={start} host={host} live={live} demo={demo} canEdit={canEdit} open={row} setOpen={openRow} />
+          </div>
+          <Preview ed={ed} ig={ig} demo={demo} startPhoto={start && startPhoto} className="sticky top-9" />
         </div>
-        <Preview f={f} ig={ig} demo={demo} photoChanged={photoChanged} />
-      </div>
+      ) : (
+        <>
+          <p role="status" className={cn("mb-2.5 text-ui", hint ? "text-warn" : "text-muted-foreground")}>{hint || (!canEdit ? state : live ? "Tap any part to change it" : d.exists ? "The page is off. Tap any part to change it" : "Your page is ready. Tap any part to change it")}</p>
+          <PhonePage ed={ed} d={d} username={username} picture={start} taps={live && s ? s.links : null} canEdit={canEdit} onPart={setPart} />
+          {s && <button type="button" onClick={() => setPanel("visits")} className={cn(rowCls, "card-surface mt-3 rounded-2xl px-4")}><RowWords title={`${compact(s.views)} ${s.views === 1 ? "visit" : "visits"}, ${compact(s.clicks)} ${s.clicks === 1 ? "tap" : "taps"}`} sub={`Last 30 days, ${s.contacts ? `${compact(s.contacts)} left a contact` : "no new contacts"}`} /><ChevronRight className="size-5 shrink-0 text-ink-2" aria-hidden /></button>}
+          {/* Above the bottom bar, on a band of page colour, so what scrolls under it does not show through */}
+          {bar && <div className="pointer-events-none fixed inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 flex gap-2.5 bg-linear-to-t from-page from-70% to-transparent px-4 pb-3 pt-8 *:pointer-events-auto print:hidden">{bar}</div>}
+          <Dialog open={!!part} onOpenChange={(v) => { if (!v) shut(); }}>
+            {/* The sheet itself gets the focus, not its first box: otherwise the keyboard covers it at once */}
+            <DialogContent ref={sheet} initialFocus={sheet} className="gap-0">
+              <DialogTitle className="mb-4 pr-12 text-title font-semibold tracking-[-0.015em] text-ink">{TITLE[part] || f.links.find((l) => l.key === key)?.title || "New button"}</DialogTitle>
+              {part === "look" && <LookFields ed={ed} username={username} picture={start} />}
+              {part === "colour" && <ColorFields ed={ed} />}
+              {part === "address" && <AddressField ed={ed} host={host} live={live} />}
+              {part === "posts" && <PostsFields ed={ed} d={d} demo={demo} />}
+              {part === "form" && <FormFields ed={ed} />}
+              {part === "add" && <PickKind onPick={(k) => setPart(`b:${ed.add(k)}`)} />}
+              {key && <ButtonFields ed={ed} id={key} onGone={() => setPart("")} />}
+              {part !== "add" && <button type="button" className={cn(btn.primary, "mt-5 w-full")} onClick={shut}>Done</button>}
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
+      <Sheet open={panel === "look"} onClose={() => setPanel("")} title="How visitors see it"><div className="-mx-4 -my-5 h-[calc(100%+40px)]"><Preview ed={ed} ig={ig} demo={demo} startPhoto={start && startPhoto} plain /></div></Sheet>
+      <Visits open={panel === "visits"} onClose={() => setPanel("")} ig={ig} demo={demo} canEdit={canEdit} />
+      <PutInBio open={panel === "put"} onClose={() => setPanel("")} url={url || `${host}/b/${base.page.slug}`} username={username} demo={demo} fresh={fresh} />
     </div>
-  );
-}
-
-/** The real page, drawn by the server from the unsaved draft, so what you see is what visitors get. */
-function Preview({ f, ig, demo, photoChanged }: { f: Draft; ig?: string; demo: boolean; photoChanged: boolean }) {
-  const [html, setHtml] = useState("");
-  const [err, setErr] = useState("");
-  const { photo, ...page } = f.page;
-  const body = JSON.stringify({ ig, sample: demo, ...page, ...(photoChanged ? { photo } : {}), links: f.links });
-  useEffect(() => {
-    let on = true;
-    const t = setTimeout(() => call<{ html: string }>("/api/bio/preview", { method: "POST", body: JSON.parse(body) }).then((r) => { if (on) { setHtml(r.html); setErr(""); } }, (e: Error) => { if (on) setErr(e.message); }), 350);
-    return () => { on = false; clearTimeout(t); };
-  }, [body]);
-  return (
-    <aside className="lg:sticky lg:top-20 lg:self-start" aria-label="Preview">
-      <p className="mb-2 text-caption text-muted-foreground">{err ? `Preview failed: ${err}` : "Preview"}</p>
-      <div className="mx-auto h-[667px] max-w-[375px] overflow-hidden rounded-2xl border border-line-strong bg-card lg:max-h-[calc(100dvh-140px)]">
-        {html ? <iframe title="Preview of the page" sandbox="" srcDoc={html} className="size-full" /> : <Skeleton className="size-full" />}
-      </div>
-    </aside>
-  );
-}
-
-function Contacts({ ig, demo, m }: { ig?: string; demo: boolean; m: ReturnType<typeof useBioMutations> }) {
-  const q = useBioLeads(ig, !demo);
-  const list = demo ? demoLeads : q.data || [];
-  if (!list.length) return null;
-  return (
-    <Card title="Contacts from the page" aside={!demo && <a href="/api/automation/leads.csv" className="font-medium text-brand-ink hover:underline">All leads as CSV</a>}>
-      <ul className="max-h-[360px] divide-y divide-line overflow-y-auto">
-        {list.map((l) => (
-          <li key={l.id} className="flex items-center gap-3 py-2 text-ui"><span className="min-w-0 flex-1 truncate text-ink">{l.email || (l.phone?.length === 10 ? "+91 " : "+") + l.phone}</span><span className="shrink-0 text-caption text-muted-foreground">{ago(l.captured_at)}</span>
-            <button type="button" className={btn.icon} disabled={demo} aria-label={`Delete ${l.email || l.phone}`} onClick={async () => { if (await confirmAsk({ title: "Delete this contact?", body: "Do this when someone asks you to remove their details.", confirm: "Delete" })) m.dropLead.mutate(l.id); }}><Trash2 /></button></li>
-        ))}
-      </ul>
-    </Card>
   );
 }

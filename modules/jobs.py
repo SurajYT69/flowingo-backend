@@ -6,7 +6,7 @@ Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for
         metrics.posts     every 6 h: post insights (posts until 30 days old) + one saved reading per post per day
         metrics.stories   every 3 h: archive live Story insights before 24 h expiry
         metrics.audience  weekly: follower demographics
-        connections.check daily: mark accounts whose access ended
+        connections.check daily: mark accounts whose access ended, keep names and photos fresh
         automation.events every tick: unprocessed webhook events + queued DMs
         automation.sweep  every tick: missed comments on posts with comment rules
         competitors.refresh hourly: tracked handles older than 12 h (max 15 per tick) + spike/collab alerts
@@ -16,6 +16,7 @@ Tasks:  metrics.daily     02:00 IST onwards, once a day: yesterday's numbers for
         bio.posts         every 6 h: own small copies of the newest posts' pictures for published link-in-bio pages
         collab.cleanup    daily: old Insights screenshots and flood counters
         planner.match     hourly: planned items -> live posts saved by metrics.posts (marks them posted)
+        planner.pictures  daily: delete the pictures of planned posts 60 days after the post's date
 Run locally: python -m modules.jobs run [task]
 """
 import hmac, sys, time, traceback
@@ -115,6 +116,11 @@ def t_plan_match():
     return [f'{u}:{n}' for u, n in planner.match_all()]
 
 
+def t_plan_pictures():
+    from . import planner
+    return planner.drop_pictures()
+
+
 def monday_morning():
     now = datetime.now(IST)
     return now.weekday() == 0 and now.hour >= 8
@@ -141,6 +147,7 @@ TASKS = {
     'bio.posts': (t_bio_posts, 6, None),                # after metrics.posts: image links are fresh then
     'collab.cleanup': (t_collab_cleanup, 24, after_2am),
     'planner.match': (t_plan_match, 1, None),           # after metrics.posts in the same tick
+    'planner.pictures': (t_plan_pictures, 24, after_2am),
 }
 
 

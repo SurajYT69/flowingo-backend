@@ -1,6 +1,5 @@
 // Fixed deterministic sample dataset (section 12 of docs/dashboard-redesign.html).
 // Used when Sample data mode is active so numbers agree across every screen and trigger every problem rule.
-import type { AttentionResponse } from "./types";
 import type { Alert, Benchmark, Competitor, CurveMetric, Health, LogRow, Overview, PlanItem, Post, PostCurve, Posts, Rule, RuleFunnel, RuleStats, RulesStatsSummary } from "./v2";
 
 const DAY_MS = 864e5;
@@ -252,52 +251,6 @@ export const FIXTURE_BENCHMARK: Benchmark = {
   own_rank: { er_median_pct: "1 of 4", followers: "4 of 4" },
 };
 
-export const FIXTURE_ATTENTION: AttentionResponse = {
-  count: 6,
-  items: [
-    {
-      id: "dm_failed:200:2534041",
-      kind: "dm_failed",
-      severity: "bad",
-      title: "DM failed (1): Permissions error", label: "DMs failed", value: "1", detail: "Permissions error",
-      count: 1,
-      action: { label: "Fix in Messages", href: "/automations/" },
-    },
-    {
-      id: "plan_stuck",
-      kind: "plan_stuck",
-      severity: "warn",
-      title: "2 posts waiting in review over 48 h", label: "Waiting for review", value: "2", detail: "over 48 h",
-      count: 2,
-      action: { label: "Review posts", href: "/planner/" },
-    },
-    {
-      id: "alerts_unseen",
-      kind: "alerts_unseen",
-      severity: "warn",
-      title: "1 unseen competitor alert", label: "Competitor alerts", value: "1", detail: "unseen",
-      count: 1,
-      action: { label: "View alerts", href: "/competitors/" },
-    },
-    {
-      id: "lookups_high",
-      kind: "lookups_high",
-      severity: "warn",
-      title: "Creator lookups at 87% (262 of 300)", label: "Creator lookups", value: "87%", detail: "262 of 300 this month", progress: 0.873,
-      count: 1,
-      action: { label: "View usage", href: "/discover/" },
-    },
-    {
-      id: "plan_missed",
-      kind: "plan_missed",
-      severity: "warn",
-      title: "1 planned post missed", label: "Planned posts missed", value: "1", detail: "not live on their day",
-      count: 1,
-      action: { label: "Open planner", href: "/planner/" },
-    },
-  ],
-};
-
 export const FIXTURE_RULES: Rule[] = [
   {
     id: 101,
@@ -407,14 +360,6 @@ export function fixtureLog(): LogRow[] {
 }
 
 export const FIXTURE_LEADS = 64;
-
-export const FIXTURE_USAGE = {
-  used: FIXTURE_TOTALS.lookupsUsed,
-  limit: FIXTURE_TOTALS.lookupsLimit,
-  left: FIXTURE_TOTALS.lookupsLimit - FIXTURE_TOTALS.lookupsUsed,
-  creators: 187,
-  month: "2026-12",
-};
 
 /** Sample growth curve: fast first days, then flat, ending on the post's own number. Carousels and photos show the "not enough yet" state. */
 export function fixtureCurve(post: Post, metric: CurveMetric): PostCurve {

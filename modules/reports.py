@@ -16,7 +16,7 @@ GET    /api/public/client-report/<token>/img/<media_id>
 import base64, io, json, re, secrets, statistics as st, sys
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
-from .common import base_url, by_link_token, env, link_token, row, rows, run
+from .common import base_url, by_link_token, env, link_token, refuse, row, rows, run
 
 bp = Blueprint('reports', __name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -32,6 +32,11 @@ P = '/api/reports'
 def bounds(month):
     start = datetime.strptime(month + '-01', '%Y-%m-%d').date()
     return start, (start + timedelta(days=32)).replace(day=1)
+
+
+def last_month(today=None):
+    """The last finished month in India, YYYY-MM."""
+    return ((today or datetime.now(IST).date()).replace(day=1) - timedelta(days=1)).strftime('%Y-%m')
 
 
 def ts(d):
@@ -193,14 +198,18 @@ def face(r):
 # ---------- pictures ----------
 
 def shrink(raw, size, fmt):
-    """Re-draw an image small. Anything that is not a plain PNG, JPEG or WebP is refused. -> bytes or None."""
-    from PIL import Image
+    """Re-draw an image small, the right way up and without its metadata. Anything that is not a plain PNG, JPEG or WebP is refused. -> bytes or None."""
+    from PIL import Image, ImageOps
     try:
         im = Image.open(io.BytesIO(raw), formats=('PNG', 'JPEG', 'WEBP'))
         if im.width * im.height > 40_000_000:
             return None
-        im = im.convert('RGBA' if fmt == 'PNG' else 'RGB')
+        im = ImageOps.exif_transpose(im)
+        im = im.convert('RGBA' if fmt == 'PNG' or im.has_transparency_data else 'RGB')
         im.thumbnail(size)
+        if fmt != 'PNG' and im.mode == 'RGBA':  # a JPEG has no see-through parts: put them on white, not on black
+            im = Image.alpha_composite(Image.new('RGBA', im.size, 'white'), im).convert('RGB')
+        im.info = {}
         buf = io.BytesIO()
         im.save(buf, fmt, **({'optimize': True} if fmt == 'PNG' else {'quality': 80}))
         return buf.getvalue()
@@ -244,7 +253,7 @@ def ask(b):
     if not a:
         return None, None, None, (jsonify(error='Connect the Instagram account in Settings first.', code='no_account'), 404)
     today = datetime.now(IST).date()
-    month = str(b.get('month') or (today.replace(day=1) - timedelta(days=1)).strftime('%Y-%m'))
+    month = str(b.get('month') or last_month(today))
     if not re.fullmatch(r'20\d\d-(0[1-9]|1[0-2])', month) or month > today.strftime('%Y-%m'):
         return None, None, None, (jsonify(error='Pick this month or an earlier one.'), 400)
     s = b.get('sections') or SECTIONS
@@ -264,7 +273,7 @@ def expiry(b):
 
 
 def deny():
-    return None if g.role in EDITORS else (jsonify(error='Viewers cannot make or change reports.'), 403)
+    return None if g.role in EDITORS else refuse()
 
 
 @bp.get(P)

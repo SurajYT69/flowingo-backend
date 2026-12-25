@@ -95,8 +95,8 @@ assert '555' not in chats() and chats('done') == ['555'] and chats('done', x='&q
 dm('Hi, paid reel collab for our brand?'); assert '555' in chats() and chats('collabs') == ['555'] and len(thread()['collab_missing']) >= 1
 api('PUT', f'{C}/100/555', body={'collab': False}); dm('about that collab'); assert chats('collabs') == []
 api('POST', R, body={'text': 'ok', 'key': 'k7'}); run("update contacts set last_at = now() - interval '3 hours' where user_id = '555'"); assert chats('followup') == ['555']
-a = api('GET', '/api/attention')[1]; assert not [i for i in a['items'] if i['kind'] == 'chats_waiting']
-dm('hello?', uid='558'); assert [i['count'] for i in api('GET', '/api/attention')[1]['items'] if i['kind'] == 'chats_waiting'] == [1]
+a = api('GET', '/api/attention')[1]; assert not [i for i in a['items'] if i['kind'] == 'chat_waiting'] and a['waiting'] == {'100': 0}
+dm('hello?', uid='558'); assert [(i['who'], i['text']) for i in api('GET', '/api/attention')[1]['items'] if i['kind'] == 'chat_waiting'] == [('Riya S', 'hello?')]
 
 # Unsent message: our copy and the raw event go. Then "delete" wipes the chat but still confirms.
 dm('my secret', uid='558', mid='sec'); hook('100', sender={'id': '558'}, recipient={'id': '100'}, timestamp=ms(), message={'mid': 'sec', 'is_deleted': True})

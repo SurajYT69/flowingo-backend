@@ -1,8 +1,11 @@
 "use client";
-// Inbox, Comment Shield and Instagram menu: types, hooks and the sample conversations.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+// Messages: chats, contacts, the comment filter, auto-replies and the chat menu. Types, hooks, words that are kept until they are sent, and the sample chats.
+import { useSyncExternalStore } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "./api";
+import { plainError } from "./errors";
 import { toast } from "@/components/ui/toast";
+import type { RewindPreview, Rule, RuleTest } from "./v2";
 
 export type ChatFilter = "all" | "unanswered" | "followup" | "leads" | "collabs" | "done";
 export interface Chat {
@@ -21,22 +24,104 @@ export interface MenuItem { title: string; url: string | null; rule_id: number |
 export interface InstagramMenu { ice_breakers: Starter[]; menu: MenuItem[] }
 
 const e = encodeURIComponent;
-const path = (c: { ig_user_id: string; user_id: string }) => `/api/inbox/chats/${c.ig_user_id}/${c.user_id}`;
+const fail = (x: unknown) => toast(plainError(x));
+
+/* ---------- words that are typed but not sent or saved yet ---------- */
+// Kept in this browser, so closing a chat, a failed send or a reload loses nothing. Signing out clears everything that starts with fg_c_.
+const KEPT = "fg_c_draft_", kept = new Map<string, string>(), keptSubs = new Set<() => void>();
+export const readKept = (k: string) => {
+  if (!kept.has(k)) { let v = ""; try { v = localStorage.getItem(KEPT + k) || ""; } catch { /* storage may be blocked */ } kept.set(k, v); }
+  return kept.get(k)!;
+};
+export function keep(k: string, v: string) {
+  kept.set(k, v);
+  try { if (v) localStorage.setItem(KEPT + k, v); else localStorage.removeItem(KEPT + k); } catch { /* the words still live until the page closes */ }
+  keptSubs.forEach((f) => f());
+}
+export const useKept = (k: string) => useSyncExternalStore((f) => { keptSubs.add(f); return () => keptSubs.delete(f); }, () => readKept(k), () => "");
+/** The answer somebody is typing in one chat. `key` = one id per wording, so sending the same words again after a lost answer never sends them twice. */
+export function useReply(chat: string) {
+  const v = useKept("reply_" + chat);
+  return { key: v.slice(0, 36), text: v.slice(36), set: (t: string) => keep("reply_" + chat, t && crypto.randomUUID() + t) };
+}
+
+/* ---------- chats ---------- */
+type ChatId = { ig_user_id: string; user_id: string };
+const path = (c: ChatId) => `/api/inbox/chats/${c.ig_user_id}/${c.user_id}`;
 
 export const useChats = (ig: string | undefined, filter: ChatFilter, q: string, limit: number, on = true) =>
-  useQuery({ queryKey: ["chats", ig, filter, q, limit], queryFn: () => call<ChatList>(`/api/inbox/chats?ig=${ig}&filter=${filter}&q=${e(q)}&limit=${limit}`), enabled: on && !!ig, refetchInterval: 20_000, placeholderData: (p) => p });
-export const useThread = (c: Chat | null, on = true) =>
+  useQuery({ queryKey: ["chats", ig, filter, q, limit], queryFn: () => call<ChatList>(`/api/inbox/chats?ig=${ig}&filter=${filter}&q=${e(q)}&limit=${limit}`), enabled: on && !!ig, refetchInterval: 20_000,
+    placeholderData: (p, last) => (last?.queryKey[1] === ig ? p : undefined) });
+export const useThread = (c: ChatId | null, on = true) =>
   useQuery({ queryKey: ["thread", c?.ig_user_id, c?.user_id], queryFn: () => call<ChatThread>(path(c!)), enabled: on && !!c, refetchInterval: 8_000 });
 
 export function useInboxMutations() {
   const qc = useQueryClient();
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["chats"] }); qc.invalidateQueries({ queryKey: ["thread"] }); qc.invalidateQueries({ queryKey: ["attention"] }); };
+  const refresh = () => { for (const k of ["chats", "thread", "attention"]) qc.invalidateQueries({ queryKey: [k] }); };
   return {
-    update: useMutation({ mutationFn: ({ chat, ...b }: { chat: Chat; tags?: string[]; notes?: string; done?: boolean; collab?: boolean }) => call(path(chat), { method: "PUT", body: b }), onSuccess: refresh, onError: (x) => toast(x.message) }),
+    update: useMutation({
+      mutationFn: ({ chat, ...b }: { chat: Chat; tags?: string[]; notes?: string; done?: boolean; collab?: boolean }) => call(path(chat), { method: "PUT", body: b }),
+      // Done, or back from Done: the chat leaves the list it stands in at once, so the next person moves up.
+      onMutate: ({ chat, done }) => { if (done != null) qc.setQueriesData<ChatList>({ queryKey: ["chats", chat.ig_user_id] }, (l) => l && { ...l, chats: l.chats.filter((c) => c.user_id !== chat.user_id) }); },
+      onError: fail, onSettled: refresh,
+    }),
     reply: useMutation({ mutationFn: ({ chat, text, key }: { chat: Chat; text: string; key: string }) => call(path(chat) + "/reply", { method: "POST", body: { text, key } }), onSettled: refresh }),
   };
 }
 
+/* ---------- contacts: people who left a phone or email in a chat (the ones from the link page are in lib/pages.ts) ---------- */
+interface DmLead { id: number; user_id?: string | null; username?: string | null; email: string | null; phone: string | null; captured_at: string }
+export const useDmLeads = (ig: string | undefined, on = true) => useQuery({ queryKey: ["dm-leads", ig], queryFn: () => call<DmLead[]>(`/api/automation/leads?source=dm&ig=${ig}`), enabled: on && !!ig, staleTime: 30_000 });
+/** Somebody asked to be removed. */
+export function useDropLead() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: number) => call(`/api/automation/leads/${id}`, { method: "DELETE" }), onSuccess: () => { for (const k of ["dm-leads", "bio-leads", "leads", "chats", "thread"]) qc.invalidateQueries({ queryKey: [k] }); toast("Contact deleted"); }, onError: fail });
+}
+
+/* ---------- the account's posts: to pick from, and for their pictures ---------- */
+interface PickPost { id: string; date: string | null; kind: string; caption: string; thumb: string | null }
+interface PickPage { posts: PickPost[]; after: string | null; saved: boolean }
+export const useRulePosts = (ig: string | undefined, on = true, fresh = 60_000) =>
+  useInfiniteQuery({
+    queryKey: ["rule-posts", ig], enabled: on && !!ig, staleTime: fresh, retry: false, initialPageParam: "",
+    queryFn: ({ pageParam }) => call<PickPage>(`/api/automation/posts?ig=${ig}${pageParam ? `&after=${e(pageParam)}` : ""}`),
+    getNextPageParam: (p) => p.after || undefined,
+  });
+/** The picture of the post something belongs to. One light question to Instagram, only when a screen needs it. No answer: no picture. */
+export function usePostPictures(ig: string | undefined, on: boolean) {
+  const posts = useRulePosts(ig, on, 600_000).data?.pages.flatMap((p) => p.posts) || [];
+  return {
+    byId: (ids?: string[] | null) => posts.find((p) => ids?.includes(p.id)),
+    // A comment only carries the first 80 letters of the caption. When two posts start the same way, no picture is better than the wrong one.
+    byCaption: (c?: string | null) => {
+      const same = c ? posts.filter((p) => ([...c].length < 80 ? p.caption === c : p.caption.startsWith(c))) : [];
+      return same.length === 1 ? same[0] : undefined;
+    },
+  };
+}
+
+/* ---------- auto-replies ---------- */
+type NewRule = { key: string; ig?: string; vars: Record<string, string>; next_post?: boolean } & Partial<Rule>;
+export function useRuleActions() {
+  const qc = useQueryClient();
+  const refresh = () => { for (const k of ["rules", "auto-health", "rules-stats", "rules-stats-summary", "attention"]) qc.invalidateQueries({ queryKey: [k] }); };
+  const show = (id: number, enabled: boolean) => qc.setQueryData<Rule[]>(["rules"], (rs) => rs?.map((r) => (r.id === id ? { ...r, enabled } : r)));
+  return {
+    // The switch moves at once and goes back by itself when it did not work.
+    toggle: useMutation({
+      mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => call(`/api/automation/rules/${id}`, { method: "PUT", body: { enabled } }),
+      onMutate: async ({ id, enabled }) => { await qc.cancelQueries({ queryKey: ["rules"] }); show(id, enabled); },
+      onError: (x, v) => { show(v.id, !v.enabled); fail(x); }, onSettled: refresh,
+    }),
+    remove: useMutation({ mutationFn: (id: number) => call(`/api/automation/rules/${id}`, { method: "DELETE" }), onSuccess: () => { refresh(); toast("Auto-reply deleted"); }, onError: fail }),
+    create: useMutation({ mutationFn: ({ key, ...b }: NewRule) => call<Rule>(`/api/automation/templates/${key}`, { method: "POST", body: b }), onSuccess: refresh, onError: fail }),
+    save: useMutation({ mutationFn: ({ id, ...b }: Partial<Rule> & { id: number; next_post?: boolean }) => call<Rule>(`/api/automation/rules/${id}`, { method: "PUT", body: b }), onSuccess: refresh, onError: fail }),
+    test: useMutation({ mutationFn: ({ id, text }: { id: number; text: string }) => call<RuleTest>(`/api/automation/rules/${id}/test`, { method: "POST", body: { text } }), onError: fail }),
+    older: useMutation({ mutationFn: ({ id, dry_run }: { id: number; dry_run: boolean }) => call<RewindPreview>(`/api/automation/rules/${id}/rewind`, { method: "POST", body: { dry_run } }), onSuccess: (_r, v) => { if (!v.dry_run) refresh(); }, onError: fail }),
+  };
+}
+
+/* ---------- comment filter ---------- */
 export const useFlags = (ig: string | undefined, status: FlagStatus, on = true) =>
   useQuery({ queryKey: ["flags", ig, status], queryFn: () => call<{ flags: CommentFlag[]; counts: Partial<Record<FlagStatus, number>> }>(`/api/moderation/flags?ig=${ig}&status=${status}`), enabled: on && !!ig, refetchInterval: 60_000 });
 export const useShield = (ig: string | undefined, on = true) =>
@@ -46,18 +131,19 @@ export function useShieldMutations(ig?: string) {
   return {
     decide: useMutation({
       mutationFn: ({ id, action }: { id: number; action: "hide" | "keep" | "undo" }) => call<{ status: string; note?: string }>(`/api/moderation/flags/${id}`, { method: "POST", body: { action } }),
-      onSuccess: (r) => { if (r.note) toast(r.note); }, onError: (x) => toast(x.message),
+      onError: fail,
       onSettled: () => { qc.invalidateQueries({ queryKey: ["flags"] }); qc.invalidateQueries({ queryKey: ["attention"] }); },
     }),
-    save: useMutation({ mutationFn: (b: Partial<ShieldSettings>) => call<ShieldSettings>("/api/moderation/settings", { method: "PUT", body: { ...b, ig } }), onSuccess: (r) => qc.setQueryData(["shield", ig], r), onError: (x) => toast(x.message) }),
+    save: useMutation({ mutationFn: (b: Partial<ShieldSettings>) => call<ShieldSettings>("/api/moderation/settings", { method: "PUT", body: { ...b, ig } }), onSuccess: (r) => qc.setQueryData(["shield", ig], r), onError: fail }),
   };
 }
 
+/* ---------- chat menu and starter questions, as they stand on Instagram ---------- */
 export const useInstagramMenu = (ig: string | undefined, on = true) =>
   useQuery({ queryKey: ["ig-menu", ig], queryFn: () => call<InstagramMenu>(`/api/automation/profile-menu?ig=${ig}`), enabled: on && !!ig, retry: false, staleTime: 60_000, refetchOnWindowFocus: false });
 export function useSaveMenu(ig?: string) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (b: Partial<InstagramMenu>) => call("/api/automation/profile-menu", { method: "POST", body: { ...b, ig } }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["ig-menu", ig] }); toast("Saved on Instagram"); }, onError: (x) => toast(x.message) });
+  return useMutation({ mutationFn: (b: Partial<InstagramMenu>) => call("/api/automation/profile-menu", { method: "POST", body: { ...b, ig } }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["ig-menu", ig] }); toast("Saved on Instagram"); }, onError: fail });
 }
 
 /* ---------- sample data ---------- */

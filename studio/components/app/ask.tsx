@@ -31,17 +31,17 @@ export function Asker() {
   return (
     <Dialog open={!!q} onOpenChange={(o) => !o && close(false)}>
       {q && (
-        <DialogContent className="gap-0 rounded-2xl p-6 shadow-lg sm:max-w-[420px]" showCloseButton={false}>
+        <DialogContent className="gap-0 shadow-lg sm:max-w-[440px]" showCloseButton={false}>
           <DialogTitle className="text-title font-semibold text-ink">{q.title}</DialogTitle>
-          {q.body && <DialogDescription className="mt-1.5 text-ui text-muted-foreground">{q.body}</DialogDescription>}
+          {q.body && <DialogDescription className="mt-1.5 text-body text-muted-foreground">{q.body}</DialogDescription>}
           <form className="mt-5" onSubmit={(e) => { e.preventDefault(); if (q.kind === "text" && !v.trim()) return; close(true); }}>
             {q.kind === "text" && (
-              <label className="block"><span className="mb-1.5 block text-caption text-muted-foreground">{q.label}</span>
-                <textarea autoFocus rows={3} className={cn(field, "h-auto py-2")} value={v} onChange={(e) => setV(e.target.value)} placeholder={q.placeholder} /></label>
+              <label className="block"><span className="mb-1.5 block text-ui font-medium text-ink-2">{q.label}</span>
+                <textarea autoFocus rows={3} className={cn(field, "h-auto py-3 md:h-auto")} value={v} onChange={(e) => setV(e.target.value)} placeholder={q.placeholder} /></label>
             )}
-            <div className="mt-5 flex justify-end gap-2">
-              <button type="button" className={btn.ghost} onClick={() => close(false)}>Cancel</button>
-              <button type="submit" autoFocus={q.kind === "confirm"} className={cn(btn.primary, q.kind === "confirm" && q.danger && "bg-bad hover:bg-bad/90")}>{q.confirm}</button>
+            <div className="mt-5 flex justify-end gap-2.5 max-sm:[&>*]:flex-1">
+              <button type="button" className={cn(btn.secondary, btn.tall)} onClick={() => close(false)}>Cancel</button>
+              <button type="submit" autoFocus={q.kind === "confirm"} className={cn(btn.primary, q.kind === "confirm" && q.danger && "bg-bad bg-none shadow-sm hover:bg-bad/90")}>{q.confirm}</button>
             </div>
           </form>
         </DialogContent>

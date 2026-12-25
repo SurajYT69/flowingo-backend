@@ -34,7 +34,8 @@ POST   /api/public/creator-removal/verify            public: {id, token} -> bio 
 import json, re, statistics as st, sys
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
-from .common import env, row, rows, run
+from .common import env, refuse, row, rows, run
+from .legal import address
 
 bp = Blueprint('influencers', __name__)
 P = '/api/influencers'
@@ -79,7 +80,7 @@ def handles(v):
 
 
 def deny():
-    return None if g.role in EDITORS else (jsonify(error='Viewers can only read.'), 403)
+    return None if g.role in EDITORS else refuse()
 
 
 def mine(u, ws=None):
@@ -132,7 +133,7 @@ def age_h(iso):
 
 
 def not_found(u):
-    return jsonify(error=f'@{u} is not in this workspace. Look it up first (POST {P}/lookup).'), 404
+    return jsonify(error=f'Your team has not looked up @{u} yet. Look it up first.'), 404
 
 
 # ---------- lookups + quota ----------
@@ -148,7 +149,7 @@ def lookup(ws, hs, refresh=False):
         have = mine(u, ws)
         if have and not refresh:
             touch(u, 'open', ws)
-            out.append({'username': u, 'ok': True, 'note': 'already in this workspace (free)'})
+            out.append({'username': u, 'ok': True, 'note': 'already looked up by your team (free)'})
             continue
         if left <= 0:
             out.append({'username': u, 'ok': False, 'error': f'Monthly lookup limit reached ({quota()}). It resets on the 1st (IST).'})
@@ -171,7 +172,7 @@ def lookup(ws, hs, refresh=False):
 def usage():
     u = used(g.ws)
     return {'month': month(), 'used': u, 'limit': quota(), 'left': max(quota() - u, 0), 'creators': len(my_set()),
-            'note': 'A lookup or refresh counts once; opening a creator already in the workspace is free.'}
+            'note': 'A lookup or refresh counts once; opening a creator your team already looked up is free.'}
 
 
 @bp.post(P + '/lookup')
@@ -591,7 +592,7 @@ def edit_campaign(i):
 @bp.delete(P + '/campaigns/<int:i>')
 def delete_campaign(i):
     if g.role not in ('owner', 'admin'):
-        return jsonify(error='Only an owner or admin can delete a campaign.'), 403
+        return refuse()
     run('delete from inf_campaigns where id = ? and workspace_id = ?', (i, g.ws))
     return {'ok': True}
 
@@ -648,7 +649,7 @@ def add_deliverables(i):
     for n, it in enumerate(items[:200], 1):
         data, errs = deliv_fields(it)
         if not errs and not mine(data['username']):
-            errs.append(f"@{data['username']} is not in this workspace (look it up first)")
+            errs.append(f"your team has not looked up @{data['username']} yet (look it up first)")
         if errs:
             return jsonify(error=f'item {n}: ' + '; '.join(errs)), 400
         prepared.append(data)
@@ -914,12 +915,12 @@ def removal_request():
     if not re.fullmatch(r'[a-z0-9._]{1,30}', u or ''):
         return reply('Enter your Instagram username.', 400, html_reply)
     if (row("select count(*) as n from creator_removals where ip = ? and created_at > now() - interval '1 day'", (ip,)) or {}).get('n', 0) >= 5:
-        return reply('Too many requests from this network today. Please email us instead.', 429, html_reply)
+        return reply(f'Too many requests from this network today. Please email {address()} instead.', 429, html_reply)
     code, token = 'FLOWINGO-' + secrets.token_hex(3).upper(), secrets.token_urlsafe(18)
     rid = row("insert into creator_removals (username, email, reason, code, token, ip, status) values (?, ?, ?, ?, ?, ?, 'pending') returning id as x",
               (u, str(form.get('email') or '').strip()[:200], str(form.get('reason') or '')[:1000], code, token, ip))['x']
     msg = (f'To prove @{u} is yours, add {code} anywhere in its Instagram bio, then press Verify (you can remove it afterwards). '
-           f'Reference: R{rid}. If the account is personal or private, email us with this reference instead.')
+           f'Reference: R{rid}. If the account is personal or private, email {address()} with this reference instead.')
     extra = (f'<form method="post" action="/api/public/creator-removal/verify"><input type="hidden" name="id" value="{rid}">'
              f'<input type="hidden" name="token" value="{token}"><button type="submit" style="background:#14121F;color:#fff;border:0;'
              'border-radius:10px;padding:10px 18px;font:inherit;cursor:pointer">Verify and remove</button></form>')
@@ -940,11 +941,11 @@ def removal_verify():
     if r['status'] == 'done':
         return reply(f"Already done: data about @{r['username']} was removed.", 200, html_reply)
     if (r['attempts'] or 0) >= MAX_VERIFY_TRIES:
-        return reply(f"Too many checks for this request. Please email us with reference R{r['id']}.", 429, html_reply)
+        return reply(f"Too many checks for this request. Please email {address()} with reference R{r['id']}.", 429, html_reply)
     run('update creator_removals set attempts = attempts + 1 where id = ?', (r['id'],))
     ok, err = bio_has_code(r['username'], r['code'])
     if not ok:
-        why = (f"We could not read @{r['username']} ({err}). If it is a personal or private account, email us with reference R{r['id']}."
+        why = (f"We could not read @{r['username']} ({err}). If it is a personal or private account, email {address()} with reference R{r['id']}."
                if err else f"{r['code']} is not in @{r['username']}'s bio yet. Add it, wait a minute, and press Verify again.")
         extra = (f'<form method="post" action="/api/public/creator-removal/verify"><input type="hidden" name="id" value="{r["id"]}">'
                  f'<input type="hidden" name="token" value="{r["token"]}"><button type="submit">Verify again</button></form>') if not err else ''
@@ -959,7 +960,7 @@ def removal_verify():
 def approve_removal(rid):
     """Owner, after checking ownership another way (e.g. an email from the account's listed address)."""
     if g.role != 'owner':
-        return jsonify(error='Owner only.'), 403
+        return refuse('the owner')
     r = row("select * from creator_removals where id = ? and status <> 'done'", (rid,))
     if not r:
         return jsonify(error='not found or already done'), 404
@@ -971,7 +972,7 @@ def approve_removal(rid):
 @bp.get(P + '/removals')
 def removals():
     if g.role != 'owner':
-        return jsonify(error='Owner only.'), 403
+        return refuse('the owner', see=True)
     return {'requests': [plain({k: v for k, v in r.items() if k != 'token'}) for r in rows('select * from creator_removals order by id desc limit 200')],
             'blocked': [plain(r) for r in rows('select * from blocked_creators order by at desc limit 500')]}
 
@@ -979,7 +980,7 @@ def removals():
 @bp.post(P + '/blocked/<u>/unblock')
 def unblock(u):
     if g.role != 'owner':
-        return jsonify(error='Owner only.'), 403
+        return refuse('the owner')
     run('delete from blocked_creators where username = ?', (clean(u),))
     return {'ok': True}
 

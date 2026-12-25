@@ -1,12 +1,17 @@
 """Login (Supabase Auth: Google, Facebook), workspaces, members, invite-only access.
 
-The browser signs in with supabase-js and sends its access token as `Authorization: Bearer` (or the `fg_at` cookie,
-for <img> and downloads). We check the token with Supabase (GET /auth/v1/user, cached 5 min) and find the user's
+Google sends the browser back with an access token (works about an hour) and a refresh token. The login page posts both here once:
+POST /api/auth/session   {access_token, refresh_token, expires_in} checks the access token with Supabase, then keeps both in cookies the page cannot read
+POST /api/auth/refresh   trades the refresh token for a new pair. 401 + cleared cookies when Supabase refuses it, 503 + kept cookies when Supabase does not answer
+POST /api/logout         ends the session at Supabase and clears every login cookie
+Cookies: fg_at = access token, sent with every request; fg_rt = refresh token, sent only to /api/auth, 60 days from the last renewal.
+Every request: the token (cookie, or `Authorization: Bearer`) is checked with Supabase (GET /auth/v1/user, cached 5 min) and we find the user's
 workspace. Invite-only: a user gets in only if they are a member, have an invite for their email, or are in OWNER_EMAILS.
+Tokens are never logged and never part of an answer.
 """
-import hmac, json, threading, time, urllib.request
+import hmac, json, re, threading, time, urllib.error, urllib.request
 from flask import Blueprint, g, jsonify, redirect, request
-from .common import env, row, rows, run
+from .common import _unb64, env, refuse, row, rows, run
 
 bp = Blueprint('auth', __name__)
 _cache, _lock = {}, threading.Lock()
@@ -23,21 +28,51 @@ def token_from_request():
     return h[7:].strip() if h.startswith('Bearer ') else request.cookies.get('fg_at', '')
 
 
+class NoAnswer(Exception):
+    """Supabase could not be reached. That says nothing about the login, so nobody is signed out for it."""
+
+
+def token_ok(t):
+    """Looks like a token: safe to put into a header or a cookie."""
+    return isinstance(t, str) and bool(re.fullmatch(r'[\w.~+/=-]{1,8000}', t, re.A))
+
+
+def supabase(path, body=None, token=None, timeout=10):
+    """One call to Supabase Auth -> its answer, or None when it refuses. Raises NoAnswer when it is down, busy or unreachable."""
+    headers = {'apikey': env('SUPABASE_ANON_KEY'), 'Content-Type': 'application/json', **({'Authorization': 'Bearer ' + token} if token else {})}
+    req = urllib.request.Request(env('SUPABASE_URL').rstrip('/') + '/auth/v1/' + path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read()
+        d = json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        if 400 <= e.code < 500 and e.code not in (408, 425, 429):
+            return None
+        raise NoAnswer from None
+    except (OSError, ValueError):
+        raise NoAnswer from None
+    if not isinstance(d, dict):
+        raise NoAnswer
+    return d
+
+
 def verify(token):
-    """Supabase access token -> {id, email, name, avatar} or None."""
-    if not token:
+    """Supabase access token -> {id, email, name, avatar}, or None when it cannot be accepted now."""
+    try:
+        return user_of(token)
+    except NoAnswer:
+        return None
+
+
+def user_of(token):
+    """Like verify, but tells a refused token (None) from a check that could not be made (NoAnswer)."""
+    if not token_ok(token):
         return None
     with _lock:
         hit = _cache.get(token)
         if hit and hit[0] > time.time():
             return hit[1]
-    req = urllib.request.Request(env('SUPABASE_URL').rstrip('/') + '/auth/v1/user',
-                                 headers={'apikey': env('SUPABASE_ANON_KEY'), 'Authorization': 'Bearer ' + token})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            u = json.load(r)
-    except Exception:
-        u = None
+    u = supabase('user', token=token)
     user = None
     if u and u.get('id') and u.get('email'):
         meta = u.get('user_metadata') or {}
@@ -74,23 +109,122 @@ def legacy_ok():
     return bool(want) and hmac.compare_digest(got.encode(), want.encode())
 
 
+# ---------- the login cookies ----------
+
+RENEW_DAYS = 60
+RT_PATH = '/api/auth'  # the refresh token goes nowhere else
+
+
+def cookie(path='/'):
+    """HttpOnly: no script on the page can read it. Secure everywhere except plain http on this computer."""
+    local = (request.host or '').rsplit(':', 1)[0].strip('[]') in ('localhost', '127.0.0.1', '::1')
+    return {'path': path, 'httponly': True, 'samesite': 'Lax', 'secure': request.is_secure or not local}
+
+
+def from_elsewhere():
+    """A form or script on another website: it must not sign anybody in or out."""
+    return request.headers.get('Sec-Fetch-Site') == 'cross-site'
+
+
+def seconds_left(token, told=None):
+    """How long an access token still works: its own expiry, else what Supabase said."""
+    try:
+        left = int(json.loads(_unb64(token.split('.')[1]))['exp'] - time.time())
+    except Exception:
+        left = int(told) if str(told).isdigit() else 3600
+    return max(1, min(left, 7 * 86400))
+
+
+def private(r, status=200):
+    r = jsonify(**r)
+    r.status_code = status
+    r.headers['Cache-Control'] = 'no-store'
+    return r
+
+
+def signed_in(access, refresh, told=None):
+    r = private({'ok': True})
+    r.set_cookie('fg_at', access, max_age=seconds_left(access, told), **cookie())
+    if refresh:
+        r.set_cookie('fg_rt', refresh, max_age=RENEW_DAYS * 86400, **cookie(RT_PATH))
+    else:  # an older one may belong to somebody else who used this browser
+        r.delete_cookie('fg_rt', **cookie(RT_PATH))
+    return r
+
+
+def no_answer():
+    return private({'error': 'We could not check your sign-in right now. Try again in a minute.', 'code': 'signin_check'}, 503)
+
+
+@bp.post('/api/auth/session')
+def start_session():
+    """After Google: check the access token, then keep both tokens in cookies. Works for people without an invite too: /api/me tells them whom to ask."""
+    if from_elsewhere():
+        return private({'error': 'Sign in on the Flowingo page.'}, 403)
+    if not enabled():
+        return private({'error': 'Google sign-in is not set up on this server.'}, 503)
+    b = request.get_json(silent=True)
+    b = b if isinstance(b, dict) else {}
+    access, refresh = b.get('access_token'), b.get('refresh_token')
+    if not token_ok(access) or (refresh and not token_ok(refresh)):
+        return private({'error': 'The sign-in did not come through. Try again.', 'code': 'signin'}, 400)
+    try:
+        user = user_of(access)
+    except NoAnswer:
+        return no_answer()
+    if not user:
+        return private({'error': 'Your sign-in was not accepted or has run out. Try again.', 'code': 'signin'}, 401)
+    return signed_in(access, refresh, b.get('expires_in'))
+
+
+@bp.post('/api/auth/refresh')
+def renew_session():
+    if from_elsewhere():
+        return private({'error': 'Sign in on the Flowingo page.'}, 403)
+    refresh = request.cookies.get('fg_rt', '')
+    if not refresh or not enabled():
+        return private({'error': 'Sign in first.', 'code': 'signin'}, 401)
+    try:
+        new = supabase('token?grant_type=refresh_token', {'refresh_token': refresh}) if token_ok(refresh) else None
+    except NoAnswer:
+        return no_answer()
+    if new is None:  # ended, used up or taken back: this sign-in is over
+        r = private({'error': 'Your sign-in has run out. Sign in again.', 'code': 'signin'}, 401)
+        r.delete_cookie('fg_at', **cookie())
+        r.delete_cookie('fg_rt', **cookie(RT_PATH))
+        return r
+    if not (token_ok(new.get('access_token')) and token_ok(new.get('refresh_token'))):
+        return no_answer()
+    return signed_in(new['access_token'], new['refresh_token'], new.get('expires_in'))
+
+
 @bp.get('/api/login')
 def legacy_login():
     key = request.args.get('key', '').strip()  # pasted keys often carry a space or newline
     want = (env('DASHBOARD_KEY') or '').strip()
     if not (want and hmac.compare_digest(key.encode(), want.encode())):
-        return redirect('/login/#error_description=That+dashboard+key+is+not+right.')
+        return redirect('/login/#error_description=That+access+key+is+not+right')
     r = redirect('/')
-    r.set_cookie('fg_key', key, max_age=31536000, httponly=True, secure=request.is_secure, samesite='Lax')
+    r.set_cookie('fg_key', key, max_age=31536000, **cookie())
     return r
 
 
 @bp.post('/api/logout')
 def logout():
-    """Clear both login cookies (fg_key is httponly, so the browser can't drop it itself)."""
-    r = jsonify(ok=True)
-    for c in ('fg_key', 'fg_at'):
-        r.delete_cookie(c, path='/', secure=request.is_secure, samesite='Lax')
+    """Also works when the login has already run out. Supabase ends the session too, so a copied refresh token is worth nothing."""
+    if from_elsewhere():
+        return private({'error': 'Sign out on the Flowingo page.'}, 403)
+    access = request.cookies.get('fg_at', '')
+    if enabled() and token_ok(access):
+        with _lock:
+            _cache.pop(access, None)
+        try:
+            supabase('logout?scope=local', {}, token=access, timeout=5)
+        except NoAnswer:
+            pass
+    r = private({'ok': True})
+    for name, path in (('fg_key', '/'), ('fg_at', '/'), ('fg_rt', RT_PATH)):
+        r.delete_cookie(name, **cookie(path))
     return r
 
 
@@ -110,16 +244,24 @@ def legacy_face():
 
 def gate():
     """Run before every protected request. Sets g.user, g.ws, g.role. Returns a response to stop, or None."""
-    user = verify(token_from_request()) if enabled() else None
+    user, answered = None, True
+    if enabled():
+        try:
+            user = user_of(token_from_request())
+        except NoAnswer:
+            answered = False
     if not user and legacy_ok():
         g.user, g.ws, g.role = {'id': 'legacy-owner', 'email': '', **legacy_face()}, 1, 'owner'
-        g.memberships = [{'workspace_id': 1, 'role': 'owner', 'name': 'Flowingo', 'persona': 'agency'}]
+        w = row('select name, persona from workspaces where id = 1') or {}  # as saved: the switch in Settings changes it
+        g.memberships = [{'workspace_id': 1, 'role': 'owner', 'name': w.get('name') or 'Flowingo', 'persona': w.get('persona') or 'agency'}]
         return None
+    if not answered:  # not a 401: that would send people to the login page and lose what they typed
+        return no_answer()
     if not user:
         return jsonify(error='Sign in first.', code='signin'), 401
     ms = memberships(user)
     if not ms:
-        return jsonify(error='Flowingo is invite-only right now. Ask the workspace owner to invite ' + user['email'] + '.',
+        return jsonify(error='Flowingo is by invite for now. Ask the owner of your team to invite ' + user['email'] + '.',
                        code='invite_only', email=user['email']), 403
     want = request.headers.get('X-Workspace') or request.cookies.get('fg_ws')
     cur = next((m for m in ms if str(m['workspace_id']) == str(want)), ms[0])
@@ -128,9 +270,7 @@ def gate():
 
 
 def need(*roles):
-    if g.get('role') not in roles:
-        return jsonify(error='Only ' + ' or '.join(roles) + ' can do this.'), 403
-    return None
+    return None if g.get('role') in roles else refuse('an owner or admin' if 'admin' in roles else 'the owner')
 
 
 @bp.get('/api/public/config')

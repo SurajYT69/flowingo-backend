@@ -18,7 +18,7 @@ POST   /api/competitors/refresh             {username?}  refresh now (cache 1 h)
 import json, statistics as st, sys
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, g, jsonify, request
-from .common import env, row, rows, run
+from .common import env, refuse, row, rows, run
 
 bp = Blueprint('competitors', __name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -211,7 +211,7 @@ def list_competitors():
 @bp.post('/api/competitors')
 def add_competitors():
     if g.role not in EDITORS:
-        return jsonify(error='Viewers cannot change the competitor list.'), 403
+        return refuse()
     import audit
     b = request.get_json(silent=True) or {}
     hs = [clean(h) for h in audit.names(b.get('handles') or '')]
@@ -224,7 +224,7 @@ def add_competitors():
             errors.append({'username': u, 'error': 'already tracked' if u in have else 'that is your own connected account'})
             continue
         if len(have) >= cap():
-            errors.append({'username': u, 'error': f'limit of {cap()} competitors per workspace reached'})
+            errors.append({'username': u, 'error': f'limit of {cap()} competitors per team reached'})
             continue
         raw, m = refresh_handle(u)
         if m is None:
@@ -240,7 +240,7 @@ def add_competitors():
 @bp.delete('/api/competitors/<username>')
 def remove_competitor(username):
     if g.role not in EDITORS:
-        return jsonify(error='Viewers cannot change the competitor list.'), 403
+        return refuse()
     run('delete from competitors where workspace_id = ? and username = ?', (g.ws, clean(username)))
     return {'ok': True}
 
@@ -250,7 +250,7 @@ def detail(username):
     import features
     u = clean(username)
     if not tracked(u):
-        return jsonify(error=f'@{u} is not on this workspace\'s competitor list.'), 404
+        return jsonify(error=f"@{u} is not on your team's competitor list."), 404
     since = datetime.now(timezone.utc) - timedelta(days=90)
     ps = rows('select media_id, posted_at, kind, likes, comments, views, er, sponsored, mentions, caption, url, thumb from competitor_posts '
               'where username = ? and posted_at > ? order by posted_at desc', (u, since))
@@ -530,7 +530,7 @@ def alerts_seen():
 @bp.post('/api/competitors/refresh')
 def refresh_now():
     if g.role not in EDITORS:
-        return jsonify(error='Viewers cannot refresh.'), 403
+        return refuse()
     b = request.get_json(silent=True) or {}
     us = [clean(b['username'])] if b.get('username') else [r['username'] for r in rows('select username from competitors where workspace_id = ?', (g.ws,))]
     out = {}

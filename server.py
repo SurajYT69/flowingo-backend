@@ -7,7 +7,7 @@ import json, os, re
 from pathlib import Path
 from flask import Flask, abort, g, jsonify, redirect, request, send_file, send_from_directory
 import account, engine, images, modules, niche_ai, youtube
-from modules import auth
+from modules import auth, common
 
 ROOT = Path(__file__).parent
 # New app (studio/, Next.js static export) when built; the old web/ app otherwise.
@@ -56,9 +56,9 @@ def gate():
         return stop
     # Older routes below use global tables: they belong to workspace 1 only, and viewers may only read.
     if g.ws != 1:
-        return jsonify(error='This older screen belongs to the original workspace. Use the module screens instead.'), 403
+        return jsonify(error='This older screen belongs to another team. Use the screens in the menu instead.'), 403
     if request.method not in ('GET', 'HEAD') and g.role not in ('owner', 'admin', 'member'):
-        return jsonify(error='Viewers can only read.'), 403
+        return common.refuse()
     return None
 
 

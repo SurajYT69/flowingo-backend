@@ -1,102 +1,166 @@
 "use client";
-/* AttentionList: what needs the owner, from GET /api/attention. Shared by Home and the top-bar bell.
-   Triage rows (2026-12-22, owner wants icons): a line icon per kind on a neutral tile, severity as the corner dot
-   (red = broken, amber = needs a look), short label + mono count, quiet detail, then one action.
-   The whole row is the link; only a broken row gets a filled button, the rest a quiet "Open" that wakes on hover. */
+/* What needs the customer, from GET /api/attention. The first thing stands on the one blue card with its button, the rest as rows, one per kind.
+   People who wait are named: more of them in the same account share one line. Nothing is dropped: what does not fit stands behind "Show more". */
 import Link from "next/link";
+import { useEffect, useReducer, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, BellDot, CalendarX2, MessageCircle, ShieldAlert, CheckCircle2, CirclePause, Clock3, Image as ImageIcon, MessageSquareX, PlugZap, UserSearch, type LucideIcon } from "lucide-react";
-import type { AttentionItem } from "@/lib/types";
+import { CalendarX2, ChevronRight, CirclePause, Clock3, FileText, ImageUp, MessageCircle, MessageSquareReply, MessageSquareWarning, MessageSquareX, PlugZap, TrendingUp, TriangleAlert, UserSearch, type LucideIcon } from "lucide-react";
+import type { AttentionItem, AttentionResponse } from "@/lib/types";
+import { IgAvatar } from "@/components/shell/account-bar";
+import { Avatar } from "@/components/ui/avatar";
 import { btn } from "@/components/ui/kit";
+import { timeLeft } from "@/lib/format";
+import { useAccounts, useCanEdit, useDemo } from "@/lib/v2";
 import { cn } from "@/lib/utils";
+import { useMedia } from "@/components/app/messages/hooks";
 
-export function SeverityShape({ severity, className }: { severity: AttentionItem["severity"]; className?: string }) {
-  return severity === "bad"
-    ? <span aria-label="Broken" role="img" className={cn("inline-block size-2 shrink-0 rounded-[2px] bg-down", className)} />
-    : <svg aria-label="Needs a look" role="img" viewBox="0 0 10 9" className={cn("size-2.5 shrink-0 fill-warn", className)}><path d="M5 0.5 9.6 8.5H0.4Z" /></svg>;
+const ICON: Record<string, LucideIcon> = {
+  chat_waiting: MessageCircle, chats_waiting: MessageCircle, dm_blocked: TriangleAlert, dm_failed: MessageSquareX, account_paused: CirclePause, account_problem: PlugZap, comments_flagged: MessageSquareWarning,
+  client_answer: MessageSquareReply, plan_stuck: Clock3, plan_missed: CalendarX2, proofs_waiting: ImageUp, report_due: FileText, alerts_unseen: TrendingUp, lookups_high: UserSearch,
+};
+function Sign({ it, className }: { it: Pick<AttentionItem, "kind" | "severity">; className?: string }) {
+  const I = ICON[it.kind] || (it.severity === "bad" ? TriangleAlert : Clock3);
+  return <I className={className} strokeWidth={1.75} aria-hidden />;
+}
+/** On a phone the action is one word. */
+const SHORT: Record<string, string> = { dm_blocked: "Fix", account_problem: "Connect", plan_stuck: "Remind", plan_missed: "Move", lookups_high: "See" };
+/** Rows that stand open: a phone keeps the rest of Home near, a laptop has the room. */
+const CHAT = "chat_waiting", ROWS = { phone: 4, laptop: 7 };
+
+const said = (s: string) => `“${s}”`;
+/** Old servers send one sentence (title), new ones say who and what. */
+const words = (it: AttentionItem) => ({
+  title: !it.who ? it.title : it.kind === CHAT ? `${it.who} is waiting` : it.who,
+  text: it.text ? (it.kind === CHAT || it.kind === "comments_flagged" ? said(it.text) : it.text) : it.detail || "",
+});
+/** "Glowkart and Riya Sharma", or with many: "Glowkart, Riya Sharma and 3 more" */
+function names(who: string[], all: number) {
+  const some = all > 3 || who.length < all ? who.slice(0, 2) : who, more = all - some.length;
+  const words = more && some.length ? [...some, `${more} more`] : some;
+  return words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
 }
 
-/** One line icon per kind of problem (lucide, 1.5 stroke, ink-2 on a neutral tile). Severity is the corner dot, not the tile colour. */
-const ICON: Record<string, LucideIcon> = {
-  dm_failed: MessageSquareX, account_paused: CirclePause, account_problem: PlugZap,
-  plan_stuck: Clock3, plan_missed: CalendarX2, alerts_unseen: BellDot, lookups_high: UserSearch, chats_waiting: MessageCircle, comments_flagged: ShieldAlert, proofs_waiting: ImageIcon,
-};
+interface Row { id: string; kind: string; severity: AttentionItem["severity"]; title: string; text: string; href: string; label: string; ig?: string; account?: string }
 
-function KindIcon({ it, dense }: { it: AttentionItem; dense?: boolean }) {
-  const I = ICON[it.kind] || (it.severity === "bad" ? PlugZap : Clock3);
+function sortOut({ items, waiting }: AttentionResponse, room: number) {
+  const [first, ...rest] = items;
+  /** The people of one account in one line. The server names at most five of them and counts them all. */
+  const crowd = (ig: string | undefined, skip = 0) => {
+    const people = rest.filter((x) => x.kind === CHAT && x.ig === ig), n = Math.max(people.length, (waiting?.[ig || ""] ?? 0) - skip);
+    return { n, people, href: "/automations/?tab=inbox" + (ig ? "&ig=" + ig : ""), names: names(people.flatMap((p) => p.who || []), n) };
+  };
+  const beside = first?.kind === CHAT ? crowd(first.ig, 1) : null;
+  const rows: Row[] = [], met = new Set<string | undefined>(beside ? [first.ig] : []);
+  for (const it of rest) {
+    const row = { id: it.id, kind: it.kind, severity: it.severity, ig: it.ig, account: it.account };
+    if (it.kind !== CHAT) { rows.push({ ...row, ...words(it), href: it.action.href, label: it.action.label }); continue; }
+    if (met.has(it.ig)) continue;
+    met.add(it.ig);
+    const c = crowd(it.ig);
+    rows.push(c.n === 1 ? { ...row, ...words(it), href: it.action.href, label: it.action.label } : { ...row, id: "people:" + it.ig, title: `${c.n} people are waiting`, text: c.names, href: c.href, label: "Open" });
+  }
+  // Too many for the room: one row per kind first. People who wait count per account: each account has its own inbox.
+  const kind = (r: Row) => (r.kind === CHAT ? r.kind + r.ig : r.kind);
+  const top = rows.length <= room ? rows : rows.filter((r, i) => rows.findIndex((x) => kind(x) === kind(r)) === i).slice(0, room);
+  return { first, beside: beside?.n ? beside : null, rows, top };
+}
+
+/** Time runs out while nobody touches the screen. */
+function useMinutes() {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { const t = setInterval(tick, 30_000); return () => clearInterval(t); }, []);
+}
+
+/** Whose it is. Left out for the whole team, and when the title already says the name. */
+function Account({ row, title, className }: { row: { ig?: string; account?: string }; title: string; className?: string }) {
+  const picture = useAccounts().data?.find((a) => a.ig_user_id === row.ig)?.picture;
+  if (!row.account || title.includes(row.account)) return null;
+  return <span className={cn("flex min-w-0 items-center gap-1.5 text-caption", className)}><IgAvatar src={picture} name={row.account} className="size-4.5" /><span className="truncate">{row.account}</span></span>;
+}
+
+const onBlue = "bg-white bg-none text-brand-ink shadow-none hover:bg-white/90 hover:brightness-100 focus-visible:ring-white/70";
+const face = "grid size-10! shrink-0 place-items-center rounded-full bg-white/18 text-ui font-medium text-white ring-0 md:size-12! md:text-body";
+
+function First({ it, beside, many }: { it: AttentionItem; beside: ReturnType<typeof sortOut>["beside"]; many: boolean }) {
+  useMinutes();
+  const { title, text } = words(it), left = timeLeft(it.until), canEdit = useCanEdit();
+  const pill = "shrink-0 rounded-lg bg-white/18 px-2.5 py-1 text-caption font-medium text-white tnum";
   return (
-    <span className={cn("relative grid shrink-0 place-items-center rounded-lg border border-line bg-soft/70 text-ink-2", dense ? "size-8" : "size-9")}>
-      <I className="size-4" strokeWidth={1.5} aria-hidden />
-      <span aria-label={it.severity === "bad" ? "Broken" : "Needs a look"} role="img"
-        className={cn("absolute -right-0.5 -top-0.5 size-2.5 rounded-full ring-2 ring-card", it.severity === "bad" ? "bg-down" : "bg-warn")} />
-    </span>
+    <section aria-labelledby="first-thing" className="cobalt-hero rounded-2xl p-4 md:p-6">
+      <div className="flex items-start gap-3 md:gap-3.5">
+        <span aria-hidden>{it.kind === CHAT && it.who ? <Avatar name={it.who} className={face} /> : <span className={face}><Sign it={it} className="size-5 md:size-6" /></span>}</span>
+        <div className="flex min-h-10 min-w-0 flex-1 flex-col justify-center md:min-h-12 md:justify-start">
+          <h2 id="first-thing" className="text-title font-semibold tracking-[-0.015em] [overflow-wrap:anywhere]">{title}</h2>
+          {many && <Account row={it} title={title} className="mt-0.5 text-white/82" />}
+          {text && <p className="mt-1 hidden text-lead [overflow-wrap:anywhere] md:block">{text}</p>}
+        </div>
+        {left && <span className={cn(pill, "hidden md:block")}>{left} to reply</span>}
+      </div>
+      {text && <p className="mt-3 text-lead [overflow-wrap:anywhere] md:hidden">{text}</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-x-3.5 gap-y-4">
+        <Link href={it.action.href} className={cn(btn.primary, onBlue, "px-7 md:px-6")}>{canEdit ? it.action.label : "Open"}</Link>
+        {left && <span className={cn(pill, "ml-auto md:hidden")}>{left}</span>}
+        {beside && (
+          <Link href={beside.href} className="hero-line group -mb-2 flex min-h-13 w-full items-center gap-3 border-t pt-2 outline-none focus-visible:ring-2 focus-visible:ring-white/70 md:mb-0 md:min-h-11 md:w-auto md:flex-1 md:rounded-lg md:border-0 md:pt-0">
+            <span className="min-w-0 flex-1 text-ui md:flex-none">
+              <span className="block font-medium md:inline md:font-normal">{beside.n} more {beside.n === 1 ? "person is" : "people are"} waiting</span>
+              {beside.names && <><span className="hidden md:inline">: </span><span className="block truncate text-white/82 md:inline">{beside.names}</span></>}
+            </span>
+            <ChevronRight className="size-5 shrink-0 opacity-80 transition-transform group-hover:translate-x-0.5" aria-hidden />
+          </Link>
+        )}
+      </div>
+    </section>
   );
 }
 
-/** Split an old one-sentence item when the backend sent no label/value (older servers). */
-function parts(it: AttentionItem) {
-  if (it.label) return { label: it.label, value: it.value ?? "", detail: it.detail ?? "" };
-  const m = it.title.match(/^(\d+)\s+(.*)$/);
-  return m ? { label: m[2], value: m[1], detail: "" } : { label: it.title, value: "", detail: "" };
+function Rows({ rows, many }: { rows: Row[]; many: boolean }) {
+  const canEdit = useCanEdit();
+  return (
+    <AnimatePresence initial={false}>
+      {/* What is solved slides out and the rows close the gap. Nothing moves on first paint. */}
+      {rows.map((r) => (
+        <motion.li key={r.id} layout="position" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24, transition: { duration: 0.2 } }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
+          <Link href={r.href} className={cn("group -mx-2 grid min-h-18 grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-2 py-3 outline-none transition-colors hover:bg-soft/70 focus-visible:ring-2 focus-visible:ring-ring", many ? "md:grid-cols-[24px_minmax(0,1fr)_120px_132px]" : "md:grid-cols-[24px_minmax(0,1fr)_132px]")}>
+            <Sign it={r} className={cn("size-5.5", many && "max-md:row-span-2", r.severity === "bad" ? "text-bad" : "text-warn")} />
+            <span className="min-w-0">
+              <span className="line-clamp-2 text-lead font-medium text-ink [overflow-wrap:anywhere]">{r.title}</span>
+              {r.text && <span className={cn("text-ui text-muted-foreground [overflow-wrap:anywhere] md:line-clamp-2", r.text.startsWith("“") ? "line-clamp-1" : "line-clamp-2")}>{r.text}</span>}
+            </span>
+            {many && <Account row={r} title={r.title} className="col-start-2 row-start-2 mt-0.5 text-muted-foreground md:col-start-3 md:row-start-1 md:mt-0" />}
+            <span className={cn("col-start-3 row-start-1 text-ui font-medium text-brand md:hidden", many && "row-span-2")}>{canEdit ? SHORT[r.kind] || r.label : "Open"}</span>
+            <span className={cn(btn.secondary, "hidden justify-self-end group-hover:bg-card md:inline-flex", many ? "md:col-start-4" : "md:col-start-3")}>{canEdit ? r.label : "Open"}</span>
+          </Link>
+        </motion.li>
+      ))}
+    </AnimatePresence>
+  );
 }
 
-export function AttentionList({ items, loading, className, dense }: { items: AttentionItem[]; loading?: boolean; className?: string; dense?: boolean }) {
-  if (loading) {
-    return (
-      <ul className={cn("divide-y divide-line", className)}>
-        {[0, 1, 2].map((i) => <li key={i} className="flex items-center gap-3 py-3"><span className="size-9 rounded-lg bg-soft" /><span className="h-4 flex-1 rounded bg-soft" /></li>)}
-      </ul>
-    );
-  }
-  if (!items.length) {
-    return (
-      <div className={cn("flex items-center gap-2.5 py-5 text-ui text-ink-2", className)}>
-        <CheckCircle2 className="size-4 shrink-0 text-good" />All clear
-      </div>
-    );
-  }
+export function AttentionList({ data }: { data: AttentionResponse }) {
+  const [all, setAll] = useState(false);
+  const several = (useAccounts().data?.length ?? 0) > 1, many = !useDemo() && several, laptop = useMedia("(min-width: 1024px)");
+  const { first, beside, rows, top } = sortOut(data, laptop ? ROWS.laptop : ROWS.phone);
+  const hidden = rows.length - top.length;
+  if (!first) return null;
   return (
-    <ul className={cn("divide-y divide-line", className)}>
-      {/* A fixed problem slides out and the rows close the gap; a new one fades in. Nothing moves on first paint. */}
-      <AnimatePresence initial={false}>
-        {items.map((it) => {
-          const { label, value, detail } = parts(it);
-          const bad = it.severity === "bad";
-          return (
-            <motion.li key={it.id} layout="position"
-              initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24, transition: { duration: 0.2 } }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
-              <Link href={it.action.href}
-                className={cn("group flex items-center gap-3 rounded-lg outline-none transition-colors hover:bg-soft/70 focus-visible:ring-2 focus-visible:ring-ring",
-                  dense ? "-mx-2 px-2 py-2.5" : "-mx-3 px-3 py-3")}>
-                <KindIcon it={it} dense={dense} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline gap-2">
-                    <span className="truncate text-ui font-medium text-ink">{label}</span>
-                    {value && <span className={cn("shrink-0 font-mono text-caption font-medium tnum", bad ? "text-down" : "text-ink-2")}>{value}</span>}
-                  </span>
-                  {(detail || it.progress != null) && (
-                    <span className="mt-0.5 flex items-center gap-2.5 text-caption text-muted-foreground">
-                      {it.progress != null && !dense && (
-                        <span aria-hidden className="h-[3px] w-20 shrink-0 overflow-hidden rounded-full bg-soft">
-                          <span className="block h-full rounded-full bg-warn" style={{ width: `${Math.min(100, it.progress * 100)}%` }} />
-                        </span>
-                      )}
-                      <span className="truncate">{detail}</span>
-                    </span>
-                  )}
-                </span>
-                {bad
-                  ? <span className={cn(btn.primary, btn.sm, "shrink-0")}>{it.action.label}</span>
-                  : <span className="flex shrink-0 items-center gap-1 text-caption font-medium text-muted-foreground transition-colors group-hover:text-ink">
-                      <span className={cn(!dense && "hidden sm:inline")}>{it.action.label}</span>
-                      <ArrowRight className="size-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
-                    </span>}
-              </Link>
-            </motion.li>
-          );
-        })}
-      </AnimatePresence>
-    </ul>
+    <div className="space-y-3 md:space-y-4">
+      <First it={first} beside={beside} many={many} />
+      {rows.length > 0 && (
+        <ul className="card-surface divide-y divide-line rounded-2xl px-4 md:px-5">
+          <Rows rows={all ? rows : top} many={many} />
+          {hidden > 0 && <li><button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="flex h-13 w-full items-center justify-center rounded-xl text-ui font-medium text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">{all ? "Show less" : `Show ${hidden} more`}</button></li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function AttentionSkeleton() {
+  return (
+    <div role="status" aria-label="Loading what needs you" className="space-y-3 md:space-y-4">
+      <div className="h-47 rounded-2xl bg-soft" />
+      <div className="card-surface divide-y divide-line rounded-2xl px-4 md:px-5">{[0, 1, 2].map((i) => <div key={i} className="flex h-18 items-center gap-3"><span className="size-6 rounded-md bg-soft" /><span className="h-5 flex-1 rounded-md bg-soft" /><span className="h-5 w-14 rounded-md bg-soft" /></div>)}</div>
+    </div>
   );
 }

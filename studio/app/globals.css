@@ -12,8 +12,8 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif, "Noto Sans Devanagari";
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-heading: var(--font-display-face), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-display-face), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --color-brand: var(--brand);
   --color-brand-ink: var(--brand-ink);
   --color-brand-soft: var(--brand-soft);
@@ -57,16 +57,23 @@
   --color-tip: var(--tip);
   --color-live: var(--live);
 
-  /* Type scale (Phase 1, 2026-12-21): use these, never text-[Npx]. */
-  --text-micro: 11px;   --text-micro--line-height: 14px;
-  --text-caption: 12px; --text-caption--line-height: 16px;
-  --text-ui: 13px;      --text-ui--line-height: 18px;
-  --text-body: 14px;    --text-body--line-height: 20px;
-  --text-lead: 16px;    --text-lead--line-height: 24px;
-  --text-title: 18px;   --text-title--line-height: 24px;
-  --text-h3: 20px;      --text-h3--line-height: 26px;
-  --text-kpi: 26px;     --text-kpi--line-height: 32px;
-  --text-h1: 32px;      --text-h1--line-height: 38px;
+  /* Type scale (simplify phase 1, 2026-12-25): sized for a phone in daylight. Use these, never text-[Npx].
+     micro = badges and chart axes only · caption = small notes · ui = secondary text · body = normal text · lead = row titles, text boxes. */
+  --text-micro: 13px;   --text-micro--line-height: 16px;
+  --text-caption: 14px; --text-caption--line-height: 19px;
+  --text-ui: 15px;      --text-ui--line-height: 21px;
+  --text-body: 16px;    --text-body--line-height: 23px;
+  --text-lead: 17px;    --text-lead--line-height: 24px;
+  --text-title: 20px;   --text-title--line-height: 26px;
+  --text-h3: 22px;      --text-h3--line-height: 28px;
+  --text-head: 28px;    --text-head--line-height: 34px;   /* page titles on phones */
+  --text-kpi: 30px;     --text-kpi--line-height: 36px;
+  --text-h1: 34px;      --text-h1--line-height: 41px;
+  --text-score: 56px;   --text-score--line-height: 60px;
+  /* Tailwind's own names follow the same scale, so library parts match. */
+  --text-xs: 14px;      --text-xs--line-height: 19px;
+  --text-sm: 16px;      --text-sm--line-height: 23px;
+  --text-base: 17px;    --text-base--line-height: 24px;
 
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -90,18 +97,18 @@
   --soft: #F1F3F8;
   --ink: #0F1426;          /* deep cool-slate ink */
   --ink-2: #363E54;
-  --muted-ink: #5A627A;    /* labels, axes: >5.5:1 on white */
-  --faint: #9299AD;        /* non-text only */
+  --muted-ink: #535B73;    /* labels, axes: >6:1 on white */
+  --faint: #626B82;        /* placeholders, axis labels: >4.7:1 on white, page and soft grey */
   --surface: #FFFFFF;
   --surface-2: var(--soft);
   --line: rgb(15 20 38 / .08);
   --line-strong: rgb(15 20 38 / .14);
-  --money: #0F7F57;
-  --up: #0F7F57;
-  --down: #D23F45;
-  --good: #0F7F57;
-  --warn: #B45309;
-  --bad: #D23F45;
+  --money: #0C734E;
+  --up: #0C734E;         /* these three carry small text on their own 10-15% tint: >4.7:1 everywhere */
+  --down: #B92F35;
+  --good: #0C734E;
+  --warn: #A34A08;
+  --bad: #B92F35;
   --tip: #0F1426;
   --live: #12A150;
   --brand: #1B36D1;        /* Flowingo Primary: cobalt blue */
@@ -187,7 +194,7 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   html { @apply font-sans; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
-  body { @apply bg-background text-foreground; font-size: 14px; line-height: 20px; letter-spacing: -0.006em; }
+  body { @apply bg-background text-foreground; font-size: 16px; line-height: 23px; letter-spacing: -0.006em; }
   h1, h2, h3 { text-wrap: balance; letter-spacing: -0.02em; }
   h1 { font-family: var(--font-display); letter-spacing: -0.035em; }
   p { text-wrap: pretty; }
@@ -198,6 +205,11 @@
 @utility tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
 @utility card-surface { background: var(--card); box-shadow: var(--shadow-xs), 0 0 0 1px var(--line); border-radius: 12px; }
 @utility glow { background-image: var(--grad-glow); }
+/* A small control (a cross in a chip, a checkbox) keeps its look but can be hit on 44 px. The parent must not clip it. */
+@utility hit { position: relative; &::after { content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); } }
+
+/* Text boxes: 17 px everywhere. Under 16 px an iPhone zooms the page when you tap one. Outside the layers on purpose, so no class can shrink it. */
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), textarea, select { font-size: 17px; line-height: 24px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
@@ -218,6 +230,10 @@
 :root { --dur-fast: 140ms; --dur-base: 240ms; --dur-enter: 480ms; }
 @keyframes fg-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 /* The one entrance: each top-level section of a page rises in, 55 ms apart (capped at 6 steps). */
+body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); } /* a phone on its side: nothing under the camera */
+/* While somebody types, the bottom bar and the floating button make room for the keyboard. */
+body:has(:is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus) :is([data-mobile-bar], [data-fab]) { display: none; }
+body:has([data-bottom-actions]) [data-mobile-bar] { display: none; } /* a screen for one thing: its own buttons replace the bottom bar */
 [data-enter] > * > * { animation: fg-rise var(--dur-enter) var(--ease-out) backwards; } /* not "both": a held transform traps position:fixed children */
 [data-enter] > * > *:nth-child(2) { animation-delay: 55ms; }
 [data-enter] > * > *:nth-child(3) { animation-delay: 110ms; }

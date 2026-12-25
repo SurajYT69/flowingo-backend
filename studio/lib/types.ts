@@ -22,6 +22,7 @@ export interface CreatorRow {
   posts_per_week: number | null;
   sponsored_share: number | null;
   last_post: string | null;
+  last_post_days_ago?: number | null; // Indian calendar days; last_post is a UTC day
   by_kind?: Record<string, { posts: number; er: number | null; views: number | null }>;
   niches: string[];
   cities: string[];
@@ -158,8 +159,18 @@ export interface AttentionItem {
   progress?: number;      // 0..1 when the value is a share of a limit
   count: number;
   action: AttentionAction;
+  ig?: string;            // the account it belongs to
+  account?: string;       // its @name, shown when the team has more than one
+  who?: string;           // the person or post it is about: "Neel K"
+  text?: string;          // what they wrote, or what to do
+  until?: string;         // ISO time after which it is too late (Instagram's 24-hour reply window)
 }
-export interface AttentionResponse { count: number; items: AttentionItem[] }
+export interface AttentionResponse {
+  count: number;
+  items: AttentionItem[];
+  waiting?: Record<string, number>; // account id -> people waiting for an answer
+  incomplete?: boolean;             // a part could not be read just now: an empty list does not mean "nothing is waiting"
+}
 
 export interface AccountPosts {
   posts: AccountPost[];
